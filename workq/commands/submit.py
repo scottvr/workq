@@ -1,0 +1,38 @@
+"""`workq submit`: deliver a finished task as a pull request."""
+import sys
+
+from workq.commands import reporting_errors
+from workq.submitting import NotReady, submit_task
+
+
+def register(subparsers):
+    parser = subparsers.add_parser(
+        "submit", help="open the pull request for a task you have finished",
+        description="Check the task's box, push the attempt's branch, open its pull request, "
+                    "record it, and print the record as JSON. Commit your work first, and run "
+                    "this in the attempt's checkout. If it fails, fix the cause and run it again: "
+                    "it picks up where it stopped.")
+    parser.add_argument("task", metavar="TASK", help="the task ID, such as wq-3f9a1c2e")
+    parser.add_argument("--attempt", required=True, metavar="ID", help="your attempt ID")
+    parser.add_argument("--description", default="-", metavar="FILE",
+                        help="what the pull request should say, in Markdown, from a file outside "
+                             "the checkout (default: standard input). The IDs are added to it")
+    parser.set_defaults(run=run)
+
+
+@reporting_errors
+def run(args):
+    claim = submit_task(".", args.task, args.attempt, _read(args.description),
+                        note=lambda message: print(f"workq: {message}", file=sys.stderr))
+    print(claim.to_json(), end="")
+    return 0
+
+
+def _read(path):
+    try:
+        if path == "-":
+            return sys.stdin.read()
+        with open(path, encoding="utf-8") as file:
+            return file.read()
+    except (OSError, ValueError) as error:
+        raise NotReady(f"cannot read the description: {error}") from error

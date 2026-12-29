@@ -3,7 +3,7 @@ import sys
 
 from workq.claims import TIME_FORMAT, Queue
 from workq.commands import reporting_errors, text
-from workq.github import Repo
+from workq.github import PullRequests, Repo
 from workq.sprints import close_sprint, open_sprint
 
 UNFINISHED = 3
@@ -36,23 +36,23 @@ def register(subparsers):
 
 @reporting_errors
 def run_open(args):
-    branch = open_sprint(Queue("."), Repo("."), args.name, _note)
+    branch = open_sprint(Queue("."), PullRequests("."), Repo("."), args.name, _note)
     print(f"new work goes to {branch}; publish its tasks in TASKS.md there")
     return 0
 
 
 @reporting_errors
 def run_close(args):
-    result = close_sprint(Queue("."), Repo("."), args.test, _note)
+    result = close_sprint(Queue("."), PullRequests("."), args.test, _note)
     if result.unfinished:
         print(f"{result.branch} takes no new claims. Run this again when these have finished:")
         for claim in result.unfinished:
             _show(claim)
         return UNFINISHED
     if result.merged:
-        print(f"{result.branch} is closed and was merged: {result.url}")
-    elif result.url:
-        print(f"{result.branch} is ready to review: {result.url}")
+        print(f"{result.branch} is closed and was merged as PR {result.pr}")
+    elif result.pr:
+        print(f"{result.branch} is ready to review as PR {result.pr}")
     else:
         print(f"{result.branch} is closed. It has nothing to deliver")
     return 0

@@ -1,7 +1,9 @@
 """Reach GitHub through the `gh` command and its login."""
 import json
 import os
+import re
 import subprocess
+from dataclasses import dataclass
 from urllib.parse import quote
 
 _LIMIT = 1000
@@ -11,11 +13,18 @@ class GitHubError(Exception):
     """GitHub could not be asked, or refused."""
 
 
+@dataclass(frozen=True)
+class PullRequest:
+    number: int
+    state: str  # "open", "merged", or "closed" if it was closed without merging
+    base: str  # the branch it would be merged into
+
+
 class PullRequests:
     """The pull requests of the GitHub repo that `remote` of the clone at `repo` points to.
 
-    Each list is fetched when it is first needed, in one `gh` command, and then remembered. Make a
-    new object to ask again.
+    Each list of open or merged ones is fetched when it is first needed, in one `gh` command, and
+    then remembered. Make a new object to ask again.
     """
 
     def __init__(self, repo, remote="origin"):
@@ -40,11 +49,39 @@ class PullRequests:
         return any(number == claim.pr if claim.pr is not None else branch == claim.branch
                    for number, branch in self._list("merged"))
 
+    def from_branch(self, branch):
+        """Ask for every PullRequest from `branch`, whatever its state. This is not remembered.
+
+        Those from a branch of the same name in a fork are left out.
+        """
+        output = _run("gh", "pr", "list", "--repo", self._url(), "--state", "all", "--head", branch,
+                      "--limit", str(_LIMIT), "--json",
+                      "number,state,baseRefName,isCrossRepository")
+        try:
+            return [PullRequest(pull["number"], pull["state"].lower(), pull["baseRefName"])
+                    for pull in json.loads(output) if not pull["isCrossRepository"]]
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            raise GitHubError(f"cannot read the output of gh pr list: {error!r}") from error
+
+    def create(self, branch, base, title, body):
+        """Open a pull request from `branch`, already pushed, into `base`. Return its number.
+
+        If this raises, the pull request may exist all the same. Ask `from_branch`.
+        """
+        # With --head, gh neither pushes nor asks where to push.
+        output = _run("gh", "pr", "create", "--repo", self._url(), "--head", branch,
+                      "--base", base, "--title", title, "--body-file", "-", input=body)
+        url = re.search(r"/pull/(\d+)\s*$", output)
+        if not url:
+            raise GitHubError(f"gh pr create did not end with a pull request's URL: {output!r}")
+        return int(url.group(1))
+
+    def _url(self):
+        return _url(self.repo, self.remote)
+
     def _list(self, state):
         if state not in self._lists:
-            # Name the repo, because gh might choose another remote of the clone.
-            url = _run("git", "-C", self.repo, "remote", "get-url", self.remote).strip()
-            output = _run("gh", "pr", "list", "--repo", url, "--state", state,
+            output = _run("gh", "pr", "list", "--repo", self._url(), "--state", state,
                           "--limit", str(_LIMIT), "--json", "number,headRefName")
             try:
                 pulls = [(pull["number"], pull["headRefName"]) for pull in json.loads(output)]
@@ -57,12 +94,11 @@ class PullRequests:
 
 
 class Repo:
-    """What the maintainer's commands need from the GitHub repo behind `remote` of a clone."""
+    """The branch protection of the GitHub repo that `remote` of the clone at `repo` points to."""
 
     def __init__(self, repo, remote="origin"):
         self.repo = repo
         self.remote = remote
-        self._found_url = None
 
     def is_admin(self):
         return bool(self._api("").get("permissions", {}).get("admin"))
@@ -95,32 +131,13 @@ class Repo:
         path = f"/rules/branches/{quote(branch, safe='')}?per_page=100"
         return {rule["ruleset_id"] for rule in self._api(path, kind=list)}
 
-    def pulls_from(self, branch):
-        """Return the pull requests from `branch`, newest first, with number, state and url.
-
-        Those from a branch of the same name in a fork are left out.
-        """
-        output = _run("gh", "pr", "list", "--repo", self._url(), "--state", "all", "--head", branch,
-                      "--json", "number,state,url,isCrossRepository")
-        try:
-            pulls = [{name: pull[name] for name in ("number", "state", "url")}
-                     for pull in json.loads(output) if not pull["isCrossRepository"]]
-        except (ValueError, KeyError, TypeError) as error:
-            raise GitHubError(f"cannot read the output of gh pr list: {error!r}") from error
-        return sorted(pulls, key=lambda pull: -pull["number"])
-
-    def open_pull(self, branch, base, title, body):
-        """Open a pull request from `branch` to `base` and return its URL."""
-        return _run("gh", "pr", "create", "--repo", self._url(), "--head", branch, "--base", base,
-                    "--title", title, "--body-file", "-", input=body).strip()
-
     def _api(self, path, method="GET", body=None, kind=dict):
         command = ["gh", "api", f"repos/{{owner}}/{{repo}}{path}", "--method", method]
         if body is not None:
             command += ["--input", "-"]
-        # GH_REPO fills in the placeholders, because gh might choose another remote of the clone.
-        output = _run(*command, input=None if body is None else json.dumps(body),
-                      env={**os.environ, "GH_REPO": self._url()})
+        # GH_REPO fills in the placeholders.
+        output = _run(*command, input="" if body is None else json.dumps(body),
+                      env={**os.environ, "GH_REPO": _url(self.repo, self.remote)})
         try:
             data = json.loads(output)
         except ValueError as error:
@@ -128,11 +145,6 @@ class Repo:
         if not isinstance(data, kind):
             raise GitHubError(f"unexpected output of gh api for {path or 'the repo'}")
         return data
-
-    def _url(self):
-        if self._found_url is None:
-            self._found_url = _run("git", "-C", self.repo, "remote", "get-url", self.remote).strip()
-        return self._found_url
 
 
 _SWITCHES = ("required_linear_history", "allow_force_pushes", "allow_deletions", "block_creations",
@@ -184,10 +196,14 @@ def _only_known(data, names):
                           f"setting {', '.join(unknown)}")
 
 
-def _run(*command, input=None, env=None):
-    source = {"stdin": subprocess.DEVNULL} if input is None else {"input": input}
+def _url(repo, remote):
+    # Name the repo, because gh might choose another remote of the clone.
+    return _run("git", "-C", repo, "remote", "get-url", remote).strip()
+
+
+def _run(*command, input="", env=None):
     try:
-        result = subprocess.run(command, **source, capture_output=True, env=env,
+        result = subprocess.run(command, input=input, capture_output=True, env=env,
                                 encoding="utf-8", errors="replace")
     except FileNotFoundError:
         raise GitHubError(f"workq needs `{command[0]}`, which is not installed") from None

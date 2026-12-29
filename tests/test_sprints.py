@@ -13,7 +13,7 @@ from unittest import mock
 from tests import test_choosing
 from tests.test_choosing import git
 from workq.claims import MAINTAINER, Queue
-from workq.github import GitHubError, Repo
+from workq.github import GitHubError, PullRequests, Repo
 
 # Keeps its state in github.json beside it. Reports protection in GitHub's shape, which is not the
 # shape it is set in.
@@ -44,7 +44,7 @@ elif args[:2] == ["pr", "create"]:
     number = len(state["pulls"]) + 100
     pull = {{"number": number, "state": "OPEN", "headRefName": options["--head"],
              "url": f"https://example.invalid/pull/{{number}}", "isCrossRepository": False,
-             "base": options["--base"], "body": sys.stdin.read()}}
+             "baseRefName": options["--base"], "body": sys.stdin.read()}}
     state["pulls"].append(pull)
     print(pull["url"])
 else:
@@ -163,7 +163,7 @@ class SprintTest(test_choosing.ChoosingTest):
         pulls = [pull for pull in self.github()["pulls"] if pull["number"] != number]
         self.github(pulls=[*pulls, {"number": number, "headRefName": branch, "state": state,
                                     "url": f"https://example.invalid/pull/{number}",
-                                    "isCrossRepository": False}])
+                                    "baseRefName": "trunk", "isCrossRepository": False}])
 
     def set_state(self, number, state):
         pulls = self.github()["pulls"]
@@ -402,8 +402,8 @@ class CloseTest(SprintTest):
         code, out, _ = self.close()
         self.assertEqual(code, 0)
         [pull] = self.closing_pulls()
-        self.assertIn(pull["url"], out)
-        self.assertEqual((pull["base"], pull["state"]), ("trunk", "OPEN"))
+        self.assertIn(f"PR {pull['number']}", out)
+        self.assertEqual((pull["baseRefName"], pull["state"]), ("trunk", "OPEN"))
         self.assertIn(f"{claim.task} (#12): One.", pull["body"])
         self.assertEqual((self.branch("sprint/first"), self.branch("trunk")), (sprint, trunk))
         self.assertEqual(self.branch("sprint-close/first"), sprint)
@@ -472,7 +472,7 @@ class CloseTest(SprintTest):
         self.deliver()
         # Failing after a step is failing before the next one.
         for owner, name, after in [(Queue, "write_config", False), (Queue, "push_branch", False),
-                                   (Repo, "open_pull", False), (Repo, "open_pull", True)]:
+                                   (PullRequests, "create", False), (PullRequests, "create", True)]:
             with self.subTest(name, after=after):
                 with crash(owner, name, after), self.assertRaises(Crash):
                     self.close()
@@ -504,7 +504,7 @@ class CloseTest(SprintTest):
         self.assert_refused(self.open("second"), "has not been delivered")
         self.close()
         [pull] = self.closing_pulls()
-        self.assert_refused(self.open("second"), "is not closed until its pull request is")
+        self.assert_refused(self.open("second"), "is not closed until PR")
         self.set_state(pull["number"], "MERGED")
         self.assertEqual(self.open("second")[0], 0)
         self.assertEqual(self.read_config(), {"target": "sprint/second"})

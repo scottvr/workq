@@ -15,3 +15,6 @@ workq = "workq.cli:main"
 
 [tool.setuptools]
 packages = ["workq", "workq.commands"]
+
+[tool.setuptools.package-data]
+workq = ["prices.json"]

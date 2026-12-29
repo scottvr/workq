@@ -12,7 +12,6 @@ import tempfile
 from dataclasses import dataclass, field
 
 from workq.claims import CONFIG, ClaimsError, LostRace
-from workq.github import PullRequests
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _PREFIX = "sprint/"
@@ -24,15 +23,15 @@ class SprintError(ClaimsError):
 
 @dataclass
 class Closing:
-    """How far closing a sprint got. At most one of `unfinished` and `url` is set."""
+    """How far closing a sprint got. At most one of `unfinished` and `pr` is set."""
 
     branch: str
     unfinished: list = field(default_factory=list)  # claims that still have to finish
-    url: str | None = None  # the pull request, or None if there is nothing to deliver
+    pr: int | None = None  # the pull request, or None if there is nothing to deliver
     merged: bool = False
 
 
-def open_sprint(queue, github, name, note=lambda message: None):
+def open_sprint(queue, pulls, github, name, note=lambda message: None):
     """Open sprint `name` and return its branch. `note` is called with each thing worth telling."""
     branch = _PREFIX + name
     if not _NAME.fullmatch(name) or _git(queue.repo, "check-ref-format", f"refs/heads/{branch}",
@@ -50,13 +49,13 @@ def open_sprint(queue, github, name, note=lambda message: None):
     if target not in (None, default):
         raise SprintError(f"{target} is open; close it before opening another sprint")
     if config and config.get("closing"):
-        _check_closed(queue, github, snapshot, config["closing"], default, note)
+        _check_closed(queue, pulls, snapshot, config["closing"], default, note)
 
     # Everything the steps need is checked before the first of them.
     start, _ = queue.read_branch(default)
     exists = queue.has_branch(branch)
     if (any(claim.target == branch for claim in snapshot.claims.values())
-            or queue.has_branch(_side(branch)) or github.pulls_from(_side(branch))
+            or queue.has_branch(_side(branch)) or pulls.from_branch(_side(branch))
             or exists and not _contains(queue.repo, start, queue.fetch_branch(branch))):
         raise SprintError(f"{branch} has been used before; choose another name")
     if not github.is_admin():
@@ -77,7 +76,7 @@ def open_sprint(queue, github, name, note=lambda message: None):
     return branch
 
 
-def close_sprint(queue, github, test, note=lambda message: None):
+def close_sprint(queue, pulls, test, note=lambda message: None):
     """Close the open sprint, or go on closing it, and return a `Closing`.
 
     `test` is the shell command that runs the repo's tests. It never comes from the repo or the
@@ -90,10 +89,9 @@ def close_sprint(queue, github, test, note=lambda message: None):
         raise SprintError("no sprint is open")
     if not branch.startswith(_PREFIX):
         raise SprintError(f"the target, {branch}, is not a sprint")
-    pulls = github.pulls_from(_side(branch))
-    merged = next((pull for pull in pulls if pull["state"] == "MERGED"), None)
-    if merged and config["target"] is None:
-        return Closing(branch, url=merged["url"], merged=True)
+    delivery = {pull.state: pull.number for pull in pulls.from_branch(_side(branch))}
+    if "merged" in delivery and config["target"] is None:
+        return Closing(branch, pr=delivery["merged"], merged=True)
     if not queue.has_branch(branch):
         raise SprintError(f"{branch} does not exist")
     _git(queue.repo, "var", "GIT_COMMITTER_IDENT")  # merging needs a name and an email address
@@ -101,8 +99,7 @@ def close_sprint(queue, github, test, note=lambda message: None):
     _write_config(queue, config, {"target": None, "closing": branch}, f"Close {branch}")
     # Loaded after that commit, so no claim made before it is missed and none can follow it.
     snapshot = queue.load()
-    results = PullRequests(queue.repo, queue.remote)
-    unfinished = _unfinished(snapshot, branch, results)
+    unfinished = _unfinished(snapshot, branch, pulls)
     if unfinished:
         return Closing(branch, unfinished)
 
@@ -127,11 +124,10 @@ def close_sprint(queue, github, test, note=lambda message: None):
         raise SprintError(f"{branch} changed while its tests ran; run this again")
     if result != pushed:
         queue.push_branch(result, side)
-    for pull in pulls:
-        if pull["state"] == "OPEN":
-            return Closing(branch, url=pull["url"])
-    body = _describe(snapshot, branch, default, test, results)
-    return Closing(branch, url=github.open_pull(side, default, f"Deliver {branch}", body))
+    if "open" in delivery:
+        return Closing(branch, pr=delivery["open"])
+    body = _describe(snapshot, branch, default, test, pulls)
+    return Closing(branch, pr=pulls.create(side, default, f"Deliver {branch}", body))
 
 
 def _side(branch):
@@ -142,27 +138,27 @@ def _side(branch):
     return f"sprint-close/{branch.removeprefix(_PREFIX)}"
 
 
-def _check_closed(queue, github, snapshot, last, default, note):
+def _check_closed(queue, pulls, snapshot, last, default, note):
     """Raise unless the last sprint has closed, so that the default branch has what it did."""
-    if _unfinished(snapshot, last, PullRequests(queue.repo, queue.remote)):
+    if _unfinished(snapshot, last, pulls):
         raise SprintError(f"{last} still has unfinished claims; run `workq sprint close` again")
-    pulls = github.pulls_from(_side(last))
-    for pull in pulls:
-        if pull["state"] == "OPEN":
-            raise SprintError(f"{last} is not closed until its pull request is: {pull['url']}")
-    if any(pull["state"] == "MERGED" for pull in pulls) or not queue.has_branch(last):
+    delivery = {pull.state: pull.number for pull in pulls.from_branch(_side(last))}
+    if "open" in delivery:
+        raise SprintError(f"{last} is not closed until PR {delivery['open']} is merged or closed")
+    if "merged" in delivery or not queue.has_branch(last):
         return
-    if pulls:
-        note(f"{pulls[0]['url']} was closed without merging, so {default} lacks the work of {last}")
+    if delivery:
+        note(f"PR {delivery['closed']} was closed without merging, so {default} lacks the work of "
+             f"{last}")
     elif not _contains(queue.repo, queue.fetch_branch(default), queue.fetch_branch(last)):
         raise SprintError(f"{last} has not been delivered; run `workq sprint close` again")
 
 
-def _unfinished(snapshot, branch, results):
+def _unfinished(snapshot, branch, pulls):
     """Return the claims on `branch` that are running or await review. A paused task has stopped."""
     return [claim for claim in snapshot.claims.values()
             if claim.target == branch and claim.state in ("claimed", "submitted")
-            and not results.merged(claim)]
+            and not pulls.merged(claim)]
 
 
 def _create(queue, branch, commit, default, note):
@@ -219,11 +215,11 @@ def _merge(directory, commit, name, message, branch, default):
                           "through a pull request, then run this again")
 
 
-def _describe(snapshot, branch, default, test, results):
+def _describe(snapshot, branch, default, test, pulls):
     lines = [f"The work of `{branch}`, merged with `{default}`.", ""]
     lines += [f"- {claim.task}{f' (#{claim.pr})' if claim.pr else ''}: {claim.text[:100]}"
               for claim in snapshot.claims.values()
-              if claim.target == branch and results.merged(claim)]
+              if claim.target == branch and pulls.merged(claim)]
     return "\n".join([*lines, "", f"`{test}` passed on the result.", ""])
 
 

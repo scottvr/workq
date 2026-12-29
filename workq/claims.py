@@ -143,6 +143,18 @@ class Snapshot:
             raise NotAvailable(f"several records match this untagged task: {ids}")
         return matches[0] if matches else None
 
+    def held(self, task, attempt):
+        """Return the record of `task` if `attempt` holds it. Raises NotOwner otherwise."""
+        claim = self.claims.get(task)
+        if claim is None:
+            raise NotOwner(f"{task} has no claim record")
+        if attempt is not MAINTAINER:
+            if claim.attempt != attempt:
+                raise NotOwner(f"{task} belongs to {claim.attempt} ({claim.worker}), not {attempt}")
+            if claim.state != "claimed":
+                raise NotOwner(f"{task} is {claim.state}, so {attempt} no longer holds it")
+        return claim
+
 
 class Queue:
     """The queue branch of `remote`, reached through the local clone at `repo`."""
@@ -326,15 +338,7 @@ class Queue:
     def _held(self, task, attempt):
         """Fetch, and return the snapshot and record if `attempt` may change the task."""
         snapshot = self.load()
-        claim = snapshot.claims.get(task)
-        if claim is None:
-            raise NotOwner(f"{task} has no claim record")
-        if attempt is not MAINTAINER:
-            if claim.attempt != attempt:
-                raise NotOwner(f"{task} belongs to {claim.attempt} ({claim.worker}), not {attempt}")
-            if claim.state != "claimed":
-                raise NotOwner(f"{task} is {claim.state}, so {attempt} no longer holds it")
-        return snapshot, claim
+        return snapshot, snapshot.held(task, attempt)
 
     def _publish(self, snapshot, claim, message):
         """Push one commit that writes one record on top of the snapshot, or raise."""

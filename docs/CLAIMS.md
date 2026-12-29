@@ -78,6 +78,13 @@ The maintainer may change any record.
 
 ## Choosing a task
 
+A worker holds one task at a time. Before choosing, look for a record that is `claimed` and names your worker ID, on any target and whether or not its lease has expired. If there is one, you still hold that task, perhaps from before a crash. Do not claim another:
+
+- Before its deadline, renew it and carry on with the same attempt. If its result branch already has a pull request, all that is left is to submit it.
+- After its deadline, it cannot be renewed. Submit, pause or release it before claiming again.
+
+`workq claim` does this for you: it renews the claim if it can, prints that record, and says that you already held it. If another worker has retaken the task, the record names them, you hold nothing, and you choose as usual. This is why a worker ID must be unique: two workers sharing one would be given the same attempt.
+
 `workq claim` applies these rules. Read `TASKS.md` from the latest target branch, never from a pull request. Find every eligible box, then pick one at random, so that workers starting together rarely want the same one. By hand, number the eligible boxes from 1 and run `python3 -c "import secrets; print(secrets.randbelow(COUNT) + 1)"` with their count. Do not choose by preference. If your push is rejected and your task is still free, claim the same one again.
 
 Every unchecked box must be workable on its own, in any order. The maintainer publishes a task only when everything it needs has been merged. A box is any list item GitHub would show with a checkbox. Ignore boxes inside code, HTML comments and block quotes.
@@ -98,4 +105,6 @@ Some situations need the maintainer. Report them and do not guess:
 
 ## Finishing
 
-Merging the pull request checks the box and puts the ID in `TASKS.md`. The record can stay as it is. When a pull request is closed without merging, the maintainer sets the record to `released`, or to `paused` if nobody should retry yet.
+Merging the pull request checks the box and puts the ID in `TASKS.md`. The record can stay as it is. When a pull request is closed without merging, the maintainer sets the record to `released`, or to `paused` if nobody should retry yet. The attempt never opens a second one, even if the first was closed before it was recorded.
+
+`workq submit`, run in the attempt's checkout, does everything from checking the box to recording the pull request. It can be run again after a failure.
