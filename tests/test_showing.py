@@ -77,6 +77,23 @@ class ListTest(ShowingTest):
         for part in ("no date", "PR unknown", "no ID", "worker unknown", "By hand."):
             self.assertIn(part, last)
 
+    def test_finished_tasks_are_listed_in_either_order(self):
+        claims = [self.submit(f"Task {number}.", number) for number in (1, 2, 3)]
+        self.pulls(*((claim.pr, claim.branch, "merged", day)
+                     for claim, day in zip(claims, (8, 9, 7))))
+        self.tasks("- [x] By hand.", "- [x] Also by hand.",
+                   *(f"- [x] {claim.text} <!-- workq:{claim.task} -->" for claim in claims))
+        undated = ["By hand.", "Also by hand."]
+        for options, dated in (((), ["Task 2.", "Task 1.", "Task 3."]),
+                               (("--reverse",), ["Task 3.", "Task 1.", "Task 2."])):
+            with self.subTest(options):
+                code, out, err = self.workq("show", *options)
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual([line.split("  ")[-1] for line in out.splitlines()],
+                                 dated + undated)
+                data = json.loads(self.workq("show", "--json", *options)[1])
+                self.assertEqual([task["text"] for task in data["tasks"]], dated + undated)
+
     def test_an_untagged_checked_box_is_found_by_its_record(self):
         claim = self.submit("One.", 1)
         self.pulls((1, claim.branch, "merged", 9))
@@ -175,6 +192,25 @@ class ShowTest(ShowingTest):
                      "replaced by another attempt", "reason: Not this way.", "PR 5: closed",
                      "PR 6: merged 2026-01-09"):
             self.assertIn(part, out)
+
+    def test_attempts_are_shown_in_either_order(self):
+        """One known only from its pull request has no date, so it stays at the end."""
+        self.tasks("- [ ] One.")
+        first = self.hold("One.", expired=True)
+        second = self.queue.claim(self.queue.load(), ["Work"], "One.", BASE, "carol",
+                                  take_expired=True)
+        self.pulls((4, f"workq/{first.task}/at-unrecorded", "closed"))
+        for options, dated in (((), [first.attempt, second.attempt]),
+                               (("--reverse",), [second.attempt, first.attempt])):
+            with self.subTest(options):
+                code, out, err = self.workq("show", first.task, *options)
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual([line.split()[0] for line in out.splitlines()
+                                  if line.startswith("  at-")],
+                                 dated + ["at-unrecorded"])
+                data = json.loads(self.workq("show", first.task, "--json", *options)[1])
+                self.assertEqual([attempt["attempt"] for attempt in data["attempts"]],
+                                 dated + ["at-unrecorded"])
 
     def test_an_unfinished_task_has_the_state_that_status_gives_it(self):
         self.tasks("- [ ] Running.", f"- [ ] Free. <!-- workq:{ID} -->", "- [ ] Paused.")

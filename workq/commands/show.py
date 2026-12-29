@@ -15,11 +15,14 @@ def register(subparsers):
         "show", help="list finished tasks, or show one task in full",
         description="List every finished task, latest first, with its ID, pull request, worker and "
                     "the UTC date it was merged. With an ID, show that task in full, finished or "
-                    "not, with every attempt at it. Run it in a clone of the repo. It changes "
-                    "nothing. If pull requests cannot be checked, it shows the rest and exits with "
-                    "status 1.")
+                    "not, with every attempt at it, oldest first. Anything without a date is at "
+                    "the end. Run it in a clone of the repo. It changes nothing. If pull requests "
+                    "cannot be checked, it shows the rest and exits with status 1.")
     parser.add_argument("task", metavar="ID", nargs="?", type=_task_id,
                         help="a task ID, such as wq-3f9a1c2e")
+    parser.add_argument("--reverse", action="store_true",
+                        help="list the oldest finished task first or, with an ID, the latest "
+                             "attempt first")
     parser.add_argument("--json", action="store_true", help="print the same facts as JSON")
     parser.set_defaults(run=run)
 
@@ -27,7 +30,10 @@ def register(subparsers):
 @reporting_errors
 def run(args):
     queue, pulls = Queue("."), PullRequests(".")
-    found = show_task(queue, pulls, args.task) if args.task else list_finished(queue, pulls)
+    if args.task:
+        found = show_task(queue, pulls, args.task, reverse=args.reverse)
+    else:
+        found = list_finished(queue, pulls, reverse=args.reverse)
     if args.json:
         print(json.dumps(found.to_data(), indent=2, ensure_ascii=False))
     elif args.task:

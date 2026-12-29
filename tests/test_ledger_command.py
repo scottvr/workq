@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -52,6 +53,41 @@ class LedgerCommandTest(unittest.TestCase):
             cells = line.split()
             self.assertEqual(cells[:1] + cells[3:], values)  # 1 and 2 are the date and time
         self.assertEqual(total, "total: $0.250001")
+
+    def test_it_lists_in_either_order(self):
+        for task in ("wq-a", "wq-b", "wq-c"):
+            self.reserve("0.10", task=task)
+        for options, expected in (((), [1, 2, 3]), (("--reverse",), [3, 2, 1])):
+            with self.subTest(options):
+                status, out, _ = self.run_command(*options)
+                self.assertEqual(status, 0)
+                path, header, *rows, total = out.splitlines()
+                self.assertTrue(path.startswith("ledger: "))
+                self.assertTrue(header.startswith("ID "))
+                self.assertEqual([int(row.split()[0]) for row in rows], expected)
+                self.assertEqual(total, "total: $0.300000")
+                data = json.loads(self.run_command("--json", *options)[1])
+                self.assertEqual([item["id"] for item in data["reservations"]], expected)
+
+    def test_json_has_the_same_facts(self):
+        path = str(self.ledger.path)
+        data = json.loads(self.run_command("--json")[1])
+        self.assertEqual((data["ledger"], data["reservations"]), (path, []))
+        held = self.reserve("0.25", task="wq-a")
+        self.assertEqual(json.loads(self.run_command("--json")[1]), {
+            "ledger": path,
+            "reservations": [{"id": held.id,
+                              "reserved_at": f"{held.reserved_at:%Y-%m-%dT%H:%M:%SZ}",
+                              "bound_usd": "0.250000", "provider": "p", "model": "m",
+                              "repo": "o/r", "task": "wq-a", "attempt": "at-1"}],
+            "total_usd": "0.250000"})
+
+    def test_the_list_options_do_not_go_with_settle(self):
+        held = self.reserve(3)
+        for option in ("--json", "--reverse"):
+            with self.subTest(option), self.assertRaises(SystemExit):
+                self.run_command(option, "settle", held.id, 0)
+        self.assertEqual(self.ledger.unsettled(), [held])
 
     def assert_settling_frees_room(self, cap, other_task):
         caps = {f"{cap}_cap": 3}
