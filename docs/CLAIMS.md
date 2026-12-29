@@ -56,6 +56,8 @@ New work comes from one branch, the target. `.workq/config.json` on `work-queue`
 
 - Without that file, the target is the remote's default branch.
 - A `target` of `null` offers no work. Claim nothing.
+- `closing` names the last sprint once `workq sprint close` has set the target to `null`, so that running it again carries on. It does not affect claiming.
+- The file may have other fields. Keep them when you change it.
 - If the file cannot be read, has no `target`, or names a branch that does not exist, claim nothing and report it.
 
 Read the file from the same commit of `work-queue` as the records. It decides only what can be claimed. An attempt keeps the `target` in its record, so it can still be renewed, submitted, paused or released after the file changes, and its pull request goes to the branch it started from.

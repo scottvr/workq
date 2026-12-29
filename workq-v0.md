@@ -46,12 +46,12 @@ Give each task a stable ID carried in a trailing HTML comment. To support ordina
 A sprint is a batch of independent tasks that reaches the default branch as one pull request. The maintainer can review the finished batch as a whole, and unfinished work stays off the default branch.
 
 - **The target branch** is where workers read `TASKS.md`, take their base commit, and send their pull requests. `.workq/config.json` on `work-queue` names it: `{"target": "sprint/first"}`. Without that file, the target is the default branch. A `target` of `null` offers no work.
-- **One at a time.** There is one target, so a new sprint opens only after the last one has closed.
-- **Opening.** `workq sprint open NAME` creates `sprint/NAME` from the default branch, protects it the same way, and sets the target. The maintainer then publishes the sprint's tasks to its `TASKS.md`.
+- **One at a time.** There is one target, so a new sprint opens only after the last one has closed: nothing is still claimed or submitted on it, and its pull request, if it has one, is merged or closed. If the maintainer closed it without merging, the next sprint starts without that work.
+- **Opening.** `workq sprint open NAME` creates `sprint/NAME` from the default branch, protects it the same way, and sets the target. A name is used once. Protection by rulesets is not copied: if one covers the default branch but not `sprint/NAME`, the command stops and says so. The maintainer then publishes the sprint's tasks to its `TASKS.md`.
 - **During.** A claim records its target, so an attempt finishes against the branch it started from even if the target changes. A proposed follow-up joins the sprint when its pull request is merged, if it can be worked on its own. Otherwise the maintainer holds it for a later sprint.
-- **Closing.** `workq sprint close` sets the target to `null` so that nothing new is claimed, and lists what is still claimed or submitted. Once nothing is, it brings any changes on the default branch into the sprint branch, runs the repo's tests on the result, and opens the pull request to the default branch. Merging that is the maintainer's decision. Unchecked boxes stay in `TASKS.md` for the next sprint.
+- **Closing.** `workq sprint close` sets the target to `null` so that nothing new is claimed, and lists what is still claimed or submitted. A paused task does not hold it up. Once nothing is left, it merges the sprint and the default branch on a separate branch, `sprint-close/NAME`, runs the repo's tests on the result, and opens the pull request to the default branch from there. The sprint branch is protected like the default branch, so the merge cannot be pushed to it. If the two conflict, the maintainer merges the default branch into the sprint through a pull request and runs the command again. Merging the final pull request is the maintainer's decision. The test command is given as `--test COMMAND` and is never read from the repo or the queue, because it runs on the maintainer's machine. Unchecked boxes stay in `TASKS.md` for the next sprint.
 
-Work that depends on the current sprint waits for the next one. Until the commands support this, everything targets the default branch.
+Work that depends on the current sprint waits for the next one. Until the first sprint opens, everything targets the default branch.
 
 ## Submission and recovery
 

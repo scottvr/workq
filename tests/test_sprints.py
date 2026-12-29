@@ -2,9 +2,12 @@
 import contextlib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from tests import test_choosing
@@ -14,7 +17,7 @@ from workq.github import GitHubError, Repo
 
 # Keeps its state in github.json beside it. Reports protection in GitHub's shape, which is not the
 # shape it is set in.
-FAKE_GH = f"""#!{sys.executable}
+FAKE_GH = f"""#!{sys.executable} -IS
 import json, pathlib, sys
 from urllib.parse import unquote
 path = pathlib.Path(__file__).parent / "github.json"
@@ -103,7 +106,38 @@ def crash(owner, name, after):
 
 
 class SprintTest(test_choosing.ChoosingTest):
+    opened_already = False  # whether each test starts with sprint/first open
+
+    @classmethod
+    def setUpClass(cls):
+        """Prepare the starting state once. Each test gets a copy, which is much quicker."""
+        super().setUpClass()
+        directory = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(directory.cleanup)
+        cls.prepared = Path(directory.name) / "prepared"
+        first = cls()
+        try:
+            first.prepare()
+            shutil.copytree(first.root, cls.prepared, symlinks=True)
+        finally:
+            first.doCleanups()
+
     def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name) / "copy"
+        shutil.copytree(self.prepared, self.root, symlinks=True)
+        self.remote, self.repo = self.root / "remote.git", self.root / "alice"
+        self.bin = self.root / "bin"
+        git(self.repo, "remote", "set-url", "origin", str(self.remote))
+        self.queue = Queue(self.repo)
+        self.start = self.branch("trunk")
+        path = mock.patch.dict(os.environ,
+                               {"PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"})
+        path.start()
+        self.addCleanup(path.stop)
+
+    def prepare(self):
         super().setUp()
         (self.bin / "gh").write_text(FAKE_GH)
         self.save({"admin": True, "pulls": [], "rulesets": {}, "protection": {"trunk": PROTECTION}})
@@ -111,7 +145,9 @@ class SprintTest(test_choosing.ChoosingTest):
         hook.parent.mkdir(exist_ok=True)
         hook.write_text(UPDATE_HOOK)
         hook.chmod(0o755)
-        self.start = self.tasks("- [ ] One.", "- [ ] Two.")
+        self.tasks("- [ ] One.", "- [ ] Two.")
+        if self.opened_already:
+            self.assertEqual(self.open()[0], 0)
 
     def save(self, state):
         (self.bin / "github.json").write_text(json.dumps(state))
@@ -154,9 +190,6 @@ class SprintTest(test_choosing.ChoosingTest):
     def close(self, test="true"):
         return self.workq("sprint", "close", "--test", test)
 
-    def opened(self):
-        self.assertEqual(self.open()[0], 0)
-
     def assert_refused(self, result, part):
         code, _, err = result
         self.assertEqual(code, 1, err)
@@ -177,7 +210,7 @@ class OpenTest(SprintTest):
                          "sprint/first")
 
     def test_opening_an_open_sprint_again_changes_nothing(self):
-        self.opened()
+        self.assertEqual(self.open()[0], 0)
         tip, state = self.tip(), self.github()
         code, _, err = self.open()
         self.assertEqual(code, 0)
@@ -185,7 +218,7 @@ class OpenTest(SprintTest):
         self.assertEqual((self.tip(), self.github()), (tip, state))
 
     def test_another_sprint_cannot_open_meanwhile(self):
-        self.opened()
+        self.assertEqual(self.open()[0], 0)
         tip = self.tip()
         self.assert_refused(self.open("second"), "sprint/first is open")
         self.assertEqual((self.tip(), self.branch("sprint/second")), (tip, ""))
@@ -256,18 +289,19 @@ class OpenTest(SprintTest):
                 repo.protect("sprint/x", {**settings, "enforce_admins": True})
 
     def test_a_failure_at_any_step_is_finished_by_running_it_again(self):
-        steps = [(Queue, "push_branch"), (Repo, "protect"), (Queue, "write_config")]
-        for number, (owner, name) in enumerate(steps):
-            for after in (False, True):
-                with self.subTest(name, after=after):
-                    sprint = f"s{number}{int(after)}"
-                    with crash(owner, name, after), self.assertRaises(Crash):
-                        self.open(sprint)
-                    self.assertEqual(self.open(sprint)[0], 0)
-                    self.assertEqual(self.branch(f"sprint/{sprint}"), self.start)
-                    self.assertIn(f"sprint/{sprint}", self.github()["protection"])
-                    self.assertEqual(self.read_config(), {"target": f"sprint/{sprint}"})
-                    self.assertEqual(self.close()[0], 0)
+        # Failing after a step is failing before the next one.
+        steps = [(Queue, "push_branch", False), (Repo, "protect", False),
+                 (Queue, "write_config", False), (Queue, "write_config", True)]
+        for number, (owner, name, after) in enumerate(steps):
+            with self.subTest(name, after=after):
+                sprint = f"s{number}"
+                with crash(owner, name, after), self.assertRaises(Crash):
+                    self.open(sprint)
+                self.assertEqual(self.open(sprint)[0], 0)
+                self.assertEqual(self.branch(f"sprint/{sprint}"), self.start)
+                self.assertIn(f"sprint/{sprint}", self.github()["protection"])
+                self.assertEqual(self.read_config(), {"target": f"sprint/{sprint}"})
+                self.config('{"target": null}')
 
     def test_a_branch_left_behind_by_a_failure_moves_up_or_says_what_to_do(self):
         with crash(Repo, "protect", False), self.assertRaises(Crash):
@@ -311,9 +345,7 @@ class OpenTest(SprintTest):
 
 
 class CloseTest(SprintTest):
-    def setUp(self):
-        super().setUp()
-        self.opened()
+    opened_already = True
 
     def deliver(self, text="One.", number=12):
         """Finish a task: its pull request is merged into the sprint."""
@@ -397,14 +429,16 @@ class CloseTest(SprintTest):
         self.assertEqual((self.branch("sprint-close/first"), self.closing_pulls()), ("", []))
         self.assert_clean()
         self.merge_trunk("work", "both\n")
-        self.assertEqual(self.close()[0], 0)
+        code, _, err = self.close()
+        self.assertEqual(code, 0, err)
         self.assertEqual(self.file("sprint-close/first", "work"), "both")
 
     def merge_trunk(self, path, content):
         """Stand for a pull request that merges the default branch and settles a conflict."""
         git(self.repo, "fetch", "--quiet", "origin", "trunk", "sprint/first")
         git(self.repo, "checkout", "--quiet", "--detach", self.branch("sprint/first"))
-        subprocess.run(["git", "-C", self.repo, "merge", "--quiet", self.branch("trunk")],
+        # It stops at the conflict. The person's own configuration may allow only fast-forwards.
+        subprocess.run(["git", "-C", self.repo, "merge", "--quiet", "--ff", self.branch("trunk")],
                        capture_output=True)
         (self.repo / path).write_text(content)
         git(self.repo, "add", path)
@@ -431,23 +465,24 @@ class CloseTest(SprintTest):
 
     def test_a_failure_at_any_step_is_finished_by_running_it_again(self):
         self.deliver()
-        for owner, name in [(Queue, "write_config"), (Queue, "push_branch"), (Repo, "open_pull")]:
-            for after in (False, True):
-                with self.subTest(name, after=after):
-                    with crash(owner, name, after), self.assertRaises(Crash):
-                        self.close()
-                    self.assert_clean()
-                    self.push("trunk", f"{name}{after}", "x")  # the default branch moves too
-                    self.assertEqual(self.close()[0], 0)
-                    [pull] = self.closing_pulls()
-                    self.assertEqual(pull["state"], "OPEN")
-                    self.assertEqual(self.file("sprint-close/first", f"{name}{after}"), "x")
-                    self.assertEqual(self.file("sprint-close/first", "work"), "done")
-                    # Start again from an open sprint without a pull request.
-                    self.github(pulls=[pull for pull in self.github()["pulls"]
-                                       if pull["headRefName"] != "sprint-close/first"])
-                    git(self.remote, "update-ref", "-d", "refs/heads/sprint-close/first")
-                    self.config('{"target": "sprint/first"}')
+        # Failing after a step is failing before the next one.
+        for owner, name, after in [(Queue, "write_config", False), (Queue, "push_branch", False),
+                                   (Repo, "open_pull", False), (Repo, "open_pull", True)]:
+            with self.subTest(name, after=after):
+                with crash(owner, name, after), self.assertRaises(Crash):
+                    self.close()
+                self.assert_clean()
+                self.push("trunk", f"{name}{after}", "x")  # the default branch moves too
+                self.assertEqual(self.close()[0], 0)
+                [pull] = self.closing_pulls()
+                self.assertEqual(pull["state"], "OPEN")
+                self.assertEqual(self.file("sprint-close/first", f"{name}{after}"), "x")
+                self.assertEqual(self.file("sprint-close/first", "work"), "done")
+                # Start again from an open sprint without a pull request.
+                self.github(pulls=[pull for pull in self.github()["pulls"]
+                                   if pull["headRefName"] != "sprint-close/first"])
+                git(self.remote, "update-ref", "-d", "refs/heads/sprint-close/first")
+                self.config('{"target": "sprint/first"}')
 
     def test_a_pull_request_closed_without_merging_can_be_opened_again(self):
         self.deliver()
