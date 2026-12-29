@@ -14,4 +14,4 @@ Only tasks whose prerequisites are on `main` appear here. The rest are in the [v
 
 ## Spending
 
-- [ ] Reserve spending before it happens. `workq/ledger.py` keeps a durable local ledger outside the repo. A caller reserves an upper bound for a repo, task and attempt, then settles it with actual usage. A reservation that would pass the daily cap or the per-task cap is refused, and the per-task cap covers all attempts on that task. Tests show that an unsettled reservation still counts after a restart, that a retry shares its task's cap, and that two processes reserving at once cannot together pass a cap.
+- [x] Reserve spending before it happens. `workq/ledger.py` keeps a durable local ledger outside the repo. A caller reserves an upper bound for a repo, task and attempt, then settles it with actual usage. A reservation that would pass the daily cap or the per-task cap is refused, and the per-task cap covers all attempts on that task. Tests show that an unsettled reservation still counts after a restart, that a retry shares its task's cap, and that two processes reserving at once cannot together pass a cap. <!-- workq:wq-5849c760 -->
