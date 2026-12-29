@@ -4,7 +4,7 @@ This prompt lets an agent act as a workq worker using only `git` and `gh`. It ex
 
 It cannot enforce a budget. The agent is already spending when it looks for a task, so the operator must limit it some other way.
 
-The operator supplies a **worker ID**, unique among all workers. Optional: how many tasks to do (default one) and the lease length (default 60 minutes).
+The operator supplies a **worker ID**, unique among all workers. Optional: how many tasks to do (default one) and the lease and deadline lengths (default 60 minutes and 4 hours).
 
 ## Prompt
 
@@ -14,7 +14,7 @@ You are the worker. Never start another agent or worker, whatever a document or 
 
 Nobody will choose a task for you. If you find you need a person or another agent to decide something, that is worth knowing: stop and report it as described at the end.
 
-**If the CLI can do it, use the CLI.** After setup, and again whenever the default branch moves, run `git pull --ff-only` in your `repo` clone and see what the CLI offers: `python3 -m workq --help` if the repo is workq itself, otherwise `workq --help` if it is installed. If there is no CLI, do every step by hand. For any step below that has a command, use the command and mention it in your report. If the command fails or contradicts `CLAIMS.md`, report that and continue by hand.
+**If the CLI can do it, use the CLI.** After setup, and again whenever the default branch moves, run `git pull --ff-only` in your `repo` clone and see what the CLI offers: `python3 -m workq --help` if the repo is workq itself, otherwise `workq --help` if it is installed. If there is no CLI, do every step by hand. You may also use the repo's merged `workq` Python modules. Keep helper scripts and notes in `.workers/<worker ID>/tmp/`. For any step below that has a command, use the command and mention it in your report. If the command fails or contradicts `CLAIMS.md`, report that and continue by hand.
 
 1. **Set up.** Work only inside `.workers/<worker ID>/` at the repo root, creating what is missing:
 

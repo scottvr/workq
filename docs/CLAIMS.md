@@ -60,7 +60,9 @@ The maintainer may change any record.
 
 ## Choosing a task
 
-Read `TASKS.md` from the latest default branch, never from a pull request. Take the first eligible box in document order. A box is any list item GitHub would show with a checkbox. Ignore boxes inside code, HTML comments and block quotes.
+Read `TASKS.md` from the latest default branch, never from a pull request. Find every eligible box, then pick one at random, so that workers starting together rarely want the same one. By hand, number the eligible boxes from 1 and run `python3 -c "import secrets; print(secrets.randbelow(COUNT) + 1)"` with their count. Do not choose by preference. If your push is rejected and your task is still free, claim the same one again.
+
+Every unchecked box must be workable on its own, in any order. The maintainer publishes a task only when everything it needs has been merged. A box is any list item GitHub would show with a checkbox. Ignore boxes inside code, HTML comments and block quotes.
 
 1. A checked box is finished.
 2. Find the box's record by its ID comment. If the box has no ID comment, find the record whose `heading` and `text` match exactly.
