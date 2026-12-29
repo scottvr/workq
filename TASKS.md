@@ -18,7 +18,7 @@ Only tasks whose prerequisites are on `main` appear here. The rest are in the [v
 
 - [x] Keep one claim per worker. If a worker already holds an unexpired or expired claim that nobody has retaken, `workq claim` renews it if its deadline allows, prints that record and says so, instead of taking a second task. This is how a worker finds its work again after a crash. State the rule in `docs/CLAIMS.md`. Tests cover a crash just after a claim was pushed, a claim past its deadline, and a claim that another worker has retaken. <!-- workq:wq-0b23800b -->
 
-- [ ] Let a task contain ordered steps. Boxes nested in another box are the steps of one task, and one worker does all of them:
+- [x] Let a task contain ordered steps. Boxes nested in another box are the steps of one task, and one worker does all of them:
 
   ```markdown
   ## Import
@@ -54,7 +54,7 @@ Only tasks whose prerequisites are on `main` appear here. The rest are in the [v
 
   Specify all of this in `docs/CLAIMS.md`, and tell workers about steps in `docs/BOOTSTRAP.md`. Add a section to the quick start on how to split up work, with the example above. It explains these choices and leaves them to the maintainer: separate tasks for speed, steps to keep the context with one worker, small tasks and frequent pushes in case a worker disappears, a sprint to review related work as a whole, and each contributor's own caps for what they can afford.
 
-  Tests cover each rule above, the five boxes of the example read as two tasks, and claiming, submitting, showing and moving a task with steps.
+  Tests cover each rule above, the five boxes of the example read as two tasks, and claiming, submitting, showing and moving a task with steps. <!-- workq:wq-66ab1377 -->
 
 - [ ] Let a task wait for other tasks. A task can have a name, and can list the tasks it needs:
 
