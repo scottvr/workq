@@ -218,18 +218,18 @@ class TasksTest(unittest.TestCase):
 class EditTest(unittest.TestCase):
     """In each source, « marks where the edit under test should add something."""
 
-    def assert_edit(self, edit, marked, added, text, *args, heading=()):
+    def assert_edit(self, edit, marked, added, text, *args):
         """The edit adds exactly `added` at the mark, whatever the line endings."""
         self.assertEqual(marked.count("«"), 1)
         for newline in ("\n", "\r\n", "\r"):
             with self.subTest(marked=marked, newline=newline):
                 before = marked.replace("«", "").replace("\n", newline)
                 after = marked.replace("«", added).replace("\n", newline)
-                self.assertEqual(edit(before, ID, heading, text, *args), after)
+                self.assertEqual(edit(before, ID, [], text, *args), after)
 
-    def assert_refused(self, edit, source, text, *args, heading=()):
+    def assert_refused(self, edit, source, text, *args):
         with self.assertRaises(EditRefused):
-            edit(source, ID, heading, text, *args)
+            edit(source, ID, [], text, *args)
 
     def test_check_changes_one_character(self):
         for before, after, text in (
