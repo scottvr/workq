@@ -42,7 +42,8 @@ ever too small, `Backend` raises BoundExceeded.
 - **Long prompts.** Some models cost more above a prompt length. The bound uses the rates for the
   longest the prompt could be, and those are never lower.
 - **Service tier.** Without `service_tier`, a setting of the OpenAI project applies, and that can be
-  a tier at twice the price. So "default" is always sent, and a reply from another tier has no price.
+  a tier at twice the price. So "default" is always sent, and a reply from another tier has no
+  price.
 - **Regional processing.** It costs more, and a reply does not show it. OpenAI's own address without
   a region in it does not do it. For any other address, every price includes the surcharge.
 
@@ -213,7 +214,8 @@ class OpenAIAdapter(Adapter):
         alias = routing.get("resolved_key_alias") or {}
         header = {name: headers.get(f"x-bifrost-routing-info-{name}")
                   for name in ("provider", "model", "alias-model-id", "server-side-fallback-model")}
-        providers = {routing.get("provider"), extra.get("provider"), header["provider"]} - {None, ""}
+        providers = {routing.get("provider"), extra.get("provider"),
+                     header["provider"]} - {None, ""}
         models = {message["model"], routing.get("model"), alias.get("model_id"),
                   routing.get("server_side_fallback_model"), extra.get("resolved_model_used"),
                   header["model"], header["alias-model-id"],

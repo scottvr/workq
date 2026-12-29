@@ -17,7 +17,7 @@ adapter needs, but names models as people do. The IDs come from the documented f
 name, major and minor version, with a dated ID as well for models before 4.6:
 https://platform.claude.com/docs/en/about-claude/models/model-ids-and-versions
 
-**OpenAI.** Checked on 2026-12-29. Its Models API and model pages give no prices for programs, so the
+**OpenAI.** Read on 2026-12-29. Its documentation has no list of prices meant for programs, so the
 reader uses the Markdown form of the pricing page. It takes the Standard prices of the flagship
 models and nothing else on that page. A dash means that there is no such price. A model without one
 for cached input charges it as input, and models before GPT-5.6 have "no additional cache-write
@@ -230,17 +230,17 @@ _OPENAI_PLAIN = ["Input", "Output", "Cached input"]
 _OPENAI_RATES = ("input", "output", "cached_input", "cache_write")
 _OPENAI_MODEL = re.compile(r"(gpt-[a-z0-9.-]+)(?: \(<(\d+)K context length\))?")
 _OPENAI_LONG_RULE = re.compile(
-    r"^For models and service tiers with \*\*Long\*\* rates, use \*\*Short\*\* for requests with up to "
-    r"([\d,]+) input tokens, including cached input\. Above ([\d,]+) input tokens, Long rates apply "
-    r"to all input and output tokens in that request\.$", re.MULTILINE)
+    r"^For models and service tiers with \*\*Long\*\* rates, use \*\*Short\*\* for requests with "
+    r"up to ([\d,]+) input tokens, including cached input\. Above ([\d,]+) input tokens, Long rates "
+    r"apply to all input and output tokens in that request\.$", re.MULTILINE)
 _OPENAI_REGIONAL = re.compile(
     r"^Regional processing \(data residency\) adds (\d+)% for models released on or after "
     r"[A-Z][a-z]+ \d+, \d{4}\. ", re.MULTILINE)
 # What may stand beside the two tables. Anything else could be a condition on their prices.
 _OPENAI_BESIDE = re.compile(
     r"|Fast|<a id=\"[\w-]+\"></a>|For GPT.*, model token rates for \[eligible background requests\]"
-    r"\(\S+\) are \d+% below Standard for the \S+ completion window and \d+% below Standard for the "
-    r"\S+ completion window\.")
+    r"\(\S+\) are \d+% below Standard for the \S+ completion window and \d+% below Standard for "
+    r"the \S+ completion window\.")
 
 
 def parse_openai(text):
@@ -256,8 +256,8 @@ def parse_openai(text):
         raise Unrecognized("the rule for long prompts is not where it was")
     if len(regional) != 1:
         raise Unrecognized("the price of regional processing is not where it was")
-    if len(re.findall(r"^ *Prices per 1M tokens\.\n\s*Standard\n\s*### Standard pricing data\n", text,
-                      re.MULTILINE)) != 1:
+    if len(re.findall(r"^ *Prices per 1M tokens\.\n\s*Standard\n\s*### Standard pricing data\n",
+                      text, re.MULTILINE)) != 1:
         raise Unrecognized("the page does not say what the Standard prices are for")
     limit = int(limits[0][0].replace(",", ""))
     multipliers = {"regional": 1 + Decimal(regional[0]) / 100}
@@ -332,16 +332,16 @@ _CATALOG_UNUSED = re.compile("|".join((
     r"web_search_billing_unit|search_free_requests|code_interpreter_cost_per_session",
     # Discounts. The catalog's rates are those of the peak hours.
     r"background_completion_window_discount_multiplier_\w+|peak_hours")))
-_NOTE_ON_MONEY = re.compile(r"[$%]|\d ?x\b|\b(?:pric|cost|rate|charg|bill|discount|promot|provision|"
-                            r"free|fee|tier|introduct|list\b)", re.IGNORECASE)
+_NOTE_ON_MONEY = re.compile(r"[$%]|\d ?x\b|\b(?:pric|cost|rate|charg|bill|discount|promot|"
+                            r"provision|free|fee|tier|introduct|list\b)", re.IGNORECASE)
 # Notes that say nothing which the fields do not, or that are about things never asked for.
 _KNOWN_CATALOG_NOTE = re.compile(
-    r"For prompts over 272K input tokens, OpenAI charges 2x input/cache and 1\.5x output for the full "
-    r"request|(Batch|Flex|Fast|Ultrafast|12-hour cache writes|Audio input|Web search|"
+    r"For prompts over 272K input tokens, OpenAI charges 2x input/cache and 1\.5x output for the "
+    r"full request|(Batch|Flex|Fast|Ultrafast|12-hour cache writes|Audio input|Web search|"
     r"Background requests)\b[^.]*(\.\d[^.]*)*|The current Bifrost schema has no dedicated "
     r"Fast-above-272K pricing fields, so the Fast fields here represent short-context Fast pricing|"
-    r"\*_ultrafast fields\b.*|Regional processing adds 10%, FedRAMP adds 10%, but the combined premium is 10% \(not 20%\) "
-    r"when both apply")
+    r"\*_ultrafast fields\b.*|Regional processing adds 10%, FedRAMP adds 10%, but the combined "
+    r"premium is 10% \(not 20%\) when both apply")
 
 
 def parse_bifrost(text, models):

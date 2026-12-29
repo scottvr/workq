@@ -216,7 +216,8 @@ class BoundTest(unittest.TestCase):
                 {"type": "text", "text": "", "prompt_cache_breakpoint": {"ttl": "12h"}}]}]},
             "a cache marker": {"messages": [{**user, "content": [
                 {"type": "text", "text": "", "cache_control": {"type": "ephemeral"}}]}]},
-            "reasoning": {"messages": [user, {"role": "assistant", "content": "", "reasoning": "x"}]},
+            "reasoning": {"messages": [user, {"role": "assistant", "content": "",
+                                              "reasoning": "x"}]},
             "encrypted reasoning": {"messages": [user, {
                 "role": "assistant", "content": "",
                 "reasoning_details": [{"type": "reasoning.encrypted", "data": "x"}]}]},

@@ -153,9 +153,9 @@ def ready(provider, model):
                   "the old prices for a time with `workq prices extend DAYS`.")
         expired = f"the price of {provider}/{model} expired on {table.expires(provider, model)}"
         if table.entries[provider][model].by_hand:
-            raise PriceError(f"{expired}, and it was set by hand. Paid calls are refused until you "
-                             "check it and set it again with `workq prices set`, or accept it for a "
-                             "time with `workq prices extend DAYS`.")
+            raise PriceError(f"{expired}, and it was set by hand. Paid calls are refused until "
+                             "you check it and set it again with `workq prices set`, or accept it "
+                             "for a time with `workq prices extend DAYS`.")
         try:
             refreshed = refresh(provider)
         except PriceError as error:

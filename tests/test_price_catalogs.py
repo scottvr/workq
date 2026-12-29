@@ -68,7 +68,8 @@ class OpenAIPageTest(unittest.TestCase):
             "nothing": "",
             "a web page": "<html><body>Pricing</body></html>",
             "a renamed column": edited("| Cached input |", "| Cached |"),
-            "other columns first": edited("input | Short context output", "output | Short context input"),
+            "other columns first": edited("input | Short context output",
+                                          "output | Short context input"),
             "no section": edited("### Standard pricing data", "### Prices"),
             "the section twice": OPENAI_PAGE + "\n### Standard pricing data\n",
             "another unit": edited("Prices per 1M tokens.", "Prices per 1K tokens."),
@@ -87,7 +88,8 @@ class OpenAIPageTest(unittest.TestCase):
             "a rule for long prompts that differs": edited("Above 272,000", "Above 200,000"),
             "no rule for long prompts": edited("use **Short** for", "Short is for"),
             "a lower price for long prompts": edited("$0.20 | $0.75", "$0.01 | $0.75"),
-            "other terms for regional processing": edited("adds 10% for models", "adds a fee for models"),
+            "other terms for regional processing": edited("adds 10% for models",
+                                                           "adds a fee for models"),
         }.items():
             with self.subTest(name), self.assertRaises(Unrecognized):
                 parse_openai(page)
@@ -105,7 +107,8 @@ class CatalogTest(unittest.TestCase):
                                              271_999: rates("0.20", "0.75", "0.02", "0.25")})
         self.assertEqual(found[LUNA].multipliers, {"regional": Decimal("1.1")})
         self.assertEqual(found["anthropic/claude-haiku-5-5"].tiers, {
-            0: rates("0.10", "0.50", "0.01", "0.125"), 99_999: rates("0.50", "2.50", "0.05", "0.625")})
+            0: rates("0.10", "0.50", "0.01", "0.125"),
+            99_999: rates("0.50", "2.50", "0.05", "0.625")})
 
     def test_the_prices_of_the_two_sources_agree(self):
         page = parse_openai(OPENAI_PAGE)
@@ -147,8 +150,9 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(self.one(small(
             input_cost_per_token_priority=9, output_cost_per_token_above_272k_tokens_flex=9,
             cache_creation_input_token_cost_above_12hr=9, input_cost_per_audio_token=9,
-            search_context_cost_per_query={"search_context_size_low": 9}, off_peak_cost_multiplier=0.5,
-            peak_hours={"timezone": "UTC"}, supports_vision=True, cache_read_input_token_cost=None,
+            search_context_cost_per_query={"search_context_size_low": 9},
+            off_peak_cost_multiplier=0.5, peak_hours={"timezone": "UTC"}, supports_vision=True,
+            cache_read_input_token_cost=None,
             metadata={"notes": "Released in May. Fast is 2x Standard."})).tiers, {0: rates(1, 2)})
 
     def test_a_model_that_is_not_fully_understood_is_refused(self):
@@ -169,7 +173,8 @@ class CatalogTest(unittest.TestCase):
             "a note on a promotion": {"comment": "These are promotional rates."},
             "a guess": {"metadata": {"notes": "Released in May. PROVISIONAL: same as last year."}},
         }.items():
-            with self.subTest(name), self.assertRaisesRegex(Unrecognized, "openai/small: .*by hand"):
+            with self.subTest(name), \
+                    self.assertRaisesRegex(Unrecognized, "openai/small: .*by hand"):
                 self.one(small(**fields))
         # It does not matter to anyone who has not asked for that model.
         self.assertEqual(parse_bifrost(small(setup_fee=1), {LUNA}), {})
@@ -247,7 +252,8 @@ class OwnPricesTest(unittest.TestCase):
         self.assertFalse(prices.default_path().exists())
 
     def test_a_price_set_by_hand(self):
-        self.assertEqual(self.run_command("set", "local", "llama", "--input", 0, "--output", 0)[0], 0)
+        self.assertEqual(self.run_command("set", "local", "llama", "--input", 0,
+                                          "--output", 0)[0], 0)
         self.assertEqual(self.run_command("set", "gateway", "x/y", "--input", "1.50", "--output", 6,
                                           "--cached-input", "0.15", "--cache-write", 2)[0], 0)
         self.assertEqual(prices.ready("local", "llama").prices["llama"].tiers, {0: rates(0, 0)})
