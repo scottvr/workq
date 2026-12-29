@@ -1,0 +1,15 @@
+{
+  "task": "wq-5849c760",
+  "state": "claimed",
+  "heading": [
+    "Spending"
+  ],
+  "text": "Reserve spending before it happens. `workq/ledger.py` keeps a durable local ledger outside the repo. A caller reserves an upper bound for a repo, task and attempt, then settles it with actual usage. A reservation that would pass the daily cap or the per-task cap is refused, and the per-task cap covers all attempts on that task. Tests show that an unsettled reservation still counts after a restart, that a retry shares its task's cap, and that two processes reserving at once cannot together pass a cap.",
+  "base": "124be729a2d9bf936c388a047e67d7e39996a196",
+  "worker": "sim-a",
+  "attempt": "at-10759454",
+  "branch": "workq/wq-5849c760/at-10759454",
+  "expires_at": "2026-12-29T17:11:16Z",
+  "pr": null,
+  "reason": null
+}
