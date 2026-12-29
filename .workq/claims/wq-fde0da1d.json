@@ -1,0 +1,15 @@
+{
+  "task": "wq-fde0da1d",
+  "state": "claimed",
+  "heading": [
+    "Spending"
+  ],
+  "text": "Put every model call behind the ledger. `workq/backend.py` defines what a provider adapter implements and the one way workers make a call. An adapter states the most a request could cost, sends it, and reports usage and actual cost. The bound is reserved before sending and settled afterwards. A request that cannot be bounded, or would pass a cap, is declined before anything is sent. If the outcome is unknown the reservation stays open. Nothing in the interface or the ledger may be specific to one provider: adapters for Anthropic, for OpenAI, and for a free local model must all fit. The ledger also records the provider, model and base commit of each call and why each attempt ended. Nobody has a ledger yet, so its format can change without a migration. Include a fake backend. Tests use it to show each of these cases, and that caps still hold after a restart and on a second attempt at the same task.",
+  "base": "a83053a77f3e7d5689b9c456dc35bf9edb39dc8c",
+  "worker": "sim-a",
+  "attempt": "at-f42ca343",
+  "branch": "workq/wq-fde0da1d/at-f42ca343",
+  "expires_at": "2026-12-29T17:22:21Z",
+  "pr": null,
+  "reason": null
+}
