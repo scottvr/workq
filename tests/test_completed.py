@@ -3,7 +3,7 @@ import json
 import unittest
 from unittest import mock
 
-from tests.test_choosing import BASE, git
+from tests.repos import git
 from tests.test_sprints import Crash, SprintTest, crash
 from workq.claims import Queue
 from workq.github import GitHubError, PullRequests
@@ -59,9 +59,7 @@ class CutTaskTest(unittest.TestCase):
 class MovingTest(SprintTest):
     def finish(self, task, text, number, target="trunk", merged=True):
         """Give a task a record and a pull request, as if a worker had delivered it."""
-        self.queue.claim(self.queue.load(), ["Work"], text, BASE, "bob", task=task, target=target)
-        claim = self.queue.load().claims[task]
-        self.queue.submit(task, claim.attempt, number)
+        claim = self.write(self.hold(text, task=task, target=target), state="submitted", pr=number)
         self.pull(claim.branch, "MERGED" if merged else "CLOSED", number)
 
     def raw(self, branch, path):
@@ -182,8 +180,8 @@ class TidyTest(MovingTest):
 
     def test_a_worker_id_that_would_break_the_file_stops_it(self):
         self.tasks(f"- [x] One. {TAG}")
-        claim = self.queue.claim(self.queue.load(), ["Work"], "One.", BASE, "# #", task=ID)
-        self.queue.submit(ID, claim.attempt, 12)
+        claim = self.write(self.hold("One.", task=ID, worker="# #", target=None),
+                           state="submitted", pr=12)
         self.pull(claim.branch, "MERGED", 12)
         self.assert_refused(self.tidy(), "would not read the same")
         self.assertEqual(self.pulls_from("workq-tidy/"), [])
