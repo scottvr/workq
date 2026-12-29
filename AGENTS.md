@@ -4,7 +4,7 @@
   GitHub operations. Adding a dependency is the maintainer's decision.
 - Run the tests from the repo root: `python3 -m tests.parallel`. It uses one process per CPU, or as
   many as `-j` says, and fails unless every test runs and passes, so it also fails on a skipped
-  test. `python3 -m unittest discover -s tests -t .` runs the same tests in one process.
+  test. When other workers share the machine, pass `-j` with at most half its CPUs. `python3 -m unittest discover -s tests -t .` runs the same tests in one process.
 - Starting `git` takes most of the test time. Start from a prepared repo and set the scene with the
   helpers in `tests/repos.py`, and run other `git` commands only for what the test checks.
   Install a stand-in such as `gh` with its `link_script`, because a new program is slow to start.
