@@ -30,8 +30,7 @@ def run(args):
               "again for any that finished later")
     elif result.pr:
         print(f"PR {result.pr} moves these finished tasks: "
-              f"{', '.join(task.id for task in result.moved)}. A result still in review "
-              "may conflict with it if its box is next to one that moved")
+              f"{', '.join(task.id for task in result.moved)}")
     else:
         print("no finished tasks to move")
     return 0

@@ -253,8 +253,9 @@ def insert_follow_up(source, task_id, heading, text, follow_up):
 def cut_task(source, task_id, heading, text):
     """Remove a task's list item, steps and all. Return the text without it, and the item's lines.
 
-    The lines lose their endings and the item's own indentation. Where blank lines above and below
-    the item meet, the longer run is kept.
+    The lines lose their endings and the item's own indentation. The blank line next to each
+    neighbor stays, so that Git sees no change beside it, and any others between them go with the
+    item. That leaves at most two where runs meet.
     """
     entries, index = _find(source, task_id, heading, text)
     task, box = entries[index]
@@ -272,14 +273,21 @@ def cut_task(source, task_id, heading, text):
         above += 1
     while end + below < len(lines) and not lines[end + below].strip():
         below += 1
-    if end + below == len(lines):  # nothing follows
-        kept = first - above
+    alone_above, alone_below = above == first, end + below == len(lines)  # no neighbor there
+    if alone_above and alone_below:
+        edited = ""
+    elif alone_below and above:
+        edited = source[:spans[first - above + 1][0]]
+    elif alone_below:
         # Keep the ending of the last line that stays only if the item's last line had one.
-        start = spans[kept - 1][1] if kept else 0
-        edited = source[:start] + source[spans[end - 1][1]:] if kept else ""
+        edited = source[:spans[first - 1][1]] + source[spans[end - 1][1]:]
     else:
-        stop = end + (below if not first - above else min(above, below))
-        edited = source[:spans[first][0]] + source[spans[stop][0]:]
+        start, stop = first, end
+        if alone_above:
+            start, stop = 0, end + max(below - 1, 0)
+        elif above and below:
+            start, stop = first - above + 1, end + below - 1
+        edited = source[:spans[start][0]] + source[spans[stop][0]:]
     expected = [other for other, _ in entries]
     del expected[index]
     return _verified(edited, expected), item
