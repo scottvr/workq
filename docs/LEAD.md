@@ -79,7 +79,7 @@ The agent uses your `gh` login, so its merges appear under your name, and GitHub
 
 ## Start
 
-Install workq as the [quick start](quickstart/README.md#install) says. Then start your agent in a clone of the repo you want worked on, and tell it something like this. Change the second paragraph to what you decided above:
+Install workq as the [quick start](quickstart/README.md#install-workq) says. Then start your agent in a clone of the repo you want worked on, and tell it something like this. Change the second paragraph to what you decided above:
 
 > Act as the lead for this repo. Follow the prompt at the end of https://raw.githubusercontent.com/scottvr/workq/main/docs/LEAD.md. I know that workq is still being built.
 >
