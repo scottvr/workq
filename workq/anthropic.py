@@ -3,9 +3,10 @@
 A request is a dict with the fields of the Messages API's JSON body, and a reply's output is the
 message the API returns. `model` is the adapter's, so a request may leave it out.
 
-Prices, limits and billing rules come from these pages, all read on 2026-12-29:
+Prices are not in this file. `workq.prices` gives them to the adapter, which keeps the same ones for
+as long as it exists. Limits and billing rules come from these pages, all read on 2026-12-29:
 
-- Prices: https://platform.claude.com/docs/en/about-claude/pricing
+- What is billed at which price: https://platform.claude.com/docs/en/about-claude/pricing
 - Model IDs, context windows and output limits:
   https://platform.claude.com/docs/en/models/overview
 - Request fields and `usage`: https://platform.claude.com/docs/en/api/messages/create
@@ -61,7 +62,7 @@ before a restart, could stand for any amount of thinking, so the context window 
 read. All three count towards the context window and the length of a prompt, so caching changes the
 price of the input and not the limit on its tokens. Whether a prefix is still cached cannot be known
 before sending, so a bound never counts on a read. It prices all the input as written, the dearest
-of the three: 1.25 times the input price, or 2 times if any marker asks for an hour. The saving
+of the three, and at the price of an hour's lifetime if any marker asks for one. The saving
 shows when the call is settled at what the API reports, and that makes room under the caps.
 
 Caching has to be asked for, but the caching page also says that thinking blocks sent back are
@@ -78,7 +79,6 @@ import re
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
-from decimal import Decimal
 from urllib.parse import urlsplit
 
 from workq.backend import Adapter, CallFailed, CannotBound, Reply
@@ -87,73 +87,51 @@ BASE_URL = "https://api.anthropic.com"
 API_VERSION = "2026-10-21"
 TIMEOUT = 600  # seconds without any data; Anthropic advises streaming for anything longer
 ADDED_TOKENS = 5_000
-US_ONLY = Decimal("1.1")  # multiplies every token price when inference is kept in the US
-CACHE_WRITE = {"5m": Decimal("1.25"), "1h": Decimal(2)}  # multiply the input price, by lifetime
+CACHE_WRITE = {"5m": "cache_write_5m", "1h": "cache_write_1h"}  # the rate for each lifetime
+US_ONLY = "us_only"  # the multiplier for every rate when inference is kept in the US
 
 _MTOK = 10**6
 _LOCAL_HOSTS = ("127.0.0.1", "::1", "localhost")
 
 
-@dataclass(frozen=True)
-class Model:
-    """Prices in USD per million tokens, and limits in tokens."""
+_RATES = {"input", "output", "cache_read", *CACHE_WRITE.values()}
 
-    input: Decimal
-    output: Decimal
+
+@dataclass(frozen=True)
+class Limits:
+    """The most tokens a model takes and gives."""
+
     window: int = 1_000_000
     max_output: int = 128_000
-    us_only: bool = True  # whether it has US-only inference, at a higher price
-    long_prompt: int | None = None  # prompts longer than this pay the two prices below
-    long_input: Decimal | None = None
-    long_output: Decimal | None = None
-    cache_read: Decimal = Decimal("0.1")  # multiplies the input price
-
-    def cost(self, inputs, output_tokens, multiplier):
-        """Price a call. `inputs` lists (tokens, what multiplies the input price for them)."""
-        prompt = sum(tokens for tokens, _ in inputs)
-        long = self.long_prompt is not None and prompt > self.long_prompt
-        input_price = self.long_input if long else self.input
-        output_price = self.long_output if long else self.output
-        input_cost = sum(tokens * rate for tokens, rate in inputs) * input_price
-        return (input_cost + output_tokens * output_price) * multiplier / _MTOK
 
 
-def _model(input_price, output_price, **limits):
-    return Model(Decimal(input_price), Decimal(output_price), **limits)
+_CURRENT = Limits()
+_BEFORE_4_6 = Limits(window=200_000, max_output=64_000)
 
-
-_FORTIETH, _TWENTIETH = Decimal("0.025"), Decimal("0.05")  # the lower prices for cache reads
-_FABLE_5 = _model(10, 50)
-_FABLE_5_1 = _model(10, 50, cache_read=_FORTIETH)
-_FABLE_5_2 = _model(8, 40, cache_read=_FORTIETH)
-_OPUS_5 = _model(5, 25)
-_OPUS_4_5 = _model(5, 25, window=200_000, max_output=64_000, us_only=False)
-_HAIKU_4_5 = _model(1, 5, window=200_000, max_output=64_000, us_only=False)
-
-# Models that Anthropic still serves itself. One that is missing here is declined.
+# Models that Anthropic still serves itself. One that is missing here is declined, even if it has a
+# price, because without its limits there is no bound.
 MODELS = {
-    "claude-fable-5-2": _FABLE_5_2,
-    "claude-mythos-5-2": _FABLE_5_2,
-    "claude-fable-5-1": _FABLE_5_1,
-    "claude-mythos-5-1": _FABLE_5_1,
-    "claude-fable-5": _FABLE_5,
-    "claude-mythos-5": _FABLE_5,
-    "claude-opus-5-6": _model(4, 20, cache_read=_TWENTIETH),
-    "claude-opus-5-5": _model(4, 20, cache_read=_TWENTIETH),
-    "claude-opus-5": _OPUS_5,
-    "claude-opus-4-8": _OPUS_5,
-    "claude-opus-4-7": _OPUS_5,
-    "claude-opus-4-6": _OPUS_5,
-    "claude-opus-4-5": _OPUS_4_5,
-    "claude-opus-4-5-20251101": _OPUS_4_5,
-    "claude-sonnet-5-6": _model(2, 10, cache_read=_TWENTIETH),
-    "claude-sonnet-5-5": _model(2, 10, cache_read=_TWENTIETH),
-    "claude-sonnet-5": _model(2, 10),
-    "claude-sonnet-4-6": _model(3, 15),
-    "claude-haiku-5-5": _model("0.10", "0.50", long_prompt=100_000, long_input=Decimal("0.50"),
-                               long_output=Decimal("2.50")),
-    "claude-haiku-4-5": _HAIKU_4_5,
-    "claude-haiku-4-5-20251001": _HAIKU_4_5,
+    "claude-fable-5-2": _CURRENT,
+    "claude-mythos-5-2": _CURRENT,
+    "claude-fable-5-1": _CURRENT,
+    "claude-mythos-5-1": _CURRENT,
+    "claude-fable-5": _CURRENT,
+    "claude-mythos-5": _CURRENT,
+    "claude-opus-5-6": _CURRENT,
+    "claude-opus-5-5": _CURRENT,
+    "claude-opus-5": _CURRENT,
+    "claude-opus-4-8": _CURRENT,
+    "claude-opus-4-7": _CURRENT,
+    "claude-opus-4-6": _CURRENT,
+    "claude-opus-4-5": _BEFORE_4_6,
+    "claude-opus-4-5-20251101": _BEFORE_4_6,
+    "claude-sonnet-5-6": _CURRENT,
+    "claude-sonnet-5-5": _CURRENT,
+    "claude-sonnet-5": _CURRENT,
+    "claude-sonnet-4-6": _CURRENT,
+    "claude-haiku-5-5": _CURRENT,
+    "claude-haiku-4-5": _BEFORE_4_6,
+    "claude-haiku-4-5-20251001": _BEFORE_4_6,
 }
 
 # Every field that may be sent. Each is billed as tokens by its bytes, or not at all.
@@ -193,13 +171,15 @@ class _Found:
 class AnthropicAdapter(Adapter):
     """One Claude model, called with an API key. `timeout` is in seconds.
 
+    `prices` is a dict of Price by model ID, from `workq.prices.ready`.
+
     Use one adapter for a whole conversation: it remembers the thinking in the replies it returned,
     and without that a request that sends thinking back is bounded by the context window.
     """
 
     provider = "anthropic"
 
-    def __init__(self, model, api_key, *, base_url=None, timeout=TIMEOUT):
+    def __init__(self, model, api_key, prices, *, base_url=None, timeout=TIMEOUT):
         # http.client puts a header it rejects into its exception, so reject a bad key first.
         if not isinstance(api_key, str) or not re.fullmatch(r"[!-~]+", api_key):
             raise ValueError("the API key is empty or has characters that no key has")
@@ -208,6 +188,7 @@ class AnthropicAdapter(Adapter):
             raise ValueError("the API key may only be sent over HTTPS")
         self.model = model
         self._key = api_key
+        self._prices = prices
         self._url = url
         self._timeout = timeout
         self._billed = []  # the output tokens of each reply that had thinking
@@ -215,18 +196,18 @@ class AnthropicAdapter(Adapter):
 
     def bound(self, request):
         """Return the most `request` could cost. The module's docstring explains why it is that."""
-        model = self._priced()
-        found = _check(request, self.model, model)
-        input_tokens = model.window
+        price, limits = self._known()
+        found = _check(request, self.model, limits)
+        input_tokens = limits.window
         thinking_tokens = self._thinking_tokens(found.thinking)
         if thinking_tokens is not None:
             text = _most_text_tokens(self._body(_without_thinking(request)))
             input_tokens = min(input_tokens, text + thinking_tokens + ADDED_TOKENS)
         lifetimes = found.lifetimes | ({"5m"} if found.thinking else set())
-        rate = max((CACHE_WRITE[lifetime] for lifetime in lifetimes), default=1)
+        rates = {"input", *(CACHE_WRITE[lifetime] for lifetime in lifetimes)}
         # Without `inference_geo` the workspace's default applies, and that can be US-only.
-        multiplier = US_ONLY if model.us_only else 1
-        return model.cost([(input_tokens, rate)], request["max_tokens"], multiplier)
+        return max(_cost(price, {rate: input_tokens, "output": request["max_tokens"]}, us_only=True)
+                   for rate in rates)
 
     def send(self, request):
         """Send `request` once and return the message with its cost.
@@ -286,10 +267,16 @@ class AnthropicAdapter(Adapter):
             copies[source] = max(count, copies.get(source, 0))
         return sum(self._billed[source] * count for source, count in copies.items())
 
-    def _priced(self):
-        if self.model not in MODELS:
-            raise CannotBound(f"no known price for the model {self.model!r}")
-        return MODELS[self.model]
+    def _known(self):
+        price, limits = self._prices.get(self.model), MODELS.get(self.model)
+        if price is None:
+            raise CannotBound(f"no known price for the model {self.model!r}. "
+                              "`workq prices refresh` looks for new ones")
+        if limits is None:
+            raise CannotBound(f"this version of workq does not know the limits of {self.model!r}")
+        if price.rates(0).keys() != _RATES or not price.multipliers.keys() <= {US_ONLY}:
+            raise CannotBound(f"the price of {self.model!r} is not in the form this adapter knows")
+        return price, limits
 
     def _body(self, request):
         return json.dumps({**request, "model": self.model})
@@ -310,35 +297,39 @@ class AnthropicAdapter(Adapter):
 
         A refusal is priced like any other reply. Some are free, but which ones can change.
         """
-        model, usage = self._priced(), message["usage"]
+        (price, _), usage = self._known(), message["usage"]
         unpriced = []
         if any((usage.get("server_tool_use") or {}).values()):
             unpriced.append("server_tool_use")
         unpriced += [f"{name} {usage[name]!r}" for name in ("service_tier", "speed")
                      if usage.get(name) not in (None, "standard")]
-        if MODELS.get(message["model"]) != model:
+        if self._prices.get(message["model"]) != price:
             unpriced.append(f"model {message['model']!r}")
         if unpriced:
             raise ApiError(f"message {message.get('id')} was billed for something that was not "
                            f"asked for: {', '.join(unpriced)}")
         written = usage.get("cache_creation") or {}
-        inputs = [(usage["input_tokens"], 1),
-                  (usage.get("cache_read_input_tokens") or 0, model.cache_read),
-                  *((written.get(f"ephemeral_{lifetime}_input_tokens") or 0, rate)
-                    for lifetime, rate in CACHE_WRITE.items())]
-        counts = [usage["output_tokens"], *(tokens for tokens, _ in inputs)]
-        if not all(type(count) is int and count >= 0 for count in counts):
+        writes = {rate: written.get(f"ephemeral_{lifetime}_input_tokens") or 0
+                  for lifetime, rate in CACHE_WRITE.items()}
+        tokens = {"input": usage["input_tokens"], "output": usage["output_tokens"],
+                  "cache_read": usage.get("cache_read_input_tokens") or 0, **writes}
+        if not all(type(count) is int and count >= 0 for count in tokens.values()):
             raise ApiError(f"message {message.get('id')} has no usable token counts")
         # The two lifetimes have different prices, so the total alone is not enough.
-        if sum(tokens for tokens, _ in inputs[2:]) != (
-                usage.get("cache_creation_input_tokens") or 0):
+        if sum(writes.values()) != (usage.get("cache_creation_input_tokens") or 0):
             raise ApiError(f"message {message.get('id')} does not say how long its cache writes "
                            "last, so they have no price")
-        standard = not model.us_only or usage.get("inference_geo") == "global"
-        return model.cost(inputs, usage["output_tokens"], 1 if standard else US_ONLY)
+        return _cost(price, tokens, us_only=usage.get("inference_geo") != "global")
 
 
-def _check(request, model_id, model):
+def _cost(price, tokens, *, us_only):
+    """Price a call from its tokens by rate. All but the output make up the prompt's length."""
+    rates = price.rates(sum(tokens.values()) - tokens["output"])
+    multiplier = price.multipliers.get(US_ONLY, 1) if us_only else 1
+    return sum(count * rates[rate] for rate, count in tokens.items()) * multiplier / _MTOK
+
+
+def _check(request, model_id, limits):
     """Raise CannotBound for anything in `request` whose cost is unknown, or return a _Found."""
     if not isinstance(request, dict):
         raise CannotBound("a request must be a dict")
@@ -346,8 +337,8 @@ def _check(request, model_id, model):
     if request.get("model", model_id) != model_id:
         raise CannotBound(f"the request is for {request['model']!r}, not {model_id!r}")
     most = request.get("max_tokens")
-    if type(most) is not int or not 1 <= most <= model.max_output:
-        raise CannotBound(f"max_tokens must be from 1 to {model.max_output}, not {most!r}")
+    if type(most) is not int or not 1 <= most <= limits.max_output:
+        raise CannotBound(f"max_tokens must be from 1 to {limits.max_output}, not {most!r}")
     for name, allowed in _OPTION_FIELDS.items():
         _only(request.get(name) or {}, allowed, name)
     if request.get("inference_geo") not in (None, "global", "us"):

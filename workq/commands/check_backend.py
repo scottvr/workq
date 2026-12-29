@@ -3,8 +3,10 @@ import os
 import secrets
 import sys
 
+from workq import prices
 from workq.anthropic import AnthropicAdapter
 from workq.backend import Backend, BoundExceeded, CallFailed, CannotBound, Unsettled
+from workq.commands.prices import show_changes
 from workq.ledger import Ledger, LedgerError
 
 REQUEST = {"max_tokens": 100, "messages": [{"role": "user", "content": "Reply with the word ok."}]}
@@ -33,13 +35,16 @@ def run(args):
     context = {"repo": "(none)", "task": "(check-backend)", "base": "(none)",
                "attempt": f"check-{secrets.token_hex(4)}"}
     try:
-        adapter = AnthropicAdapter(args.model, key)
+        ready = prices.ready(AnthropicAdapter.provider, args.model)
+        if ready.refresh is not None:
+            show_changes(ready.refresh)
+        adapter = AnthropicAdapter(args.model, key, ready.prices)
         bound = adapter.bound(REQUEST)
         backend = Backend(adapter, ledger, **context, daily_cap=args.daily_usd,
                           task_cap=args.per_task_usd)
         print(f"model:  {args.model}\nledger: {ledger.path}\nbound:  ${bound:f}", flush=True)
         reply = backend.call(REQUEST)
-    except (CannotBound, LedgerError, ValueError) as error:
+    except (CannotBound, LedgerError, prices.PriceError, ValueError) as error:
         return _fail(f"nothing was sent: {error}")
     except CallFailed as error:
         return _fail(f"the call failed and cost ${error.cost}: {error}")

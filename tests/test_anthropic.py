@@ -6,15 +6,18 @@ import socket
 import tempfile
 import threading
 import unittest
+from datetime import timedelta
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
+from tests.pricing import PRICES, PriceWorld
 from workq import anthropic, cli
 from workq.anthropic import ADDED_TOKENS, AnthropicAdapter, ApiError
 from workq.backend import Backend, BoundExceeded, CallFailed, CannotBound, Unsettled
 from workq.ledger import Ledger, OverCap
+from workq.price_sources import Price
 
 KEY = "sk-ant-not-a-real-key"
 HELLO = {"max_tokens": 100, "messages": [{"role": "user", "content": "Hi"}]}
@@ -73,7 +76,7 @@ class ServerTest(unittest.TestCase):
         self.state = Path(directory.name)
 
     def adapter(self, model="claude-haiku-4-5", **kwargs):
-        return AnthropicAdapter(model, KEY, **{"base_url": self.url, "timeout": 10, **kwargs})
+        return AnthropicAdapter(model, KEY, PRICES, **{"base_url": self.url, "timeout": 10, **kwargs})
 
     def call(self, adapter, request=HELLO):
         self.ledger = Ledger(self.state / "ledger.sqlite3")
@@ -83,7 +86,7 @@ class ServerTest(unittest.TestCase):
 
 class BoundTest(unittest.TestCase):
     def bound(self, request, model="claude-haiku-4-5"):
-        return AnthropicAdapter(model, KEY).bound(request)
+        return AnthropicAdapter(model, KEY, PRICES).bound(request)
 
     def with_content(self, content):
         return {**HELLO, "messages": [{"role": "user", "content": content}]}
@@ -171,6 +174,18 @@ class BoundTest(unittest.TestCase):
 
     def test_a_model_without_a_price_is_declined(self):
         self.assert_declined(HELLO, "claude-opus-9")
+
+    def test_a_model_with_a_price_but_unknown_limits_is_declined(self):
+        priced = {"claude-opus-9": PRICES["claude-opus-5-6"]}
+        with self.assertRaisesRegex(CannotBound, "limits"):
+            AnthropicAdapter("claude-opus-9", KEY, priced).bound(HELLO)
+
+    def test_a_price_in_another_form_is_declined(self):
+        known = PRICES["claude-haiku-4-5"]
+        more = {0: {**known.rates(0), "surcharge": Decimal(1)}}
+        for price in (Price(more, {}), Price(known.tiers, {"weekend": Decimal(2)})):
+            with self.assertRaisesRegex(CannotBound, "form"):
+                AnthropicAdapter("claude-haiku-4-5", KEY, {"claude-haiku-4-5": price}).bound(HELLO)
 
     def test_a_request_for_another_model_is_declined(self):
         self.assert_declined({**HELLO, "model": "claude-opus-5-6"})
@@ -430,15 +445,19 @@ class KeyTest(unittest.TestCase):
     def test_a_malformed_key_is_refused_without_repeating_it(self):
         for key in (None, "", "sk-ant-secret\n", "sk ant secret"):
             with self.subTest(key), self.assertRaises(ValueError) as caught:
-                AnthropicAdapter("claude-haiku-4-5", key)
+                AnthropicAdapter("claude-haiku-4-5", key, PRICES)
             self.assertNotIn("secret", str(caught.exception))
 
     def test_the_key_is_not_sent_in_the_clear(self):
         with self.assertRaises(ValueError):
-            AnthropicAdapter("claude-haiku-4-5", KEY, base_url="http://example.com")
+            AnthropicAdapter("claude-haiku-4-5", KEY, PRICES, base_url="http://example.com")
 
 
 class CheckBackendTest(ServerTest):
+    def setUp(self):
+        super().setUp()
+        self.world = PriceWorld(self, self.state)
+
     def run_command(self, *args, key=KEY):
         out, err = io.StringIO(), io.StringIO()
         env = {"XDG_STATE_HOME": str(self.state), "ANTHROPIC_API_KEY": key}
@@ -473,6 +492,21 @@ class CheckBackendTest(ServerTest):
                 self.assertEqual(status, 1)
                 self.assertIn("workq check-backend: ", err)
         self.assertEqual(self.received, [])
+
+    def test_expired_prices_are_refreshed_before_the_call(self):
+        self.world.today += timedelta(days=30)
+        status, out, _ = self.check()
+        self.assertEqual((status, self.world.fetched, len(self.received)), (0, 1, 1))
+        self.assertIn("no changes", out)
+
+    def test_nothing_is_sent_when_expired_prices_cannot_be_refreshed(self):
+        self.world.today += timedelta(days=30)
+        self.world.page = OSError("no network")
+        status, _, err = self.check()
+        self.assertEqual((status, self.received), (1, []))
+        for text in ("nothing was sent", "no network", "workq prices refresh",
+                     "workq prices extend"):
+            self.assertIn(text, err)
 
     def test_the_model_and_caps_have_no_defaults(self):
         given = ["--model", "claude-haiku-4-5", "--daily-usd", "1", "--per-task-usd", "1"]
