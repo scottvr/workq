@@ -14,6 +14,7 @@ import re
 import secrets
 import subprocess
 import tempfile
+import uuid
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timedelta, timezone
 
@@ -27,6 +28,8 @@ TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 # Passed instead of an attempt ID by the maintainer, who may change any record.
 MAINTAINER = object()
 
+# These only save later fetches from downloading everything again. Other commands in the clone move
+# them too, so what a fetch found is never read from them.
 _FETCHED_REF = "refs/workq/work-queue"
 _TARGET_REF = "refs/workq/target"
 _TASK_ID = re.compile(r"wq-[0-9a-f]{8}")
@@ -166,7 +169,7 @@ class Queue:
 
     def load(self):
         """Fetch the queue branch and return its records."""
-        tip = self._fetch()
+        tip = self._fetch(self.branch, _FETCHED_REF)
         claims = {}
         for path, content in self._records(tip):
             try:
@@ -225,9 +228,7 @@ class Queue:
 
     def fetch_branch(self, branch):
         """Fetch `branch` and return its latest commit."""
-        self._git("fetch", "--quiet", "--no-tags", self.remote,
-                  f"+refs/heads/{branch}:{_TARGET_REF}")
-        return self._git("rev-parse", "--verify", f"{_TARGET_REF}^{{commit}}").strip()
+        return self._fetch(branch, _TARGET_REF)
 
     def push_branch(self, commit, branch):
         """Create `branch` at `commit`, or move it forward to it."""
@@ -419,7 +420,7 @@ class Queue:
         # server, so what happened is read from the branch and not from the error.
         pushed = self._run("push", "--quiet", self.remote, f"{commit}:refs/heads/{self.branch}")
         if pushed.returncode != 0:
-            tip = self._fetch()
+            tip = self._fetch(self.branch, _FETCHED_REF)
             if not self._contains(tip, commit):
                 if tip != snapshot.tip:
                     raise LostRace(f"the queue changed before {changed} could be updated")
@@ -481,10 +482,24 @@ class Queue:
         seconds = self._git("log", "-1", "--no-show-signature", "--format=%ct", *args)
         return datetime.fromtimestamp(int(seconds), timezone.utc)
 
-    def _fetch(self):
-        self._git("fetch", "--quiet", "--no-tags", self.remote,
-                  f"+refs/heads/{self.branch}:{_FETCHED_REF}")
-        return self._git("rev-parse", "--verify", f"{_FETCHED_REF}^{{commit}}").strip()
+    def _fetch(self, branch, kept):
+        """Fetch `branch` and return its latest commit, whatever other commands do in the clone.
+
+        The commit goes to a ref that only this call uses, so nobody else can lock or move it. An
+        empty refmap keeps Git from updating the remote-tracking branch, which others may lock.
+        """
+        own = f"refs/workq/fetch/{uuid.uuid4().hex}"
+        self._git("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=",
+                  self.remote, f"+refs/heads/{branch}:{own}")
+        refs = self._git("for-each-ref", "--format=%(refname) %(objectname)", own, kept)
+        commits = dict(line.split() for line in refs.splitlines())
+        # Either of these can fail if another command holds a lock, and neither matters: the other
+        # command's commit will do for `kept`, and a ref left behind is never read. They are apart
+        # because Git locks more of the clone to delete a ref than to move one.
+        if commits.get(kept) != commits[own]:
+            self._run("update-ref", kept, commits[own])
+        self._run("update-ref", "-d", own)
+        return commits[own]
 
     def _is_branch(self, name):
         return self._run("check-ref-format", f"refs/heads/{name}").returncode == 0
