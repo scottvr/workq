@@ -1,0 +1,17 @@
+{
+  "task": "wq-f65a7199",
+  "state": "claimed",
+  "heading": [
+    "Protocol"
+  ],
+  "text": "Let a task wait for other tasks. A task can have a name, and can list the tasks it needs: ```markdown - [ ] (reader) Read the CSV format. - [ ] (fixtures) Add sample files. - [ ] Add the import command. Needs: reader, fixtures ``` The first two can be done at the same time by different workers. The third becomes eligible when both are finished, whoever did them. This is different from steps nested in a task, which one worker does in order. - A name is in parentheses at the start of the task's text, made of letters, digits and hyphens. Only a task that others need has to have one. An ID such as `wq-3f9a1c2e` works in place of a name. - `Needs:` starts a line of its own inside the task, followed by names or IDs separated by commas. It is part of the task's text. - A needed task is finished when its box is checked on the target branch or it is in `COMPLETED.md` there. A pull request in review is not enough, because the new attempt starts from the target branch and must find the work in it. - A name means the task in `TASKS.md` that has it. If none does, it means the latest entry in `COMPLETED.md` that has it. - `workq claim` never takes a task that is waiting, and `workq status` shows it as waiting and says for what. - Report these to the maintainer, and do not offer the task: a name that no task has or that several unfinished or finished boxes in `TASKS.md` share, and tasks that need each other in a circle. - Whether a claim that is already running may continue does not change if the tasks it needed change. The rule that every open box can be worked on by itself becomes: every eligible box can. Update it in `docs/CLAIMS.md`, `workq-v0.md` and the quick start, and update the hand rules for choosing a task. Tests cover the example at each stage, a needed task that has moved to `COMPLETED.md`, one whose pull request was rejected, a missing name, a shared name, and a circle.",
+  "base": "8a70e05587226c9b66cc9cb850fd98a6768527d6",
+  "worker": "sim-c",
+  "attempt": "at-1f09d78a",
+  "branch": "workq/wq-f65a7199/at-1f09d78a",
+  "expires_at": "2026-12-29T22:47:52Z",
+  "deadline": "2026-12-30T01:47:52Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/first"
+}
