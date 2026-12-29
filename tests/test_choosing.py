@@ -287,6 +287,11 @@ class ClaimCommandTest(ChoosingTest):
         self.assertEqual([task.text for task in pick.call_args.args[0]], ["One.", "Two."])
         self.assertEqual(claim.text, "Two.")
 
+    def test_a_tagged_box_without_a_record_keeps_its_id(self):
+        self.tasks("- [ ] Tagged. <!-- workq:wq-0000000a -->")
+        _, claim = claim_task(self.repo, "alice")
+        self.assertEqual((claim.task, claim.text), ("wq-0000000a", "Tagged."))
+
     def test_an_expired_claim_is_retaken_under_the_same_id(self):
         self.tasks("- [ ] Expired.")
         old = self.hold("Expired.", expired=True, target="sprint/old")

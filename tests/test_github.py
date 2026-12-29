@@ -38,6 +38,7 @@ class GitHubTest(unittest.TestCase):
 
     def test_a_clone_without_the_remote_is_an_error(self):
         with tempfile.TemporaryDirectory() as directory:
+            subprocess.run(["git", "init", "--quiet", directory], check=True)
             with self.assertRaisesRegex(GitHubError, "git -C"):
                 PullRequests(directory).open_for("wq-0000000a")
 
