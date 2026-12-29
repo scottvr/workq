@@ -117,6 +117,14 @@ class InitTest(test_sprints.SprintTest):
         self.assert_refused(self.init(), "push them to trunk first")
         self.assertEqual(self.everything(), before)
 
+    def test_staged_files_in_an_empty_repo_are_not_passed_over(self):
+        self.empty()
+        (self.repo / "code").write_text("x")
+        git(self.repo, "add", "code")
+        before = self.everything()
+        self.assert_refused(self.init(), "push them to trunk first")
+        self.assertEqual(self.everything(), before)
+
     def test_files_that_are_there_are_kept(self):
         self.push("trunk", CLAIMS, "Our own rules.\n")
         self.push("trunk", "TASKS.md", "- [ ] Ours.\n")

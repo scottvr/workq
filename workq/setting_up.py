@@ -70,10 +70,11 @@ def plan_setup(queue, pulls, github):
         raise SetupError(f"{default} is the default branch, but workq keeps its claims there; "
                          "choose another default branch on GitHub")
     base = queue.fetch_branch(default) if queue.has_branch(default) else None
-    if base is None and _git(queue.repo, "rev-parse", "--verify", "--quiet", "HEAD",
-                             ok=(0, 1)).returncode == 0:
-        raise SetupError(f"the repo on GitHub is empty, but this clone has commits; push them to "
-                         f"{default} first")
+    if base is None and (_git(queue.repo, "ls-files").stdout
+                         or _git(queue.repo, "rev-parse", "--verify", "--quiet", "HEAD",
+                                 ok=(0, 1)).returncode == 0):
+        raise SetupError("the repo on GitHub is empty, but this clone has commits or staged files; "
+                         f"commit and push them to {default} first")
 
     try:
         report, offered = github.protection_report(default), True
