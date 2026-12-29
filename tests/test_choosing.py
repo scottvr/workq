@@ -7,13 +7,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
 from workq import choosing, cli
 from workq.choosing import claim_task
-from workq.claims import ClaimsError, LostRace, Queue
+from workq.claims import ClaimsError, LostRace, NotOwner, Queue
 
 BASE = "0123456789abcdef0123456789abcdef01234567"
 LONG_AGO = datetime(2026, 1, 2, tzinfo=timezone.utc)
@@ -339,6 +340,116 @@ class ClaimCommandTest(ChoosingTest):
         status, _, err = self.workq("claim", "--worker", "alice")
         self.assertEqual(status, 3)
         self.assertIn("no unchecked boxes", err)
+
+
+class OneClaimPerWorkerTest(ChoosingTest):
+    def setUp(self):
+        super().setUp()
+        self.tasks("- [ ] One.", "- [ ] Two.")
+
+    def ago(self, **kwargs):
+        return datetime.now(timezone.utc) - timedelta(**kwargs)
+
+    def assert_held(self, old, *, renewed):
+        """Claim as alice, and check that she gets `old` back and nothing else changes."""
+        before, others = self.tip(), self.queue.load().claims
+        status, out, err = self.workq("claim", "--worker", "alice")
+        self.assertEqual(status, 0)
+        self.assertIn(f"you already hold {old.task}", err)
+        self.assertIn("was renewed" if renewed else "cannot be renewed", err)
+        claims = self.queue.load().claims
+        self.assertEqual(out, claims[old.task].to_json())
+        self.assertEqual(claims.keys(), others.keys())
+        new = claims[old.task]
+        self.assertEqual(new, replace(old, expires_at=new.expires_at))
+        if renewed:
+            self.assertGreater(new.expires_at, old.expires_at)
+        else:
+            self.assertEqual(self.tip(), before)
+        self.assertEqual(self.gh_calls(), [])
+
+    def crash_after_claiming(self, now=None):
+        """Claim as alice, but die after the push and before hearing what was claimed."""
+        publish = Queue._publish
+
+        def crash(*args):
+            publish(*args)
+            raise KeyboardInterrupt
+
+        with mock.patch.object(Queue, "_publish", crash), self.assertRaises(KeyboardInterrupt):
+            claim_task(self.repo, "alice", now=now)
+        [claim] = self.queue.load().claims.values()
+        return claim
+
+    def test_a_crash_just_after_the_claim_was_pushed(self):
+        self.assert_held(self.crash_after_claiming(self.ago(minutes=5)), renewed=True)
+
+    def test_an_expired_claim_that_nobody_retook(self):
+        self.assert_held(self.crash_after_claiming(self.ago(minutes=90)), renewed=True)
+
+    def test_a_claim_past_its_deadline_is_returned_but_not_renewed(self):
+        old = self.crash_after_claiming(LONG_AGO)
+        self.assert_held(old, renewed=False)
+        self.queue.release(old.task, old.attempt, "Out of time.")
+        _, claim = claim_task(self.repo, "alice")
+        self.assertNotEqual(claim.attempt, old.attempt)
+
+    def test_a_claim_that_another_worker_has_retaken_is_not_held(self):
+        old = self.crash_after_claiming(LONG_AGO)
+        taken = self.queue.claim(self.queue.load(), old.heading, old.text, BASE, "bob",
+                                 take_expired=True, target="trunk")
+        found, claim = claim_task(self.repo, "alice")
+        self.assertIsNotNone(found)
+        self.assertNotEqual(claim.task, old.task)
+        self.assertEqual(self.queue.load().claims[old.task], taken)
+
+    def test_a_claim_retaken_while_it_is_being_renewed_is_not_held(self):
+        self.tasks("- [ ] For renew.", "- [ ] For _publish.", "- [ ] Three.", "- [ ] Four.")
+        # Before the renewal checks who holds the task, and between that check and its push.
+        for method, error in (("renew", NotOwner), ("_publish", LostRace)):
+            with self.subTest(method):
+                worker = f"alice-{method}"
+                old = self.queue.claim(self.queue.load(), ["Work"], f"For {method}.", BASE,
+                                       worker, target="trunk", now=self.ago(minutes=90))
+                original, rivals, lost = getattr(Queue, method), ["bob"], []
+
+                def interrupted(queue, *args, **kwargs):
+                    if rivals:
+                        rival = rivals.pop()
+                        self.queue.claim(self.queue.load(), old.heading, old.text, BASE, rival,
+                                         take_expired=True, target="trunk")
+                    return original(queue, *args, **kwargs)
+
+                with mock.patch.object(Queue, method, interrupted):
+                    _, claim = claim_task(self.repo, worker, on_lost_race=lost.append)
+                self.assertEqual([type(each) for each in lost], [error])
+                self.assertNotEqual(claim.task, old.task)
+                self.assertEqual(self.queue.load().claims[old.task].worker, "bob")
+
+    def test_a_held_claim_is_found_when_the_target_offers_no_work(self):
+        old = self.crash_after_claiming(self.ago(minutes=5))
+        for content in ('{"target": null}', '{"target": "missing"}'):
+            with self.subTest(content):
+                self.config(content)
+                self.assert_held(old, renewed=True)
+                old = self.queue.load().claims[old.task]
+                old = self.queue._publish(self.queue.load(), replace(
+                    old, expires_at=old.expires_at - timedelta(minutes=5)), "Age the lease")
+
+    def test_of_several_claims_one_that_can_be_renewed_comes_first(self):
+        for task, now in (("wq-0000000a", LONG_AGO), ("wq-0000000b", None)):
+            self.queue.claim(self.queue.load(), ["Work"], task, BASE, "alice", task=task, now=now)
+        _, claim = claim_task(self.repo, "alice")
+        self.assertEqual(claim.task, "wq-0000000b")
+
+    def test_finished_records_are_not_held(self):
+        self.tasks("- [ ] One.", "- [ ] Two.", "- [ ] Three.")
+        for text, finish in (("One.", lambda c: self.queue.submit(c.task, c.attempt, 7)),
+                             ("Two.", lambda c: self.queue.pause(c.task, c.attempt, "Stuck."))):
+            finish(self.queue.claim(self.queue.load(), ["Work"], text, BASE, "alice",
+                                    target="trunk"))
+        _, claim = claim_task(self.repo, "alice")
+        self.assertEqual(claim.text, "Three.")
 
 
 class HolderCommandTest(ChoosingTest):
