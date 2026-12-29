@@ -4,6 +4,12 @@ Unchecked boxes are work this project wants. A box is checked by the pull reques
 
 Write the outcome, and how a reviewer can tell it was achieved. Leave a blank line between boxes. To reword a task somebody has already claimed, talk to them first.
 
-## Replace this heading
+Replace the example below with your own headings and boxes. Workers ignore it, because it is in a code block.
 
-- [ ] Replace this with an outcome you want. Say what a reviewer should see when it works.
+```markdown
+## Parser
+
+- [ ] Accept CRLF input. LF and CRLF fixtures should produce identical records.
+
+- [ ] Preserve empty fields at the end of a record. A fixture with two of them reads and writes back unchanged.
+```

@@ -8,7 +8,7 @@ This tests whether the protocol makes sense to agents that have only the documen
 
 ## Running it
 
-Set up once by following the [quick start](quickstart/README.md) from step 2. Any place it is wrong or unclear is a finding too.
+Set up once by following the [quick start](quickstart/README.md). Any place it is wrong or unclear is a finding too.
 
 Start two workers at the same moment, each with a fresh context and nothing except this:
 

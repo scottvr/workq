@@ -53,15 +53,22 @@ else:
     assert args[0] == "api" and args[2] == "--method", args
     where = args[1].removeprefix("repos/{{owner}}/{{repo}}")
     if not where:
-        print(json.dumps({{"permissions": {{"admin": state["admin"]}}}}))
+        print(json.dumps({{"permissions": {{"admin": state["admin"]}}, "default_branch": "trunk"}}))
+    elif not state.get("plan_protects", True):
+        sys.exit("gh: Upgrade to GitHub Pro or make this repository public to enable this feature. "
+                 "(HTTP 403)")
     elif where.startswith("/rules/branches/"):
         branch = unquote(where.removeprefix("/rules/branches/").split("?")[0])
         print(json.dumps([{{"type": "deletion", "ruleset_id": number}}
-                          for number in state["rulesets"].get(branch, [])]))
+                          for number in state["rulesets"].get(branch, [])]
+                         + [{{"type": name, "ruleset_id": 1}}
+                            for name in state.get("rules", {{}}).get(branch, [])]))
     else:
         branch, _, rest = where.removeprefix("/branches/").partition("/protection")
         assert "/" not in branch, branch
         branch = unquote(branch)
+        if not (path.parent.parent / "remote.git/refs/heads" / branch).exists():
+            sys.exit("gh: Branch not found (HTTP 404)")
         if args[3] == "PUT":
             state["protection"][branch] = json.load(sys.stdin)
         elif args[3] == "POST":

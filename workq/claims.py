@@ -449,7 +449,8 @@ class Queue:
     def commit(self, start, files, message, parents=None):
         """Make a commit of `start` with `files` changed, a dict of contents by path. Return its ID.
 
-        Its parent is `start` unless others are given. No branch is moved.
+        Its parent is `start` unless others are given. With none, `start` may be a tree. No branch
+        is moved.
         """
         with tempfile.TemporaryDirectory(prefix="workq-") as directory:
             env = {"GIT_INDEX_FILE": os.path.join(directory, "index")}
@@ -458,8 +459,13 @@ class Queue:
                 blob = self._git("hash-object", "-w", "--stdin", stdin=content).strip()
                 self._git("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}", env=env)
             tree = self._git("write-tree", env=env).strip()
-        options = [option for parent in parents or [start] for option in ("-p", parent)]
+        parents = [start] if parents is None else parents
+        options = [option for parent in parents for option in ("-p", parent)]
         return self._git("commit-tree", tree, *options, stdin=message + "\n").strip()
+
+    def commit_root(self, files, message):
+        """Make a commit of only `files`, with no history. Return its ID. No branch is moved."""
+        return self.commit(self._git("mktree").strip(), files, message, [])
 
     def same_files(self, one, other):
         """Whether two commits hold the same files."""
