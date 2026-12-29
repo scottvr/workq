@@ -1,6 +1,6 @@
 {
   "task": "wq-b18131e6",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Spending"
   ],
@@ -11,6 +11,6 @@
   "branch": "workq/wq-b18131e6/at-d34e8d22",
   "expires_at": "2026-12-29T17:58:38Z",
   "deadline": "2026-12-29T20:58:38Z",
-  "pr": null,
+  "pr": 17,
   "reason": null
 }
