@@ -8,6 +8,8 @@ counting in full, across restarts, until someone settles it.
   counts today however old it is, and once settled its cost counts on the day it was settled.
 - The per-task cap covers every attempt on one task of one repo, on any day.
 
+It also records why each attempt ended.
+
 The ledger is an SQLite file, shared by every worker on this machine that shares the budget. Any
 failure to read or write it raises, and then the call must not be made.
 """
@@ -22,25 +24,37 @@ from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 LOCK_TIMEOUT = 30  # seconds to wait for other workers' transactions
 
 _MICROS = 10**6
 _MOST_USD = 10**9  # keeps sums far inside SQLite's 64-bit integers
 _TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
-_SCHEMA = """
+_SCHEMA = ("""
 CREATE TABLE reservations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     repo TEXT NOT NULL,
     task TEXT NOT NULL,
     attempt TEXT NOT NULL,
+    base TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
     reserved_at TEXT NOT NULL,
     bound_micros INTEGER NOT NULL,
     settled_at TEXT,
     cost_micros INTEGER,
     usage TEXT
 )
-"""
+""", """
+CREATE TABLE ended_attempts (
+    repo TEXT NOT NULL,
+    task TEXT NOT NULL,
+    attempt TEXT NOT NULL,
+    ended_at TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    PRIMARY KEY (repo, task, attempt)
+)
+""")
 
 
 class LedgerError(Exception):
@@ -57,12 +71,15 @@ class OverCap(LedgerError):
 
 @dataclass(frozen=True)
 class Reservation:
-    """Money set aside for one call. `bound` is in USD."""
+    """Money set aside for one call. `bound` is in USD, `base` the commit being worked from."""
 
     id: int
     repo: str
     task: str
     attempt: str
+    base: str
+    provider: str
+    model: str
     reserved_at: datetime
     bound: Decimal
 
@@ -84,15 +101,15 @@ class Ledger:
             # Workers started in different directories would each get a budget of their own.
             raise ValueError(f"the ledger needs an absolute path, not {str(self.path)!r}")
 
-    def reserve(self, repo, task, attempt, usd, *, daily_cap, task_cap, now=None):
+    def reserve(self, repo, task, attempt, usd, *, base, provider, model, daily_cap, task_cap,
+                now=None):
         """Set aside `usd`, an upper bound on one call's cost, or raise OverCap.
 
         Amounts are Decimal, int or str. Reaching a cap exactly is allowed. Make the call only
         after this returns.
         """
-        for name, value in (("repo", repo), ("task", task), ("attempt", attempt)):
-            if not isinstance(value, str) or not value:
-                raise ValueError(f"{name} must be a non-empty string")
+        _require_text(repo=repo, task=task, attempt=attempt, base=base, provider=provider,
+                      model=model)
         repo = repo.casefold()  # GitHub ignores case, so another spelling is not another budget
         bound = _micros(usd, math.ceil)
         daily_cap, task_cap = _micros(daily_cap, math.floor), _micros(task_cap, math.floor)
@@ -109,10 +126,11 @@ class Ledger:
                     raise OverCap(cap, f"reserving ${_usd(bound)} would pass the {cap} cap of "
                                        f"${_usd(limit)}: ${_usd(used)} is spent or reserved")
             cursor = db.execute(
-                "INSERT INTO reservations (repo, task, attempt, reserved_at, bound_micros) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (repo, task, attempt, now.strftime(_TIME_FORMAT), bound))
-            reservation = Reservation(cursor.lastrowid, repo, task, attempt, now, _usd(bound))
+                "INSERT INTO reservations (repo, task, attempt, base, provider, model, "
+                "reserved_at, bound_micros) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (repo, task, attempt, base, provider, model, now.strftime(_TIME_FORMAT), bound))
+            reservation = Reservation(cursor.lastrowid, repo, task, attempt, base, provider, model,
+                                      now, _usd(bound))
         return reservation
 
     def settle(self, reservation_id, usd, *, usage=None, now=None):
@@ -139,12 +157,31 @@ class Ledger:
                 raise LedgerError(f"reservation {reservation_id} was already settled at "
                                   f"${_usd(recorded)}, not ${_usd(cost)}")
 
+    def end_attempt(self, repo, task, attempt, reason, *, now=None):
+        """Record why an attempt ended, whether or not it made any calls.
+
+        Its open reservations stay open. Repeating the same reason changes nothing. Another reason
+        is refused.
+        """
+        _require_text(repo=repo, task=task, attempt=attempt, reason=reason)
+        key = (repo.casefold(), task, attempt)
+        now = _utc(now)
+        with self._transaction() as db:
+            row = db.execute("SELECT reason FROM ended_attempts "
+                             "WHERE repo = ? AND task = ? AND attempt = ?", key).fetchone()
+            if row is None:
+                db.execute("INSERT INTO ended_attempts (repo, task, attempt, ended_at, reason) "
+                           "VALUES (?, ?, ?, ?, ?)", (*key, now.strftime(_TIME_FORMAT), reason))
+            elif row[0] != reason:
+                raise LedgerError(f"attempt {attempt} already ended: {row[0]}")
+
     def unsettled(self):
         """Return the open reservations, oldest first, for reconciling after a crash."""
         with self._transaction() as db:
-            rows = db.execute("SELECT id, repo, task, attempt, reserved_at, bound_micros "
-                              "FROM reservations WHERE settled_at IS NULL ORDER BY id").fetchall()
-        return [Reservation(*row[:4], _parse_time(row[4]), _usd(row[5])) for row in rows]
+            rows = db.execute("SELECT id, repo, task, attempt, base, provider, model, "
+                              "reserved_at, bound_micros FROM reservations "
+                              "WHERE settled_at IS NULL ORDER BY id").fetchall()
+        return [Reservation(*row[:7], _parse_time(row[7]), _usd(row[8])) for row in rows]
 
     @contextmanager
     def _transaction(self):
@@ -171,11 +208,18 @@ class Ledger:
     def _prepare(self, db):
         version = db.execute("PRAGMA user_version").fetchone()[0]
         if version == 0:
-            db.execute(_SCHEMA)
+            for statement in _SCHEMA:
+                db.execute(statement)
             db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         elif version != SCHEMA_VERSION:
             raise LedgerError(f"the ledger {self.path} has format {version}, "
                               f"but this workq reads format {SCHEMA_VERSION}")
+
+
+def _require_text(**values):
+    for name, value in values.items():
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"{name} must be a non-empty string")
 
 
 def _micros(usd, rounding):

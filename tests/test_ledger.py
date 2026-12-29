@@ -25,7 +25,8 @@ path, task, daily_cap, task_cap = sys.argv[1:]
 print("ready", flush=True)
 sys.stdin.readline()
 try:
-    Ledger(path).reserve("o/r", task, "at-1", 1, daily_cap=daily_cap, task_cap=task_cap)
+    Ledger(path).reserve("o/r", task, "at-1", 1, base="abc", provider="p", model="m",
+                         daily_cap=daily_cap, task_cap=task_cap)
     print("reserved", flush=True)
 except OverCap as error:
     print(error.cap, flush=True)
@@ -42,8 +43,8 @@ class LedgerTest(unittest.TestCase):
 
     def reserve(self, usd, task="wq-1", attempt="at-1", repo="o/r", daily_cap=100, task_cap=100,
                 now=NOW):
-        return self.ledger.reserve(repo, task, attempt, usd, daily_cap=daily_cap,
-                                   task_cap=task_cap, now=now)
+        return self.ledger.reserve(repo, task, attempt, usd, base="abc", provider="p",
+                                   model="m", daily_cap=daily_cap, task_cap=task_cap, now=now)
 
     def assert_over(self, cap, usd, **kwargs):
         """The reservation is refused because of `cap`, and leaves nothing behind."""
@@ -131,6 +132,33 @@ class SettleTest(LedgerTest):
     def test_an_unknown_reservation_cannot_be_settled(self):
         with self.assertRaises(LedgerError):
             self.ledger.settle(1, 0)
+
+
+class RecordTest(LedgerTest):
+    def rows(self, query):
+        with closing(sqlite3.connect(self.path)) as db:
+            return db.execute(query).fetchall()
+
+    def test_each_call_keeps_its_provider_model_and_base(self):
+        reservation = self.reserve(1)
+        self.assertEqual((reservation.base, reservation.provider, reservation.model),
+                         ("abc", "p", "m"))
+        self.assertEqual(self.ledger.unsettled(), [reservation])
+        self.ledger.settle(reservation.id, 1)
+        self.assertEqual(self.rows("SELECT base, provider, model FROM reservations"),
+                         [("abc", "p", "m")])
+
+    def test_each_attempt_keeps_the_reason_it_ended(self):
+        still_open = self.reserve(1)
+        self.ledger.end_attempt("O/R", "wq-1", "at-1", "budget exhausted", now=NOW)
+        self.ledger.end_attempt("o/r", "wq-1", "at-1", "budget exhausted", now=TOMORROW)
+        with self.assertRaises(LedgerError):
+            self.ledger.end_attempt("o/r", "wq-1", "at-1", "submitted")
+        self.ledger.end_attempt("o/r", "wq-1", "at-2", "submitted", now=NOW)  # made no calls
+        self.assertEqual(self.rows("SELECT * FROM ended_attempts ORDER BY attempt"), [
+            ("o/r", "wq-1", "at-1", "2026-01-02T12:00:00Z", "budget exhausted"),
+            ("o/r", "wq-1", "at-2", "2026-01-02T12:00:00Z", "submitted")])
+        self.assertEqual(self.ledger.unsettled(), [still_open])
 
 
 class ProcessTest(LedgerTest):
