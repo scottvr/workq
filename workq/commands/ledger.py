@@ -1,16 +1,20 @@
 """List the calls whose cost is unknown, and settle them from the provider's records."""
+import json
 import sys
 
+from workq.claims import TIME_FORMAT
 from workq.ledger import Ledger, LedgerError
 
 
 def register(subparsers):
     parser = subparsers.add_parser(
         "ledger", help="list or settle calls whose cost is unknown",
-        description="List the open reservations: calls whose cost is unknown. Each counts in full "
-                    "under the daily and per-task caps until it is settled. A call that a worker "
-                    "is making right now is listed too.")
-    parser.set_defaults(run=run_list)
+        description="List the open reservations: calls whose cost is unknown, oldest first. Each "
+                    "counts in full under the daily and per-task caps until it is settled. A call "
+                    "that a worker is making right now is listed too.")
+    parser.add_argument("--reverse", action="store_true", help="list the latest reservation first")
+    parser.add_argument("--json", action="store_true", help="print the same facts as JSON")
+    parser.set_defaults(run=run_list, parser=parser)
     actions = parser.add_subparsers(title="actions", metavar="ACTION")
     settle = actions.add_parser(
         "settle", help="record what a call cost",
@@ -27,6 +31,11 @@ def run_list(args):
         reservations = ledger.unsettled()
     except LedgerError as error:
         return _fail(error)
+    if args.reverse:
+        reservations.reverse()
+    if args.json:
+        print(json.dumps(_to_data(ledger, reservations), indent=2, ensure_ascii=False))
+        return 0
     print(f"ledger: {ledger.path}")
     if not reservations:
         print("no open reservations")
@@ -43,6 +52,8 @@ def run_list(args):
 
 
 def run_settle(args):
+    if args.reverse or args.json:
+        args.parser.error("--reverse and --json do not go with settle")
     ledger = Ledger()
     try:
         held = {item.id: item for item in ledger.unsettled()}.get(args.id)
@@ -56,6 +67,16 @@ def run_settle(args):
     else:
         print(f"settled reservation {args.id} at ${args.usd}, bound ${held.bound:f}")
     return 0
+
+
+def _to_data(ledger, reservations):
+    """The listing as JSON data. Amounts are strings, because a JSON number may lose digits."""
+    return {"ledger": str(ledger.path),
+            "reservations": [{"id": item.id, "reserved_at": item.reserved_at.strftime(TIME_FORMAT),
+                              "bound_usd": f"{item.bound:f}", "provider": item.provider,
+                              "model": item.model, "repo": item.repo, "task": item.task,
+                              "attempt": item.attempt} for item in reservations],
+            "total_usd": f"{sum(item.bound for item in reservations):f}"}
 
 
 def _fail(message):

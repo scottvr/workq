@@ -67,7 +67,7 @@ Work that depends on the current sprint waits for the next one. Until the first 
 
 Checked boxes would pile up in `TASKS.md`, which every worker reads. So they move to `COMPLETED.md`, grouped by sprint, each with its ID, pull request, worker and merge date. A checked box without an ID or a merged pull request stays and is reported. `workq sprint close` does this as part of the sprint's final pull request, and `workq tidy` does it through a pull request in a repo without an open sprint. Nothing else writes that file, so results never conflict over it. The format is in [docs/CLAIMS.md](docs/CLAIMS.md#finished-tasks).
 
-`workq show` lists finished tasks, and `workq show ID` shows one in full, including its earlier attempts. It combines `COMPLETED.md`, the claim records and GitHub.
+`workq show` lists finished tasks, and `workq show ID` shows one in full, including its earlier attempts. With `--reverse`, either list is in the opposite order. It combines `COMPLETED.md`, the claim records and GitHub.
 
 ## Submission and recovery
 
