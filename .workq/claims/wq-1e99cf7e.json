@@ -1,0 +1,17 @@
+{
+  "task": "wq-1e99cf7e",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Show a pull request that was never recorded. If a worker stops after opening its pull request and before recording it, `workq status` shows the task as claimed and does not mention the pull request. Show its number while the claim still runs, and say that running `workq submit` again will record it. Tests cover a running and an expired claim.",
+  "base": "4676d1fc84735b50a4579651c267e1f6edc462f5",
+  "worker": "sim-c",
+  "attempt": "at-b1aa7c0b",
+  "branch": "workq/wq-1e99cf7e/at-b1aa7c0b",
+  "expires_at": "2026-12-29T21:43:58Z",
+  "deadline": "2026-12-30T00:43:58Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/first"
+}
