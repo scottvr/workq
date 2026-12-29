@@ -1,4 +1,4 @@
-"""Read tasks from the text of a TASKS.md.
+"""Read and edit the tasks in the text of a TASKS.md.
 
 A task is a list item that starts with a checkbox. Block structure follows CommonMark, so what
 GitHub shows as a checkbox is a task, and a box in a code block or an HTML comment is not. Boxes
@@ -6,9 +6,15 @@ inside block quotes are not tasks either.
 
 A task's text is the whole list item, including indented paragraphs and plain bullets beneath it.
 A checkbox nested under another is a task of its own and is left out of the outer task's text.
+
+The editing functions take the whole text and return it changed, with everything else as it was.
+Read and write the file as bytes, or with `newline=""`, or Python will change its line endings.
+They find a task as a claim record does: by the ID in its comment or, if the box has no ID, by its
+exact heading and text. Each checks its result by reading it again, and raises EditRefused instead
+of returning text in which anything but the intended change reads differently.
 """
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 _LINE_END = re.compile(r"\r\n|\n|\r")
 _HEADING = re.compile(r"(#{1,6})(?:[ \t]+(.*))?$")
@@ -21,6 +27,14 @@ _BOX = re.compile(r"\[([ xX])\](?:\s+|$)")
 _ID = re.compile(r"<!--\s*workq:(wq-[0-9a-f]{8})\s*-->")
 # Code spans are matched too, so that an ID comment quoted in backticks is not taken for a real one.
 _SPAN_OR_COMMENT = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)|<!--.*?-->", re.DOTALL)
+_TASK_ID = re.compile(r"wq-[0-9a-f]{8}")
+# Lines that a trailing comment would turn into something else: rules, underlines, table rows, link
+# definitions, and hard line breaks made with a backslash.
+_FRAGILE = re.compile(r"[-=*_+|: \t]*$|[ \t]*(?:\||\[[^\]]+\]:)|.*\\$")
+
+
+class EditRefused(ValueError):
+    """The edit does not apply to exactly one task, or would change more than it should."""
 
 
 @dataclass(frozen=True)
@@ -40,8 +54,12 @@ class _Box:
     checked: bool
     line: int
     chunks: list[tuple[str, list[str]]] = field(default_factory=list)  # (kind, lines)
+    prose: list[int] = field(default_factory=list)  # lines of its own text, outside code
+    end: int = 0  # last line of the list item, including any boxes nested in it
 
-    def add(self, kind, line, new=False):
+    def add(self, kind, line, number, new=False):
+        if kind == "text":
+            self.prose.append(number)
         if new or not self.chunks or self.chunks[-1][0] != kind:
             self.chunks.append((kind, []))
         self.chunks[-1][1].append(line)
@@ -64,6 +82,113 @@ class _Box:
 
 def parse_tasks(source):
     """Return every task in `source`, in document order."""
+    return [task for task, _ in _read(source)]
+
+
+def check_box(source, task_id, heading, text):
+    """Check a task's box. One that is already checked stays as it is."""
+    entries, index = _find(source, task_id, heading, text)
+    task, _ = entries[index]
+    if task.checked:
+        return source
+    start, _ = _line_spans(source)[task.line - 1]
+    mark = source.index("[", start) + 1  # nothing before a box can contain a bracket
+    expected = [task for task, _ in entries]
+    expected[index] = replace(task, checked=True)
+    return _verified(source[:mark] + "x" + source[mark + 1:], expected)
+
+
+def add_id(source, task_id, heading, text):
+    """Add a task's ID comment. A task that already has this ID stays as it is.
+
+    The comment ends the last line of the task's own text that can take one, so it never lands in
+    a nested task or a code block.
+    """
+    entries, index = _find(source, task_id, heading, text)
+    task, box = entries[index]
+    if task.id:
+        return source
+    expected = [task for task, _ in entries]
+    expected[index] = replace(task, id=task_id)
+    spans = _line_spans(source)
+    for number in reversed(box.prose):
+        start, end = spans[number - 1]
+        line = source[start:end]
+        if _FRAGILE.match(line) and number != task.line:
+            continue
+        at = start + len(line.rstrip())
+        try:
+            return _verified(f"{source[:at]} <!-- workq:{task_id} -->{source[at:]}", expected)
+        except EditRefused:
+            pass  # inside a code span or a comment, so try the line above
+    raise EditRefused(f"no line of {task_id} can take an ID comment")
+
+
+def insert_follow_up(source, task_id, heading, text, follow_up):
+    """Insert `follow_up` as an unchecked box beneath a task and everything nested in it.
+
+    It gets the task's indentation and kind of bullet, so it is the next item of the same list.
+    `follow_up` is Markdown without a box or ID. Its later lines are indented to belong to it.
+    """
+    entries, index = _find(source, task_id, heading, text)
+    task, box = entries[index]
+    spans = _line_spans(source)
+    start, _ = spans[task.line - 1]
+    before = source[start:source.index("[", start)].removeprefix("\ufeff")
+    # Markers of outer items on the same line, as in "- 1. [ ] text", become indentation.
+    outer, marker, space = re.fullmatch(r"(.*?)([-*+]|\d+[.)])([ \t]+)", before).groups()
+    if marker[:-1]:
+        marker = f"{int(marker[:-1]) + 1}{marker[-1]}"
+    prefix = re.sub(r"[^ \t]", " ", outer) + marker + space
+    margin = " " * len(prefix.expandtabs(4))
+
+    _, end = spans[box.end - 1]
+    newline = _LINE_END.match(source, end) or _LINE_END.search(source)
+    newline = newline.group() if newline else "\n"
+    first, *others = _LINE_END.split(follow_up.strip())
+    lines = ["", "", f"{prefix}[ ] {first}"]
+    lines += [margin + line if line.strip() else "" for line in others]
+    if box.end < len(spans):
+        following, following_end = spans[box.end]
+        if source[following:following_end].strip():
+            lines.append("")
+
+    expected = [task for task, _ in entries]
+    below = sum(other.line <= box.end for other in expected)
+    expected.insert(below, Task(task.heading, _collapse(follow_up), False, None, 0))
+    return _verified(source[:end] + newline.join(lines) + source[end:], expected)
+
+
+def _find(source, task_id, heading, text):
+    """Return every (task, box) in `source` and the index of the only one that matches."""
+    if not _TASK_ID.fullmatch(task_id):
+        raise ValueError(f"not a task ID: {task_id!r}")
+    entries = _read(source)
+    locator = (list(heading), text)
+    matches = [index for index, (task, _) in enumerate(entries)
+               if (task.id == task_id if task.id else (task.heading, task.text) == locator)]
+    if len(matches) != 1:
+        raise EditRefused(f"{len(matches)} tasks match {task_id}, not exactly one")
+    return entries, matches[0]
+
+
+def _verified(edited, expected):
+    """Return `edited` if it reads as the `expected` tasks, wherever their lines now are."""
+    if [replace(task, line=0) for task in parse_tasks(edited)] != [
+            replace(task, line=0) for task in expected]:
+        raise EditRefused("the edit would change how the tasks read")
+    return edited
+
+
+def _line_spans(source):
+    """Return where each line of `source` starts and ends, leaving out its line ending."""
+    breaks = [match.span() for match in _LINE_END.finditer(source)]
+    return list(zip([0] + [end for _, end in breaks],
+                    [start for start, _ in breaks] + [len(source)]))
+
+
+def _read(source):
+    """Return every (task, box) in `source`, in document order."""
     boxes = []
     headings = []      # (level, text) of the headings in force, outermost first
     items = []         # open list items: (column where their content starts, _Box or None)
@@ -76,7 +201,10 @@ def parse_tasks(source):
 
     def add(kind, line, new=False):
         if owner():
-            owner().add(kind, line, new)
+            owner().add(kind, line, number, new)
+        for _, box in items:
+            if box:
+                box.end = number
 
     def set_heading(level, text):
         while headings and headings[-1][0] >= level:
@@ -178,7 +306,8 @@ def parse_tasks(source):
             add("text", rest, new=True)
 
     # A box with neither text nor an ID says nothing to do.
-    return [task for task in (box.finish() for box in boxes) if task.text or task.id]
+    entries = [(box.finish(), box) for box in boxes]
+    return [(task, box) for task, box in entries if task.text or task.id]
 
 
 def _starts_block(rest, same_item):

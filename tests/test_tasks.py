@@ -1,7 +1,11 @@
 import textwrap
 import unittest
+from dataclasses import replace
 
-from workq.tasks import Task, parse_tasks
+from workq.tasks import EditRefused, Task, add_id, check_box, insert_follow_up, parse_tasks
+
+ID = "wq-3f9a1c2e"
+COMMENT = f" <!-- workq:{ID} -->"
 
 
 def parse(source):
@@ -209,6 +213,137 @@ class TasksTest(unittest.TestCase):
                          [("star", False), ("plus", True), ("number", False),
                           ("after a quote", False)])
         self.assertEqual(parse(source)[-1].heading, [])
+
+
+class EditTest(unittest.TestCase):
+    """In each source, « marks where the edit under test should add something."""
+
+    def assert_edit(self, edit, marked, added, text, *args):
+        """The edit adds exactly `added` at the mark, whatever the line endings."""
+        self.assertEqual(marked.count("«"), 1)
+        for newline in ("\n", "\r\n", "\r"):
+            with self.subTest(marked=marked, newline=newline):
+                before = marked.replace("«", "").replace("\n", newline)
+                after = marked.replace("«", added).replace("\n", newline)
+                self.assertEqual(edit(before, ID, [], text, *args), after)
+
+    def assert_refused(self, edit, source, text, *args):
+        with self.assertRaises(EditRefused):
+            edit(source, ID, [], text, *args)
+
+    def test_check_changes_one_character(self):
+        for before, after, text in (
+            ("- [ ] a [ ] b\n\n- [ ] c", "- [x] a [ ] b\n\n- [ ] c", "a [ ] b"),
+            ("\ufeff- [ ] a\n  wrapped  \n", "\ufeff- [x] a\n  wrapped  \n", "a wrapped"),
+            ("- [ ] a\n\t- 1. [ ] b\n", "- [ ] a\n\t- 1. [x] b\n", "b"),
+            (f"- [ ] reworded{COMMENT}\n", f"- [x] reworded{COMMENT}\n", "old words"),
+        ):
+            for newline in ("\n", "\r\n", "\r"):
+                with self.subTest(before=before, newline=newline):
+                    edited = check_box(before.replace("\n", newline), ID, [], text)
+                    self.assertEqual(edited, after.replace("\n", newline))
+
+    def test_id_goes_at_the_end_of_the_tasks_own_text(self):
+        for marked, text in (
+            ("- [ ] a«", "a"),
+            ("- [ ] a«  \n\n- [ ] b\n", "a"),
+            ("- [ ] a\n  wrapped\nlazily«\n\nNot part of it.\n", "a wrapped lazily"),
+            ("- [ ] a\n\n  more:\n  - plain«\n\n- [ ] b\n", "a more: - plain"),
+            ("- [ ] a«\n  - [ ] nested\n", "a"),
+            ("- [ ] a\n  - [ ] nested\n\n  more«\n", "a more"),
+            ("- [ ] outer\n  - [ ] a«\n\n  more\n", "a"),
+        ):
+            self.assert_edit(add_id, marked, COMMENT, text)
+
+    def test_id_avoids_places_where_it_would_not_be_a_comment(self):
+        for marked, text in (
+            ("- [ ] a«\n  ```\n  code\n  ```\n", "a ``` code ```"),
+            ("- [ ] a«\n\n      code\n", "a code"),
+            ("- [ ] a\n  `code\n  span`«\n", "a `code span`"),
+            ("- [ ] a«\n  <!-- one\n  two -->\n", "a <!-- one two -->"),
+            ("- [ ] a«\n\n  ---\n", "a ---"),
+            ("- [ ] a«\n\n  | b |\n  |---|\n", "a | b | |---|"),
+            ("- [ ] a«\n  b\\\n  ---\n", "a b\\ ---"),
+            ("- [ ] a«\n\n  [b]: https://example.com\n", "a [b]: https://example.com"),
+        ):
+            self.assert_edit(add_id, marked, COMMENT, text)
+
+    def test_follow_up_goes_beneath_the_whole_task(self):
+        for marked, added, text in (
+            ("Text\n\n- [ ] a«", "\n\n- [ ] new", "a"),
+            ("- [ ] a«\n", "\n\n- [ ] new", "a"),
+            ("- [ ] a«\n\n- [ ] b\n", "\n\n- [ ] new", "a"),
+            ("- [ ] a«\n- [ ] b\n", "\n\n- [ ] new\n", "a"),
+            ("- [ ] a«\n## B\n", "\n\n- [ ] new\n", "a"),
+            ("- [ ] a\n  wrapped\n\n  - [ ] nested\n\n        code«\n\nText\n",
+             "\n\n- [ ] new", "a wrapped"),
+            ("- [ ] outer\n  * [ ] a«\n\n  more\n", "\n\n  * [ ] new", "a"),
+            ("- 9. [ ] a«\n", "\n\n  10. [ ] new", "a"),
+            ("- [ ] a\n  ```\n  code\n\n  ```«\n- [ ] b", "\n\n- [ ] new\n", "a ``` code ```"),
+        ):
+            self.assert_edit(insert_follow_up, marked, added, text, "new")
+
+    def test_follow_up_may_have_several_lines(self):
+        source = "- [ ] a\r\n"
+        edited = insert_follow_up(source, ID, [], "a", "new\nwrapped\n\n- plain\n")
+        self.assertEqual(edited, "- [ ] a\r\n\r\n- [ ] new\r\n  wrapped\r\n\r\n  - plain\r\n")
+
+    def test_follow_up_must_be_one_untagged_task(self):
+        for follow_up in ("", " \n", "new" + COMMENT, "new\n- [ ] another"):
+            with self.subTest(follow_up=follow_up):
+                self.assert_refused(insert_follow_up, "- [ ] a\n", "a", follow_up)
+
+    def test_an_edit_needs_exactly_one_matching_task(self):
+        edits = ((check_box, ()), (add_id, ()), (insert_follow_up, ("new",)))
+        for edit, args in edits:
+            for source in (
+                "- [ ] other\n",
+                "## Elsewhere\n- [ ] a\n",
+                "```\n- [ ] a\n```\n",
+                "- [ ] a\n- [x] a\n",
+                "- [ ] a <!-- workq:wq-00000000 -->\n",  # another task with the same text
+                f"- [ ] a\n- [ ] b{COMMENT}\n",
+                f"- [ ] b{COMMENT}\n- [ ] c{COMMENT}\n",
+            ):
+                with self.subTest(edit=edit.__name__, source=source):
+                    self.assert_refused(edit, source, "a", *args)
+            with self.assertRaises(ValueError):
+                edit("- [ ] a\n", "3f9a1c2e", [], "a", *args)
+
+    def test_repeating_an_edit_changes_nothing(self):
+        done = f"- [X] a{COMMENT}\n"
+        self.assertEqual(check_box(done, ID, [], "a"), done)
+        self.assertEqual(add_id(done, ID, [], "a"), done)
+
+    def test_heading_and_text_read_the_same_after_all_three_edits(self):
+        source = textwrap.dedent("""\
+            # Tasks
+
+            ## Parser
+
+            - [ ] Accept CRLF
+              input.
+
+              - a plain bullet
+              - [ ] Nested, with `code`.
+
+            - [x] Tagged. <!-- workq:wq-00000000 -->
+
+            ### Last
+            1. [ ] The last task.""")
+        for newline in ("\n", "\r\n"):
+            original = parse_tasks(source.replace("\n", newline))
+            for index, task in enumerate(original):
+                with self.subTest(task=task.text, newline=newline):
+                    key = (task.id or ID, tuple(task.heading), task.text)
+                    edited = check_box(source.replace("\n", newline), *key)
+                    edited = insert_follow_up(add_id(edited, *key), *key, "New.")
+                    self.assertFalse(edited.endswith(newline))
+                    after = [replace(task, line=0) for task in parse_tasks(edited)]
+                    after.remove(Task(task.heading, "New.", False, None, 0))
+                    expected = [replace(task, line=0) for task in original]
+                    expected[index] = replace(expected[index], checked=True, id=key[0])
+                    self.assertEqual(after, expected)
 
 
 if __name__ == "__main__":
