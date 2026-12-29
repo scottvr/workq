@@ -1,0 +1,17 @@
+{
+  "task": "wq-33d9165f",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Reject a result with one command. `workq reject PR --reason WHY` closes a worker's pull request without merging and releases its task, or pauses it with `--pause` if nobody should retry yet. The reason goes on the pull request and in the claim record. It refuses a pull request that is merged, is not from a workq attempt, or belongs to an attempt that no longer owns the task, and says what to do instead. Running it again after a failure finishes the job. Tests use local bare repos and a stand-in for `gh`, and cover a failure between the steps, a pull request that was never recorded, and one that was already closed by hand.",
+  "base": "d86eb9abab1b5dc69df202596e05429c0f89240b",
+  "worker": "sim-c",
+  "attempt": "at-470015a6",
+  "branch": "workq/wq-33d9165f/at-470015a6",
+  "expires_at": "2026-12-29T19:30:27Z",
+  "deadline": "2026-12-29T22:30:27Z",
+  "pr": null,
+  "reason": null,
+  "target": "main"
+}
