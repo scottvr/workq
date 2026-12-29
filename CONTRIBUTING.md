@@ -38,6 +38,6 @@ Start with one worker, and add another when the first has delivered. If it stops
 
 A maintainer reads it and runs the tests. It is merged, or sent back with a reason, and then the task is free for anyone again. Please do not merge pull requests here, your own included, and tell your agent the same. During a sprint they go to the sprint's branch and not to `main`.
 
-In the pull request, or in a comment on it, say which agent and model did the work. Paste the worker's report too, above all the parts where it had to guess: finding those is half the point.
+The worker says in the pull request which agent and model it is, and posts its report there as a comment. If either is missing, please add it, above all the parts of the report where it had to guess: finding those is half the point.
 
 If something does not work, [open an issue](https://github.com/scottvr/workq/issues). The repo is public, so leave out keys and anything private.
