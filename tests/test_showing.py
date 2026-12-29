@@ -116,6 +116,19 @@ class ListTest(ShowingTest):
         self.assertEqual(self.show(moved.task).to_data()["heading"], ["Work"])
         self.assertIn("section: Work\n", self.workq("show", moved.task)[1])
 
+    def test_a_task_with_steps(self):
+        claim = self.submit("One. - [ ] First. - [ ] Second. More.", 1)
+        self.pulls((1, claim.branch, "merged", 9))
+        self.tasks(f"- [x] One. <!-- workq:{claim.task} -->\n  - [x] First.\n  - [x] Second.\n\n"
+                   "  More.")
+        self.assertEqual(self.facts(), [(claim.task, 1, "bob", 9)])
+        self.assertTrue(self.workq("show")[1].endswith("  One.\n"))
+        self.assertIn("\n\nOne. More.\n\nsteps:\n  [x] First.\n  [x] Second.\n\nattempts:",
+                      self.workq("show", claim.task)[1])
+        self.assertEqual(self.show(claim.task).to_data()["steps"],
+                         [{"text": "First.", "checked": True},
+                          {"text": "Second.", "checked": True}])
+
     def test_a_removed_box_counts_only_if_its_result_was_merged(self):
         merged, closed = self.submit("Merged.", 1), self.submit("Closed.", 2)
         self.pulls((1, merged.branch, "merged", 9), (2, closed.branch, "closed"))

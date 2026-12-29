@@ -48,13 +48,19 @@ class CutTaskTest(unittest.TestCase):
                     self.assertEqual(item, [box])
 
     def test_the_whole_item_comes_out_without_its_indentation(self):
-        source = ("- [ ] Outer.\n\n"
+        source = ("- Outer.\n\n"
                   f"  - [x] First\n    wrapped.\n\n    Second.\n\n        code\n\n    {TAG}\n\n"
                   "  - [ ] Next.\n")
         edited, item = self.cut(source)
-        self.assertEqual(edited, "- [ ] Outer.\n\n\n  - [ ] Next.\n")
+        self.assertEqual(edited, "- Outer.\n\n\n  - [ ] Next.\n")
         self.assertEqual(item, ["- [x] First", "  wrapped.", "", "  Second.", "", "      code", "",
                                 f"  {TAG}"])
+
+    def test_steps_come_out_with_their_task(self):
+        steps = "\n  - [x] One\n    wrapped.\n\n  - [x] Two."
+        edited, item = self.cut(f"- [ ] B\n\n- [x] A {TAG}{steps}\n\n- [ ] C\n")
+        self.assertEqual(edited, "- [ ] B\n\n\n- [ ] C\n")
+        self.assertEqual("\n".join(item), f"- [x] A {TAG}{steps}")
 
     def test_a_gap_never_grows_past_two_blank_lines(self):
         ids = [f"wq-0000000{digit}" for digit in "abcd"]
@@ -68,7 +74,7 @@ class CutTaskTest(unittest.TestCase):
             self.assertEqual(edited, "- [ ] First.\n\n\n- [ ] Last.\n")
 
     def test_what_cannot_be_moved_whole_is_refused(self):
-        for source in (f"- [x] A {TAG}\n  - [ ] B\n", f"- 1. [x] A {TAG}\n",
+        for source in (f"- 1. [x] A {TAG}\n",
                        f"- [x] A {TAG}\n\n- [x] B {TAG}\n",
                        # The rule would become the underline of a heading.
                        f"Text\n- [x] A {TAG}\n---\n\n- [ ] B\n"):
@@ -266,22 +272,25 @@ class TidyTest(MovingTest):
         self.assertEqual((code, out), (0, "no finished tasks to move\n"))
         self.assertIn(f"already has {ID}", err)
 
-    def test_nested_tasks_move_from_the_inside_out(self):
-        inner = f"  - [x] In. <!-- workq:{OTHER} -->"
-        self.finish(ID, "Out.", 12)
-        self.finish(OTHER, "In.", 13)
-        self.tasks(f"- [x] Out. {TAG}\n{inner}")
+    def test_a_task_moves_with_its_steps_as_one_entry(self):
+        box = f"- [x] Out. {TAG}\n  - [x] In.\n  - [x] Last."
+        self.tasks(box, "- [ ] Two.")
+        self.finish(ID, "Out. - [ ] In. - [ ] Last.", 12)
         self.assertEqual(self.tidy()[0], 0)
         [pull] = self.pulls_from("workq-tidy/")
-        self.assertEqual(parse_tasks(self.raw(pull["headRefName"], "TASKS.md")), [])
-        completed = parse_tasks(self.raw(pull["headRefName"], "COMPLETED.md"))
-        self.assertEqual([task.text for task in completed], ["Out.", "In."])
-        self.set_state(pull["number"], "CLOSED")
-        self.tasks(f"- [x] Out. {TAG}\n  - [ ] Open.\n{inner}")
-        code, _, err = self.tidy()
-        self.assertIn("another task nested in it", err)
-        source = self.raw(self.pulls_from("workq-tidy/")[1]["headRefName"], "TASKS.md")
-        self.assertEqual(source, f"## Work\n\n- [x] Out. {TAG}\n  - [ ] Open.\n")
+        self.assertEqual(self.raw(pull["headRefName"], "TASKS.md"), "## Work\n\n\n- [ ] Two.\n")
+        completed = self.raw(pull["headRefName"], "COMPLETED.md")
+        self.assertTrue(completed.endswith(f"\n\nSection: Work\n\n{box}\n"), completed)
+        [task] = parse_tasks(completed)
+        self.assertEqual([step.text for step in task.steps], ["In.", "Last."])
+        self.assertIn(f"- {ID}: Out.\n", pull["body"])
+
+    def test_a_task_with_an_unchecked_step_stays(self):
+        self.tasks(f"- [x] Out. {TAG}\n  - [ ] In.")
+        self.finish(ID, "Out. - [ ] In.", 12)
+        code, out, err = self.tidy()
+        self.assertEqual((code, out), (0, "no finished tasks to move\n"))
+        self.assertIn("it has an unchecked step", err)
 
     def test_line_endings_are_kept(self):
         self.push("trunk", ".gitattributes", "* -text\n")
