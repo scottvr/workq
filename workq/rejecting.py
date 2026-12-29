@@ -46,7 +46,7 @@ def _owner(snapshot, pull):
     number = pull.number
     if pull.state == "merged":
         raise CannotReject(f"PR {number} has been merged into {pull.base}: to undo it, open a pull "
-                           "request that reverts it, and add a new task if the work is still wanted")
+                           "request that reverts it, and add a task if the work is still wanted")
     by_hand = (f"close it with `gh pr close {number}`" if pull.state == "open"
                else "it is already closed, so there is nothing to do")
     branch = _BRANCH.fullmatch(pull.branch)
