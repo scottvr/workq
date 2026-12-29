@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -312,6 +313,57 @@ class RefusalTest(SubmittingTest):
         self.assertIn("git push failed", err)
         self.assertEqual(git(self.remote, "rev-parse", self.claim.branch), pushed)
         self.assertEqual((self.created(), self.record().state), (0, "claimed"))
+
+
+class ConflictTest(SubmittingTest):
+    def test_a_clean_merge_with_a_moved_target_proceeds(self):
+        self.start()
+        self.push("trunk", "other.py", "other\n")
+        self.assertEqual(self.submit()[0], 0)
+        self.assert_delivered()
+
+    def test_a_conflict_names_the_files_and_changes_nothing(self):
+        self.start()
+        self.push("trunk", "parser.py", "other\n")
+        before = self.everything()
+        code, out, err = self.submit()
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("parser.py", err)
+        self.assertIn("merge trunk into the attempt's branch", err)
+        self.assertIn("run the tests", err)
+        self.assertIn("submit again", err)
+        self.assertEqual(self.everything(), before)
+
+    def test_submitting_again_after_settling_a_conflict_works(self):
+        self.start()
+        self.push("trunk", "parser.py", "other\n")
+        self.assertEqual(self.submit()[0], 1)
+        git(self.repo, "fetch", "--quiet", "origin", "trunk")
+        subprocess.run(["git", "-C", str(self.repo), "merge", "--no-edit", "--no-ff",
+                        "origin/trunk"], capture_output=True)
+        (self.repo / "parser.py").write_text("resolved\n")
+        git(self.repo, "add", "parser.py")
+        git(self.repo, "commit", "--quiet", "--no-edit")
+        code, _, err = self.submit()
+        self.assertEqual(code, 0, err)
+        self.assertEqual((self.record().state, self.record().pr), ("submitted", 1))
+        self.assertEqual(self.created(), 1)
+
+    def test_an_open_pull_request_can_be_recorded_despite_a_conflict(self):
+        self.start()
+        create = PullRequests.create
+
+        def crash_after_create(*args, **kwargs):
+            create(*args, **kwargs)
+            raise GitHubError("crash")
+        with mock.patch.object(PullRequests, "create", crash_after_create):
+            code, _, _ = self.submit()
+        self.assertEqual(code, 1)
+        self.push("trunk", "parser.py", "other\n")
+        code, _, err = self.submit()
+        self.assertEqual(code, 0, err)
+        self.assertEqual((self.record().state, self.record().pr), ("submitted", 1))
+        self.assertEqual(self.created(), 1)
 
 
 class RunAgainTest(SubmittingTest):

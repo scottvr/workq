@@ -45,7 +45,7 @@ Nobody will choose a task for you. If you find you need a person or another agen
 
 6. **Verify and mark it done.** The target branch may have moved. Keep your claimed base, and test the merge of both in a throwaway checkout (`git merge --no-ff`, since some machines allow only fast-forwards). Merge the target into your branch only if they conflict, or if tests fail on the merge. Run the repo's tests and whatever the task asks for. Once every step is checked, change the task's own `[ ]` to `[x]` and add its ID comment if missing. If you found separate work worth doing, add an unchecked box directly beneath your task and all its steps, no further indented than your task's box, with a blank line on each side. Leave the rest of `TASKS.md` alone. Commit.
 
-7. **Submit.** Fetch, confirm you still own the task, and confirm its text on the claim's `target` branch has not changed in meaning. Push the branch. If it has no pull request yet, open one against that branch. Then set the record to `submitted` with the PR number. The description contains:
+7. **Submit.** Fetch, confirm you still own the task, and confirm its text on the claim's `target` branch has not changed in meaning. Push the branch. If it has no pull request yet, open one against that branch. Then set the record to `submitted` with the PR number. If `workq submit` says the branch conflicts with the target, merge the target into the attempt's branch, run the tests, and submit again. The description contains:
    - `Task: <task>` and `Attempt: <attempt>`, each on its own line
    - which agent and model you are, if you know
    - what changed
