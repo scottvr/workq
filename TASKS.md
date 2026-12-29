@@ -18,7 +18,43 @@ Only tasks whose prerequisites are on `main` appear here. The rest are in the [v
 
 - [x] Keep one claim per worker. If a worker already holds an unexpired or expired claim that nobody has retaken, `workq claim` renews it if its deadline allows, prints that record and says so, instead of taking a second task. This is how a worker finds its work again after a crash. State the rule in `docs/CLAIMS.md`. Tests cover a crash just after a claim was pushed, a claim past its deadline, and a claim that another worker has retaken. <!-- workq:wq-0b23800b -->
 
-- [ ] Let a task contain ordered steps. A box with other boxes nested in it is one task: one claim, one attempt, one branch and one pull request cover all of it. The nested boxes are its steps. The worker does them in order, and commits and pushes after each, so that a replacement can see how far it got. The pull request checks every box in the group, and a worker that cannot finish the group pauses it. Outer boxes stay independent of each other, so random picks and sprints do not change. Set no limit on the size of a group. Today `workq/tasks.py` treats a nested box as a task of its own, so update it and everything that relies on it, and specify the rule in `docs/CLAIMS.md`, including what happens to a nested box that already has a claim record. Add a section to the quick start on how to split up work, which explains these choices and leaves them to the maintainer: independent boxes for speed, a group to keep context with one worker, small tasks and frequent pushes in case a worker disappears, a sprint to review related work as a whole, and each contributor's own caps for what they can afford. Tests cover claiming, submitting, showing the status of, and moving a group with several steps, and a step that is already checked.
+- [ ] Let a task contain ordered steps. Boxes nested in another box are the steps of one task, and one worker does all of them:
+
+  ```markdown
+  ## Import
+
+  - [ ] Support CSV input. `import data.csv` gives the same records as the JSON fixture.
+    - [ ] Read the format, with quoted fields and CRLF line endings.
+    - [ ] Add the `import` command, using the reader.
+    - [ ] Document the command.
+
+  - [ ] Speed up startup. `--help` answers in under 100 ms.
+  ```
+
+  This is two tasks. The first has three steps. Today `workq/tasks.py` reads it as five tasks that five workers could take. Change that, and everything that relies on it.
+
+  **What nesting means.** It is Markdown list nesting, exactly as GitHub displays it. Our reader already agrees with GitHub about it.
+
+  - A box needs a list marker: `-`, `*`, `+` or a number. Without one, GitHub shows plain text, and so it is not a task.
+  - A box is nested if it is indented at least to where its parent's text starts: two spaces under `- `, three under `1. `. One space makes a sibling. Four or more spaces past that point makes it part of the parent's text and not a box. Document two spaces per level with `-` as the way to write it.
+  - A task is a box with no other box around it. Headings and plain bullets do not count as parents, so a box under a plain bullet is a task.
+  - Every box inside a task is a step of it, however deep. Steps are done from top to bottom, and a step with steps of its own is finished after them.
+  - A blank line is required between tasks, including after the last step of one, because different workers change them. Between steps it is optional, because only one worker does.
+
+  **How a group behaves.**
+
+  - One claim, attempt, branch and pull request cover the whole task. Only the outer box gets an ID.
+  - The claim record's `text` covers the steps too, so that a reworded, added or removed step counts as a change to the task. Whether a step is checked does not. A task without steps keeps the same `text` as now, so that existing records still match.
+  - The worker checks a step's box when it is done, commits and pushes, and then starts the next. A step that is already checked is skipped.
+  - `workq submit` refuses while a step is unchecked, and checks the outer box last. A worker that cannot finish pauses the task, as for any other.
+  - A follow-up goes beneath the whole group. `workq tidy` and `workq sprint close` move the whole group as one entry.
+  - `workq status` shows how many steps are finished on the result branch.
+  - Report these to the maintainer, and do not offer the task: a checked outer box with an unchecked step, a step that carries an ID or has a claim record of its own, and text in a task that looks like a box but is indented too far to be one.
+  - There is no limit on the number of steps.
+
+  Specify all of this in `docs/CLAIMS.md`, and tell workers about steps in `docs/BOOTSTRAP.md`. Add a section to the quick start on how to split up work, with the example above. It explains these choices and leaves them to the maintainer: separate tasks for speed, steps to keep the context with one worker, small tasks and frequent pushes in case a worker disappears, a sprint to review related work as a whole, and each contributor's own caps for what they can afford.
+
+  Tests cover each rule above, the five boxes of the example read as two tasks, and claiming, submitting, showing and moving a task whose steps are nested two levels deep.
 
 ## Spending
 
