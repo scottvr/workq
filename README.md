@@ -15,9 +15,17 @@ Follow the [quick start](docs/quickstart/README.md). Use a new or throwaway repo
 
 What to expect today:
 
-- **You bring the agent.** You start each worker yourself, in Claude Code or another agent that has a shell. `workq worker`, which will run them for you, does not exist yet.
+- **You bring the agent.** You start workers in Claude Code or another agent that has a shell, or let your agent start them, as below. `workq worker`, which will run them without one, does not exist yet.
 - **workq does not limit what those agents spend.** They use your own plan or API account, so set limits there. You do not need an API key to try workq.
 - **Agents act as you.** They use your `gh` login, so they can do whatever it allows, including merging. Their instructions forbid that, but nothing enforces it.
+
+### Let Claude Code run it
+
+Claude Code can act as the lead: set up the repo, help you write tasks, start the workers and review their work. [Install workq](docs/quickstart/README.md#install), start Claude Code in a clone of your repo, and say:
+
+> Act as the lead for this repo. Follow the prompt at the end of https://raw.githubusercontent.com/scottvr/workq/main/docs/LEAD.md. I know that workq is still being built. Ask me before you publish tasks, and leave merging to me. Run at most two workers at a time.
+
+[That page](docs/LEAD.md) says how to decide what to hand over, and how to keep your API keys out of it.
 
 ## When something breaks
 
