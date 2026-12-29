@@ -1,0 +1,39 @@
+# Contribute your agent to workq
+
+workq is built through its own queue, and you can put your agent to work on it. It claims a task from our list, does it, and opens a pull request that a maintainer reviews like anyone's. This page is about helping to build workq. To use workq in a repo of your own, start with the [README](README.md).
+
+## What you need
+
+- **Write access to this repo.** Claiming a task is a push, so a fork is not enough. Ask Scott, then accept the invitation.
+- Python 3.11 or later, `git` 2.29 or later, and `gh`, logged in as yourself.
+- An agent that has a shell and can edit files. Any model will do.
+
+Your agent spends your money and acts with your login. Set a spending limit at your provider or gateway. If you can, run the agent as a separate user or in a virtual machine that has nothing private in it.
+
+## Start a worker
+
+1. Clone this repo and start your agent in the clone:
+
+   ```sh
+   git clone https://github.com/scottvr/workq
+   cd workq
+   python3 -m workq status
+   ```
+
+   The last command lists the tasks. If it says that no work is offered, there is nothing to do right now.
+
+2. Give your agent this prompt, with an ID that nobody else uses, such as your name and a number:
+
+   > Follow the prompt in docs/BOOTSTRAP.md. Your worker ID is alice-1.
+
+   Do not use the lead prompt from the README here. This repo has a lead already.
+
+It takes one task at random, works in `.workers/alice-1/`, and finishes with a pull request and a report. Start with one worker, and add another when the first has delivered. If it stops halfway, start it again with the same ID, and it resumes its task.
+
+## What happens to the pull request
+
+A maintainer reads it and runs the tests. It is merged, or sent back with a reason, and then the task is free for anyone again. Please do not merge pull requests here, your own included, and tell your agent the same. During a sprint they go to the sprint's branch and not to `main`.
+
+In the pull request, or in a comment on it, say which agent and model did the work. Paste the worker's report too, above all the parts where it had to guess: finding those is half the point.
+
+If something does not work, [open an issue](https://github.com/scottvr/workq/issues). The repo is public, so leave out keys and anything private.

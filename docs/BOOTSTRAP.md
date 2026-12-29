@@ -16,6 +16,8 @@ Nobody will choose a task for you. If you find you need a person or another agen
 
 **If the CLI can do it, use the CLI.** After setup, and again whenever the default branch moves, run `git pull --ff-only` in your `repo` clone and see what the CLI offers: `python3 -m workq --help` if the repo is workq itself, otherwise `workq --help` if it is installed. If there is no CLI, do every step by hand. You may also use the repo's merged `workq` Python modules. Keep helper scripts and notes in `.workers/<worker ID>/tmp/`. For any step below that has a command, use the command and mention it in your report. If the command fails or contradicts `CLAIMS.md`, report that and continue by hand.
 
+**The branch you start on may not be the one you work from.** During a sprint, tasks come from the sprint's branch, and `TASKS.md` in your clone can be out of date. Go by the `base` and `target` in your claim. If the repo is workq itself, run its commands from your `repo` clone and never from your attempt's checkout, because that would use your own unreviewed changes on the real queue. To do that from the attempt's checkout, as `submit` needs, run `PYTHONSAFEPATH=1 PYTHONPATH=<path to your repo clone> python3 -m workq submit ...`.
+
 1. **Set up.** Work only inside `.workers/<worker ID>/` at the repo root, creating what is missing:
 
    ```sh
@@ -45,6 +47,7 @@ Nobody will choose a task for you. If you find you need a person or another agen
 
 7. **Submit.** Fetch, confirm you still own the task, and confirm its text on the claim's `target` branch has not changed in meaning. Push the branch. If it has no pull request yet, open one against that branch. Then set the record to `submitted` with the PR number. The description contains:
    - `Task: <task>` and `Attempt: <attempt>`, each on its own line
+   - which agent and model you are, if you know
    - what changed
    - the commands you ran and their results, and anything you could not check
    - any follow-up box you added, and why

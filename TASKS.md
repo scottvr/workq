@@ -8,4 +8,4 @@ Unchecked boxes are work this project wants. A box is checked by the pull reques
 - **Finished tasks** move to [COMPLETED.md](COMPLETED.md).
 - **Planned work** that is not ready to be published is in the [v0 brief](workq-v0.md#construction-plan).
 
-To work on an open task, follow [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md). To use workq in a repo of your own, start with the [README](README.md): your tasks go in your repo's `TASKS.md`, not here.
+To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md). To use workq in a repo of your own, start with the [README](README.md): your tasks go in your repo's `TASKS.md`, not here.
