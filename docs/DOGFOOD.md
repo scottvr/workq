@@ -16,7 +16,7 @@ Start two workers at the same moment, each with a fresh context and nothing exce
 
 In Claude Code, launch them as the `workq-sim` agent type from `.claude/agents/`, which has no tool for starting subagents. It still has a shell, so it could run an agent CLI if it ignored its instructions. We accept that for now.
 
-Whoever starts them must not suggest tasks, pass information between them, or fix their problems quietly. Scott reviews and merges every PR. When a merge satisfies the prerequisites of tasks in the [construction plan](../workq-v0.md#construction-plan), Scott publishes them to `TASKS.md`.
+Whoever starts them must not suggest tasks, pass information between them, or fix their problems quietly. The maintainer reviews and merges every PR, and publishes tasks from the [construction plan](../workq-v0.md#construction-plan) to `TASKS.md` when a merge satisfies their prerequisites. Scott did this for run 1. From run 2, Scott has delegated it to the agent that launches the workers, so that agent's own PRs have no independent reviewer.
 
 ## Situations to stage
 
