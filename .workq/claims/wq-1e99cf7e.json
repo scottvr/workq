@@ -1,6 +1,6 @@
 {
   "task": "wq-1e99cf7e",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Commands"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-1e99cf7e/at-b1aa7c0b",
   "expires_at": "2026-12-29T21:43:58Z",
   "deadline": "2026-12-30T00:43:58Z",
-  "pr": null,
+  "pr": 36,
   "reason": null,
   "target": "sprint/first"
 }
