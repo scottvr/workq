@@ -22,7 +22,7 @@ Example:
 - [ ] Preserve empty fields at the end of a record.
 ```
 
-Read completion status from the default branch. An unchecked box can be available, waiting for other tasks, claimed, or awaiting review. A checked box means the project accepted the result. A worker checks (replaces the space with an 'x') the box in the same PR that delivers the code, test, report, or benchmark. It can propose newly discovered work by adding an unchecked box to that PR. A follow-up becomes eligible when it lands on the default branch.
+Read completion status from the default branch. An unchecked box can be available, claimed, or awaiting review. A checked box means the project accepted the result. A worker checks (replaces the space with an 'x') the box in the same PR that delivers the code, test, report, or benchmark. It can propose newly discovered work by adding an unchecked box to that PR. A follow-up becomes eligible when it lands on the default branch.
 
 ```sh
 workq worker --repo owner/project --daily-usd 3 --per-task-usd 0.75
@@ -31,7 +31,7 @@ workq status
 
 The worker polls GitHub, picks an eligible task at random, and runs one attempt at a time. Status runs in a clone of the repo, like the claim commands, and joins the target branch's checkboxes, live claims, and submitted PRs. An add command is optional. Editing Markdown must always suffice.
 
-**Tasks that need others.** Every eligible task can be worked on by itself, in any order. One that depends on others lists them on a line that starts with `Needs:`, by the name in parentheses at the start of their text or by ID. It becomes eligible when all of them are finished on the target branch, whoever did them. The rules are in [docs/CLAIMS.md](docs/CLAIMS.md#tasks-that-need-other-tasks).
+**Tasks that need others.** Every eligible task can be worked on by itself, in any order. One that depends on others lists them on a line that starts with `Needs:`, by the name in parentheses at the start of their text or by ID. It is waiting, a state of its own beside those above, and becomes eligible when all of them are finished on the target branch, whoever did them. The rules are in [docs/CLAIMS.md](docs/CLAIMS.md#tasks-that-need-other-tasks).
 
 **One command per job.** When a person has to take several steps to start or finish something in workq, those steps belong in a single command where possible. It checks what it needs before changing anything, and running it again after a failure finishes the job without repeating work.
 
@@ -91,7 +91,7 @@ Reported costs are kept only on `work-queue`, never on the default branch or in 
 
 ## Construction plan
 
-`TASKS.md` is the live list. These are the tasks in the order they can be published. A stage goes into `TASKS.md` when everything it needs has been merged, and individual tasks can go earlier if their own prerequisites are in, or are in `TASKS.md` too and listed as needed. Stage 1 is already there. Use a fake backend for coordination and spend tests.
+`TASKS.md` is the live list. These are the tasks in the order they can be published. A stage goes into `TASKS.md` when everything it needs has been merged, and individual tasks can go earlier if their own prerequisites are in. Stage 1 is already there. Use a fake backend for coordination and spend tests.
 
 **Stage 1: independent pieces.** Read tasks from Markdown. Read and change claim records. Reserve spending before it happens.
 
