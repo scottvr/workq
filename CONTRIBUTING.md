@@ -36,11 +36,11 @@ To have it pick up the next task whenever it finishes one, use this prompt. Choo
 
 > Follow the prompt in docs/BOOTSTRAP.md. Your worker ID is alice-1. You are a worker, not the lead. Keep going, up to 5 tasks.
 
-One long session gets slower and costs more with every task. If your agent has a command that runs one prompt and exits, a loop in your shell starts each task fresh, and costs nothing while there is no work. Put that command in place of `YOUR-AGENT`:
+One long session gets slower and costs more with every task. If your agent has a command that runs one prompt and exits, a loop in your shell starts each task fresh, and costs nothing while there is no work. Put that command in place of `YOUR-AGENT`, and your worker ID in both places:
 
 ```sh
 for n in 1 2 3 4 5; do
-  until python3 -m workq status | grep -q '^available'; do sleep 600; done
+  until python3 -m workq status | grep -qE '^available|worker: alice-1 '; do sleep 600; done
   YOUR-AGENT "Follow the prompt in docs/BOOTSTRAP.md. Your worker ID is alice-1. Do one task."
 done
 ```
