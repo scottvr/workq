@@ -3,10 +3,12 @@
 A task is finished if its box is checked in TASKS.md, or was moved to COMPLETED.md, on a branch that
 the project accepts work on. One that has lost its box is finished if its pull request was merged.
 The pull request, worker and date come from the claim records and GitHub, which also know the
-attempts that were not accepted.
+attempts that were not accepted. When GitHub cannot be reached, a task in COMPLETED.md keeps the
+facts written in its entry there.
 """
+import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 
 from workq.choosing import describe_lost
 from workq.claims import TIME_FORMAT, Claim, ClaimsError, NotAvailable
@@ -20,6 +22,8 @@ NOT_OFFERED = "not offered"  # it has a box, but not on a branch that workers cl
 
 _COMPLETED = "COMPLETED.md"
 _FILES = ("TASKS.md", _COMPLETED)
+_COMPLETED_TITLE = re.compile(
+    r"^(wq-[0-9a-f]{8}): PR ([1-9][0-9]*), (\d{4}-\d{2}-\d{2}), (.+)$")
 
 
 @dataclass
@@ -244,8 +248,12 @@ class _Look:
             else:
                 done.worker = next((attempt.claim.worker for attempt in self.attempts(task_id)[0]
                                     if attempt.claim and attempt.pull == pull), None)
-        elif self.github_error and claim and claim.state == "submitted":
-            done.pr, done.worker = claim.pr, claim.worker  # most likely, as its box is checked
+        elif self.github_error:
+            facts = _completed_facts(box, task_id)
+            if facts:
+                done.pr, done.merged_at, done.worker = facts
+            elif claim and claim.state == "submitted":
+                done.pr, done.worker = claim.pr, claim.worker  # most likely, as its box is checked
         return done
 
     def attempts(self, task_id):
@@ -270,6 +278,22 @@ class _Look:
             elif pull.branch.startswith(f"workq/{task_id}/"):
                 found.append(Attempt(pull.branch.split("/", 2)[2], pull.branch, pull=pull))
         return found, unreadable
+
+
+def _completed_facts(box, task_id):
+    """Return a finished task's PR, merge date and worker from its COMPLETED.md heading."""
+    if not box or box.file != _COMPLETED:
+        return None
+    for heading in reversed(box.task.heading):
+        match = _COMPLETED_TITLE.fullmatch(heading)
+        if not match or match.group(1) != task_id:
+            continue
+        try:
+            date = datetime.strptime(match.group(3), "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        except ValueError:
+            return None
+        return int(match.group(2)), date, match.group(4)
+    return None
 
 
 def _delivers(pull, claim):

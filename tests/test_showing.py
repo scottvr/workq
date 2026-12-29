@@ -176,6 +176,58 @@ class ListTest(ShowingTest):
         self.assertIn("gh auth login", data["github_error"])
         [task] = data["tasks"]
         self.assertEqual((task["pr"], task["worker"], task["merged_at"]), (1, "bob", None))
+        code, out, _ = self.workq("show")
+        self.assertEqual(code, 1)
+        for part in ("no date", "PR 1", "bob", "One."):
+            self.assertIn(part, out)
+        code, out, _ = self.workq("show", claim.task)
+        self.assertEqual(code, 1)
+        self.assertIn("PR 1, no date   , bob", out)
+        code, out, _ = self.workq("show", claim.task, "--json")
+        self.assertEqual(code, 1)
+        data = json.loads(out)
+        self.assertEqual((data["pr"], data["worker"], data["merged_at"]), (1, "bob", None))
+
+    def test_completed_facts_are_used_when_github_fails(self):
+        claim = self.submit("One.", 1)
+        self.tasks("- [ ] Other.")
+        self.push("trunk", "COMPLETED.md",
+                  "# Completed tasks\n\n## trunk\n\n"
+                  f"### {claim.task}: PR 7, 2026-01-09, alice,ops\n\n"
+                  f"Section: Work\n\n- [x] One. <!-- workq:{claim.task} -->\n")
+        (self.bin / "gh.json").unlink()
+        code, out, err = self.workq("show")
+        self.assertEqual(code, 1)
+        self.assertIn("pull requests were not all checked", err)
+        for part in ("PR 7", "2026-01-09", "alice,ops", "One."):
+            self.assertIn(part, out)
+        code, out, err = self.workq("show", "--json")
+        self.assertEqual(code, 1)
+        self.assertIn("gh auth login", json.loads(out)["github_error"])
+        [task] = json.loads(out)["tasks"]
+        self.assertEqual((task["pr"], task["worker"], task["merged_at"]),
+                         (7, "alice,ops", "2026-01-09T00:00:00Z"))
+        code, out, _ = self.workq("show", claim.task)
+        self.assertEqual(code, 1)
+        self.assertIn("PR 7, 2026-01-09, alice,ops", out)
+        code, out, _ = self.workq("show", claim.task, "--json")
+        self.assertEqual(code, 1)
+        data = json.loads(out)
+        self.assertEqual((data["pr"], data["worker"], data["merged_at"]),
+                         (7, "alice,ops", "2026-01-09T00:00:00Z"))
+
+    def test_github_facts_win_when_github_answers(self):
+        claim = self.submit("One.", 1)
+        self.pulls((1, claim.branch, "merged", 9))
+        self.tasks("- [ ] Other.")
+        self.push("trunk", "COMPLETED.md",
+                  "# Completed tasks\n\n## trunk\n\n"
+                  f"### {claim.task}: PR 7, 2026-01-01, alice\n\n"
+                  f"Section: Work\n\n- [x] One. <!-- workq:{claim.task} -->\n")
+        [task] = self.listed()
+        self.assertEqual((task.pr, task.worker, task.merged_at.day), (1, "bob", 9))
+        done = self.show(claim.task).finished
+        self.assertEqual((done.pr, done.worker, done.merged_at.day), (1, "bob", 9))
 
 
 class ShowTest(ShowingTest):
