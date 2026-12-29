@@ -60,7 +60,7 @@ Five more tasks were delivered with no interventions. Workers joined while other
 
 - **Workers starting together still collided under the old rule.** `sim-c` lost its first choice to `sim-a`. Every later claim was made with random picks, and none lost a race, but at most two tasks were open at a time.
 - **Rules changed under running workers.** Workers kept the claim they had made under the old rules and followed the new ones where they applied. Several asked what to do when the target branch moves during an attempt. All kept the claimed base and tested a trial merge.
-- **The first paid call matched the ledger.** 17 input and 4 output tokens on Claude Opus 5.6 cost $0.000148, against a reservation of $0.0247. The Console's own figures are still to be compared.
+- **The first paid call matched the ledger.** 17 input and 4 output tokens on Claude Opus 5.6 cost $0.000148, against a reservation of $0.0247. Anthropic's Console later showed the same token counts.
 - **A bound can be safe and useless.** The first adapter could only bound returned thinking by the whole context window, about $4.40 a call, so no tool loop would have fitted a small cap. This was found in review, before any task was run.
 - **The tests became slow enough to matter**, about 90 seconds with other workers running.
 
@@ -73,6 +73,13 @@ Five more tasks were delivered with no interventions. Workers joined while other
 - **All of its work was lost to the next worker.** About 450 lines in new files were neither committed nor pushed, although the prompt asks for work in progress to be pushed. `workq worker` should push on a timer and not rely on the agent.
 - **Two rules were missing.** Nothing says whether to push unfinished work after losing a task, or whether to claim another. `sim-d` did neither.
 - **`workq status` told a lost worker from a busy one** on its first day, by the time since the last renewal and the last change to the result branch.
+
+### Runs 7 to 9, 2026-12-29: `sim-a`, `sim-b`, `sim-c`
+
+- **A worker improved the design it was given.** The brief had `workq sprint close` push a merge to a branch protected against exactly that. `sim-d` noticed before it was stopped, and `sim-b`, which never saw `sim-d`'s work, found it again and solved it. `sim-b` also refused to read the test command from the repo, where it could have been used to run commands on the maintainer's machine.
+- **The first real conflict.** #23 landed while `sim-b` was changing the same file. `sim-b` merged `main` into its branch and used the merged code in place of its own. The prompt did not cover this, and now does.
+- **`workq submit` delivered its first result**, #25, on the day it was merged. From here a worker can go from claim to pull request with commands alone.
+- **The tests take almost six minutes in parallel** with a worker running, up from 90 seconds. Each new command adds tests that start `git` many times.
 
 ## Interventions
 

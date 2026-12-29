@@ -4,6 +4,12 @@ Build a repo-native way for a small group to contribute independently funded cod
 
 The project builds itself through its own queue from the first task. Until the CLI exists, agents follow the protocol by hand with `git` and `gh`, using [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md). Scott publishes the tasks and reviews the results. "workq" is a working name. Paths, command spellings, and the claim protocol below are implementation defaults.
 
+## Who v0 is for
+
+A small group of people who trust each other. GitHub's access list is the member list: the owner adds someone, they accept, and each person sets their own budget. v0 does not defend against a malicious contributor, and has no pool of strangers bidding for work.
+
+A private repo is recommended and not required. GitHub offers branch protection on private repos only with a paid plan. Without it, claims still work, because Git refuses a conflicting push, but nothing guards against a force push or a direct push to the default branch. workq says so and carries on.
+
 ## The contributor interface
 
 The default branch contains TASKS.md. A heading groups related work. Each unchecked task states an outcome and enough evidence for a reviewer to recognize completion. A person can add a task with any editor.
@@ -50,8 +56,15 @@ A sprint is a batch of independent tasks that reaches the default branch as one 
 - **Opening.** `workq sprint open NAME` creates `sprint/NAME` from the default branch, protects it the same way, and sets the target. A name is used once. Protection by rulesets is not copied: if one covers the default branch but not `sprint/NAME`, the command stops and says so. The maintainer then publishes the sprint's tasks to its `TASKS.md`.
 - **During.** A claim records its target, so an attempt finishes against the branch it started from even if the target changes. A proposed follow-up joins the sprint when its pull request is merged, if it can be worked on its own. Otherwise the maintainer holds it for a later sprint.
 - **Closing.** `workq sprint close` sets the target to `null` so that nothing new is claimed, and lists what is still claimed or submitted. A paused task does not hold it up. Once nothing is left, it merges the sprint and the default branch on a separate branch, `sprint-close/NAME`, runs the repo's tests on the result, and opens the pull request to the default branch from there. The sprint branch is protected like the default branch, so the merge cannot be pushed to it. If the two conflict, the maintainer merges the default branch into the sprint through a pull request and runs the command again. Merging the final pull request is the maintainer's decision. The test command is given as `--test COMMAND` and is never read from the repo or the queue, because it runs on the maintainer's machine. Unchecked boxes stay in `TASKS.md` for the next sprint.
+- **Editing tasks.** While a sprint is open, its tasks are edited only on its own branch. Changing or adding beside them on the default branch conflicts when the sprint is delivered. Ideas for later go in a separate section on the default branch, where workers will not claim them.
 
 Work that depends on the current sprint waits for the next one. Until the first sprint opens, everything targets the default branch.
+
+## Finished tasks
+
+Checked boxes would pile up in `TASKS.md`, which every worker reads. So they move to `COMPLETED.md`, grouped by sprint, each with its ID, pull request, worker and date. `workq sprint close` does this as part of the sprint's final pull request, and a separate command does it for repos without sprints. Nothing else writes that file, so results never conflict over it.
+
+`workq show` lists finished tasks, and `workq show ID` shows one in full, including its earlier attempts. It combines `COMPLETED.md`, the claim records and GitHub.
 
 ## Submission and recovery
 
@@ -66,6 +79,10 @@ Each owner chooses trusted repos and task publishers, the agent/backend, spendin
 Start with a metered API adapter whose requests the worker can bound. Keep the adapter boundary usable for a contributor running a local model. Provider credentials stay on the owner's machine, in the worker process, outside the agent's checkout and shell environment. Each contributor pays their own provider. Subscription-seat automation and account rotation are outside v0. Assess any future provider adapter against the terms for its actual access method.
 
 Enforce per-task and daily limits locally before each model call. Use a durable local ledger and reserve a conservative upper bound covering the input, allowed output, and other billable features enabled for that adapter. Decline a call if it cannot be bounded or either cap would be exceeded. Settle against reported usage. Retain the reservation across a crash or ambiguous response until reconciled. Serialize reservations across local workers sharing the budget. The per-task cap applies across retries by that contributor. Record repo, task, attempt, source revision, usage, cost, and exit reason. The project can inspect submitted work without receiving a contributor's keys or private billing ledger.
+
+**Sharing costs.** The ledger stays on its owner's machine. So that a group can weigh cost against benefit, a worker can report each attempt's total cost, model and token counts. This is on by default in a private repo, and people are told when they join. In a public repo it is off unless the contributor turns it on. Paused and failed attempts report too. A cost nobody reported is shown as unknown, never as zero. Reports are for analysis and prove nothing.
+
+Reported costs are kept only on `work-queue`, never on the default branch or in a pull request. A group that wants to publish its project can then push the default branch alone to a new public repo, and leave costs, claims and pull requests behind. Do not make the original repo public, because `work-queue` would become public with it.
 
 ## Construction plan
 
@@ -88,11 +105,12 @@ Enforce per-task and daily limits locally before each model call. Use a durable 
 - `workq sprint open` and `workq sprint close`, as described under Sprints. Needs the claim commands.
 - `workq init`: set up a repo in one step, replacing the manual setup in `docs/quickstart/`. It adds the starter files, creates `work-queue`, and protects both branches. Needs the claim commands.
 - `workq reject PR --reason`: close a result without merging and release or pause its task. Needs the claim commands.
+- `COMPLETED.md` and `workq show`, as described under Finished tasks. Need the sprint commands and the claim commands.
 - Local policy: the owner's trusted repos, task publishers, backend, and caps, read from a file outside any repo. Needs the ledger.
 
 **Stage 4: the worker.**
 
-- `workq worker`: poll, claim, run, renew, submit. Two workers racing for one unchecked task start exactly one model call between them. It sets `WORKQ_ATTEMPT` in the environment of the agent it runs, and refuses to start when that is already set, so an agent cannot start a worker inside its own attempt. Tests that start a worker clear it explicitly and use the fake backend and a local repo. Needs stage 3.
+- `workq worker`: poll, claim, run, renew, submit. Two workers racing for one unchecked task start exactly one model call between them. It sets `WORKQ_ATTEMPT` in the environment of the agent it runs, and refuses to start when that is already set, so an agent cannot start a worker inside its own attempt. Tests that start a worker clear it explicitly and use the fake backend and a local repo. It pushes work in progress on a timer, because an agent may not, and picks a unique worker ID unless given one, because two workers sharing an ID would be handed the same attempt. It checks prices before each task and reports costs as described above. Needs stage 3.
 - Revise `docs/ENLIST.md` and finish `docs/quickstart/` against the real commands, tested by an agent that has seen neither. Needs `workq worker`.
 
 ## Release exercise
@@ -101,4 +119,4 @@ Building through the queue tests the protocol. This tests the software, with rea
 
 They compete for one task, then take separate tasks. Stop one mid-task, recover its claim, and verify that the returning worker respects the new owner. Let one reach its cap. Merge one result and close another. Check the boxes on the default branch, PR history, claims, and local ledgers against what happened.
 
-[docs/DOGFOOD.md](docs/DOGFOOD.md) records every time someone had to intervene between publishing a task and reviewing its result, and why, from the first task onward. Use those interruptions to choose the next feature. Defer an explicit contract between repo owners and contributors (for example, whether the owner or the worker sets each timer), priorities, per-task model requirements, Issues integration, webhooks/pub-sub, a hosted scheduler, and sprint machinery until there is a concrete need.
+[docs/DOGFOOD.md](docs/DOGFOOD.md) records every time someone had to intervene between publishing a task and reviewing its result, and why, from the first task onward. Use those interruptions to choose the next feature. Defer an explicit contract between repo owners and contributors (for example, whether the owner or the worker sets each timer), priorities, per-task model requirements, Issues integration, webhooks/pub-sub, and a hosted scheduler until there is a concrete need.
