@@ -406,7 +406,8 @@ class OneClaimPerWorkerTest(ChoosingTest):
     def test_a_claim_retaken_while_it_is_being_renewed_is_not_held(self):
         self.tasks("- [ ] For renew.", "- [ ] For _publish.", "- [ ] Three.", "- [ ] Four.")
         # Before the renewal checks who holds the task, and between that check and its push.
-        for method, error in (("renew", NotOwner), ("_publish", LostRace)):
+        for method, error, other in (("renew", NotOwner, "Four."),
+                                     ("_publish", LostRace, "Three.")):
             with self.subTest(method):
                 worker = f"alice-{method}"
                 old = self.queue.claim(self.queue.load(), ["Work"], f"For {method}.", BASE,
@@ -420,10 +421,12 @@ class OneClaimPerWorkerTest(ChoosingTest):
                                          take_expired=True, target="trunk")
                     return original(queue, *args, **kwargs)
 
-                with mock.patch.object(Queue, method, interrupted):
+                with (mock.patch.object(Queue, method, interrupted),
+                      mock.patch.object(choosing.secrets, "choice",
+                                        side_effect=lambda seq: seq[-1])):
                     _, claim = claim_task(self.repo, worker, on_lost_race=lost.append)
                 self.assertEqual([type(each) for each in lost], [error])
-                self.assertNotEqual(claim.task, old.task)
+                self.assertEqual(claim.text, other)
                 self.assertEqual(self.queue.load().claims[old.task].worker, "bob")
 
     def test_a_held_claim_is_found_when_the_target_offers_no_work(self):
