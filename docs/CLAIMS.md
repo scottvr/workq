@@ -22,8 +22,10 @@ The exact format and rules for claims, for anyone writing a worker or acting as 
 }
 ```
 
-- **task**: `wq-` and 8 random hex digits. Kept for the life of the task. In `TASKS.md` it appears at the end of the task as `<!-- workq:wq-3f9a1c2e -->`.
-- **heading**, **text**, **base**: the locator. `heading` is the list of headings above the box, outermost first, leaving out level-1 (`#`) headings. `text` is the task without its box or ID comment, with each run of whitespace, including line breaks, as one space.
+Write it as JSON with two-space indentation, the fields in this order, and a final newline.
+
+- **task**: `wq-` and 8 random hex digits. Kept for the life of the task. In `TASKS.md` it appears as `<!-- workq:wq-3f9a1c2e -->`, normally at the end of the task. It counts anywhere in the task outside code.
+- **heading**, **text**, **base**: the locator. `heading` is the list of headings above the box, outermost first, leaving out level-1 (`#`) headings. `text` is the whole list item, including any indented paragraphs and plain bullets beneath it, without its box or ID comment, with each run of whitespace, including line breaks, as one space. A box nested under another is a task of its own and is left out of the outer task's text.
 - **attempt**: `at-` and 8 random hex digits, new for every claim. The result branch is `workq/<task>/<attempt>`.
 - **expires_at**: UTC. The default lease is 60 minutes.
 - **pr**: the pull request number once submitted.
@@ -33,7 +35,7 @@ Generate the hex digits with `openssl rand -hex 4`, or `secrets.token_hex(4)` in
 
 | state | meaning | who may take the task |
 |---|---|---|
-| `claimed` | an attempt is running | nobody until `expires_at`, then see below |
+| `claimed` | an attempt is running | nobody until `expires_at`, then see [Choosing a task](#choosing-a-task) |
 | `submitted` | a PR awaits review | nobody |
 | `paused` | an attempt failed or ran out of budget | nobody until the maintainer releases it |
 | `released` | the task is free again | anyone |
@@ -42,25 +44,29 @@ Generate the hex digits with `openssl rand -hex 4`, or `secrets.token_hex(4)` in
 
 Every change is one commit touching one record, pushed to `work-queue` without force. The push is what makes it true.
 
-If the push is rejected, somebody else changed the queue first. Discard your commit, fetch, and decide again from the new state. Never rebase or merge a claim and push it.
+If the push is rejected, somebody else changed the queue first. Discard your commit, fetch, and decide again from the new state. Never rebase or merge a claim and push it. When the change was to a task you already hold, deciding again means confirming that you still hold it and then making the change again.
 
-Before renewing, submitting, pausing or releasing, fetch and confirm that the record still carries your `attempt`. If it does not, you have lost the task: change nothing and stop work on it. If it does, you may renew even after the lease has expired.
+Before renewing, submitting, pausing or releasing, fetch and confirm that the record is still `claimed` and still carries your `attempt`. If not, you have lost the task: change nothing and stop work on it. If it does, you may renew even after the lease has expired.
+
+A new attempt on an existing record replaces `heading`, `text` and `base` with current values.
 
 The maintainer may change any record.
 
 ## Choosing a task
 
-Read `TASKS.md` from the latest default branch, never from a pull request. Take the first eligible box in document order. Ignore boxes inside code fences and HTML comments.
+Read `TASKS.md` from the latest default branch, never from a pull request. Take the first eligible box in document order. A box is any list item GitHub would show with a checkbox. Ignore boxes inside code, HTML comments and block quotes.
 
 1. A checked box is finished.
-2. Find the box's record by its ID comment. If it has none, find the record whose `heading` and `text` match exactly.
+2. Find the box's record by its ID comment. If the box has no ID comment, find the record whose `heading` and `text` match exactly.
 3. No record, or `released`: eligible. Reuse the ID if there is one.
 4. `submitted`, `paused`, or `claimed` with time left: not eligible.
 5. `claimed` and expired: look for a pull request from any `workq/<task>/` branch. An open one reserves the task. Otherwise it is eligible as a new attempt under the same ID.
 
-Two situations need the maintainer. Report them and do not guess:
+Some situations need the maintainer. Report them and do not guess:
 
 - **Two untagged boxes with the same heading and text.** Neither is eligible.
+- **Several records matching one untagged box.** The box is not eligible.
+- **A record that cannot be read.** Claim nothing until it is fixed.
 - **A record that has lost its box.** It is `claimed`, `submitted` or `paused`, no box carries its ID or matches its locator, and its pull request has not been merged. Someone probably edited the task. Until that is settled, claim only boxes that have an ID or an existing matching record.
 
 ## Finishing

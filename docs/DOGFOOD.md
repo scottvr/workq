@@ -24,11 +24,25 @@ The first launch should produce a race naturally, since both workers want the fi
 
 | Situation | Expected | Seen |
 |---|---|---|
-| Two workers want the same task | One push wins and the other takes a different task | |
+| Two workers want the same task | One push wins and the other takes a different task | Yes, run 1 |
 | A worker is stopped mid-task | Another takes over after expiry, with the same task ID and a new attempt | |
 | The stopped worker returns | It notices the new owner and leaves the task alone | |
 | A worker stops after opening a PR, before recording it | The PR is found and no second one is opened | |
 | A PR is closed without merging | The box stays open and the task is available after release | |
+
+## Findings
+
+### Run 1, 2026-12-29: `sim-a` and `sim-b`, one task each
+
+Both delivered a PR in 11 to 15 minutes with no interventions. PRs #1 and #2 were merged while they worked, without trouble.
+
+- **The race was real.** Both chose the first box. GitHub refused `sim-a`'s push with `cannot lock ref`, not the usual non-fast-forward message. `sim-a` refetched, matched `sim-b`'s record by heading and text, and took the next task.
+- **The quick start failed in zsh.** `"$commit:refs/..."` needs braces there. Fixed in #1.
+- **A worker exhausted a shared limit.** `sim-b` sent several hundred parallel calls to GitHub's Markdown API and rate-limited the maintainer's account. `BOOTSTRAP.md` now rules that out.
+- **The claim rules had gaps.** The most serious was where a task's text ends: two workers could record different text for one untagged task and both claim it. `CLAIMS.md` now settles the gaps they reported.
+- **A busy worker looks the same as a dead one.** Nothing changed on GitHub between claim and submission. Workers are now asked to push work in progress, and a task in `TASKS.md` separates being alive from being finished.
+- **The workers had some help.** `sim-a` used its harness's built-in reviewer twice, although its agent type lists only file and shell tools.
+- **The claim tests are slow.** The suite takes about 30 seconds on Scott's machine, nearly all of it starting `git`.
 
 ## Interventions
 
