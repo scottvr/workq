@@ -1,0 +1,17 @@
+{
+  "task": "wq-66e06e55",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Show the state of the queue. `workq status` lists each unchecked task on the target branch as available, claimed, awaiting review, or paused, with the reason. For a claim it shows the worker, when the claim was last renewed, when the result branch last changed, and the time left on the lease and the deadline, so that a person can tell a busy worker from a stuck one. It lists anything the maintainer needs to settle, and unfinished claims on other targets. `--json` prints the same facts. It changes nothing. Tests use local bare repos and a stand-in for `gh`.",
+  "base": "5c0a6b00c621aa594a0818822545d3bae9d96fe3",
+  "worker": "sim-a",
+  "attempt": "at-595ff668",
+  "branch": "workq/wq-66e06e55/at-595ff668",
+  "expires_at": "2026-12-29T18:10:45Z",
+  "deadline": "2026-12-29T21:10:45Z",
+  "pr": null,
+  "reason": null,
+  "target": "main"
+}
