@@ -76,7 +76,8 @@ class ServerTest(unittest.TestCase):
         self.state = Path(directory.name)
 
     def adapter(self, model="claude-haiku-4-5", **kwargs):
-        return AnthropicAdapter(model, KEY, PRICES, **{"base_url": self.url, "timeout": 10, **kwargs})
+        return AnthropicAdapter(model, KEY, PRICES,
+                                **{"base_url": self.url, "timeout": 10, **kwargs})
 
     def call(self, adapter, request=HELLO):
         self.ledger = Ledger(self.state / "ledger.sqlite3")

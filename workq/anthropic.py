@@ -92,8 +92,6 @@ US_ONLY = "us_only"  # the multiplier for every rate when inference is kept in t
 
 _MTOK = 10**6
 _LOCAL_HOSTS = ("127.0.0.1", "::1", "localhost")
-
-
 _RATES = {"input", "output", "cache_read", *CACHE_WRITE.values()}
 
 
@@ -204,7 +202,7 @@ class AnthropicAdapter(Adapter):
             text = _most_text_tokens(self._body(_without_thinking(request)))
             input_tokens = min(input_tokens, text + thinking_tokens + ADDED_TOKENS)
         lifetimes = found.lifetimes | ({"5m"} if found.thinking else set())
-        rates = {"input", *(CACHE_WRITE[lifetime] for lifetime in lifetimes)}
+        rates = {"input", "cache_read", *(CACHE_WRITE[lifetime] for lifetime in lifetimes)}
         # Without `inference_geo` the workspace's default applies, and that can be US-only.
         return max(_cost(price, {rate: input_tokens, "output": request["max_tokens"]}, us_only=True)
                    for rate in rates)

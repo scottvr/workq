@@ -101,9 +101,10 @@ _NOTE = re.compile(r"^\*<sup>(\d+) (.*)</sup>\*$", re.MULTILINE)
 # A note could say that a price is about to change or has conditions, so only these are accepted.
 _KNOWN_NOTES = (
     r"Cache hits and refreshes on [\w ,.]+ are priced at [\d.]+x the base input price\.",
-    r"The \$[\d.]+/\$[\d.]+ per million input/output token pricing for [\w .]+, announced at launch "
-    r"as introductory pricing through [\w ,]+, is now the standard price\. The previously scheduled "
-    r"increase to \$[\d.]+/\$[\d.]+ per million input/output tokens on [\w ,]+ will not occur\.",
+    r"The \$[\d.]+/\$[\d.]+ per million input/output token pricing for [\w .]+, announced at "
+    r"launch as introductory pricing through [\w ,]+, is now the standard price\. The previously "
+    r"scheduled increase to \$[\d.]+/\$[\d.]+ per million input/output tokens on [\w ,]+ "
+    r"will not occur\.",
 )
 _US_ONLY = re.compile(
     r"For Claude (\d+)\.(\d+) and later models, specifying US-only inference through the "

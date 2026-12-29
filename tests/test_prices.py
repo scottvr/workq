@@ -285,6 +285,8 @@ class PricesTest(unittest.TestCase):
         shipped = json.loads(self.world.shipped.read_text())
         shipped["prices"]["anthropic"]["claude-haiku-4-5"]["checked"] = str(EXPIRED)
         self.world.shipped.write_text(json.dumps(shipped))
+        self.assertEqual(self.price(), haiku(output=6))  # the shipped one is from the future
+        self.world.today = EXPIRED
         self.assertEqual(self.price(), haiku())
 
     def test_a_file_that_cannot_be_read_stops_paid_calls(self):
