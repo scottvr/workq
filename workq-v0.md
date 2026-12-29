@@ -105,7 +105,7 @@ Reported costs are kept only on `work-queue`, never on the default branch or in 
 - Run a claimed task in an isolated checkout at the recorded base. Capture the deliverables and verification results, and keep provider credentials out of the agent's checkout and environment. Needs the backend interface.
 - `workq submit`: push, open the PR, and record it. Reconcile after a crash following PR creation, a PR closed without merging, and a stale worker returning after reassignment. Needs the claim commands and the TASKS.md editor.
 - `workq sprint open` and `workq sprint close`, as described under Sprints. Needs the claim commands.
-- `workq init`: set up a repo in one step, replacing the manual setup in `docs/quickstart/`. It adds the starter files, creates `work-queue`, and protects both branches. Needs the claim commands.
+- `workq init`: set up a repo in one step, replacing the manual setup in `docs/quickstart/`. It adds the starter files, creates `work-queue`, and protects both branches, after showing the plan and asking. The files are pushed straight to a default branch that is not protected yet, and go through a pull request otherwise. Existing files and existing protection are left alone. Needs the claim commands.
 - `workq reject PR --reason`: close a result without merging and release or pause its task. Needs the claim commands.
 - `COMPLETED.md` and `workq show`, as described under Finished tasks. Need the sprint commands and the claim commands.
 - Local policy: the owner's trusted repos, task publishers, backend, and caps, read from a file outside any repo. Needs the ledger.

@@ -17,50 +17,36 @@ workq --help
 
 Or use `pip install git+https://github.com/scottvr/workq` in a virtual environment, and start your agent from a shell where it is active, so that workers find the `workq` command.
 
-To update, run `uv tool install --reinstall git+https://github.com/scottvr/workq`. Then copy `CLAIMS.md` and `BOOTSTRAP.md` into your repo again (step 1), because they change along with the commands. Update between tasks, not while a worker is running.
+To update, run `uv tool install --reinstall git+https://github.com/scottvr/workq`. Then run `workq init` in your repo again. It changes no file that is already there, but it says which of them differ from the new version. `CLAIMS.md` and `BOOTSTRAP.md` change along with the commands, so replace those with the new ones from [docs](https://github.com/scottvr/workq/tree/main/docs), through a pull request. Update between tasks, not while a worker is running.
 
-## 1. Write some tasks
+## 1. Set up the repo
 
-Copy [TASKS.md](TASKS.md) from this directory to the root of your repo and replace the example. Workers pick at random and there is no way to say that one task waits for another, so publish a task only when everything it needs is already on the default branch.
-
-For the by-hand workflow, also copy [CLAIMS.md](../CLAIMS.md) and [BOOTSTRAP.md](../BOOTSTRAP.md) into your repo's `docs/`, and add `/.workers/` to `.gitignore`. If you use Claude Code, copy [workq-worker.md](workq-worker.md) to `.claude/agents/` as well. Step 4 explains what it is for.
-
-Commit and push all of it to your default branch.
-
-## 2. Create the queue
-
-Claims live on a branch that shares no history with your code. Run this in your repo once:
+In a clone of your repo, run:
 
 ```sh
-commit=$(git commit-tree "$(git mktree </dev/null)" -m "Start work queue")
-git push origin "${commit}:refs/heads/work-queue"
+workq init
 ```
 
-## 3. Protect both branches
+It checks everything first, shows what it will do, and asks before it does it. Add `--yes` to skip the question. If something fails, fix the cause and run it again: it does only what is still missing. A new repo without any commits is fine too. It does the following:
 
-Anyone who can push claims can also push to your default branch, which is where workers get their instructions. Require pull requests there. Change `main` if yours has another name:
+- **Adds the starter files** to your default branch: `TASKS.md`, `docs/CLAIMS.md` and `docs/BOOTSTRAP.md`, which workers read, and `.claude/agents/workq-worker.md`, which [step 3](#3-start-a-worker) explains. It also adds a line for `/.workers/` to `.gitignore`. A file that you already have stays as it is.
+- **Creates `work-queue`**, the branch that holds claims. It shares no history with your code.
+- **Protects your default branch.** Anyone who can push claims can also push there, and that is where workers get their instructions. So it requires a pull request for every change, and blocks force pushes and deletion.
+- **Protects `work-queue`** against force pushes and deletion.
 
-```sh
-gh api -X PUT 'repos/{owner}/{repo}/branches/main/protection' --input - <<'JSON'
-{"required_pull_request_reviews": {"required_approving_review_count": 0},
- "enforce_admins": true, "required_status_checks": null, "restrictions": null}
-JSON
-```
+If your default branch is protected already, the files go into a pull request, and you finish by merging it. Protection that you have set up yourself is never changed.
 
-This applies to you too, so from now on you publish tasks through a pull request you merge yourself. It does not control who may merge. Raise the approval count if your contributors should not merge their own work.
+If the files went straight to your default branch, run `git pull` to get them.
 
-Then block force pushes and deletion on the queue, which protection does by default:
+The protection applies to you too, so from now on you change the default branch through pull requests that you merge yourself. It does not control who may merge. Raise the number of required approvals on GitHub if your contributors should not merge their own work.
 
-```sh
-gh api -X PUT 'repos/{owner}/{repo}/branches/work-queue/protection' --input - <<'JSON'
-{"required_pull_request_reviews": null,
- "enforce_admins": true, "required_status_checks": null, "restrictions": null}
-JSON
-```
+GitHub may not offer branch protection for a private repo on a free plan. `workq init` says so and does the rest. workq works without it, but then nothing stops a mistaken push to either branch. If you upgrade the plan or make the repo public later, run it again.
 
-GitHub may not offer branch protection for a private repo on a free plan. workq works without it, but then nothing stops a mistaken push to either branch.
+## 2. Write some tasks
 
-## 4. Start a worker
+Replace the example in `TASKS.md` with your own tasks, and merge that into your default branch. Workers pick at random and there is no way to say that one task waits for another, so publish a task only when everything it needs is already on the default branch.
+
+## 3. Start a worker
 
 A worker should not be able to start other agents. It reads your repo's documents, and one that mistakes setup instructions like these for its own could start more workers, each spending money to look for tasks.
 
@@ -88,7 +74,7 @@ Start as many workers as you have independent tasks and can afford, each with it
 
 The agent in your main session can also help you lead: ask it to draft tasks, launch the workers and review their pull requests. How much of that to hand over is up to you.
 
-## 5. Review
+## 4. Review
 
 Merge a pull request to accept the work. That checks its box and publishes any follow-up task it proposes, so read changes to `TASKS.md` as carefully as the code.
 
