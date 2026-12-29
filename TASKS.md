@@ -127,6 +127,8 @@ Only tasks whose prerequisites are on `main` appear here. The rest are in the [v
 
 - [x] Show a pull request that was never recorded. If a worker stops after opening its pull request and before recording it, `workq status` shows the task as claimed and does not mention the pull request. Show its number while the claim still runs, and say that running `workq submit` again will record it. Tests cover a running and an expired claim. <!-- workq:wq-1e99cf7e -->
 
+- [ ] Let commands share a clone. Two workq commands that run in the same clone at the same time can both update a ref such as `refs/workq/target`, and then one of them stops with `git fetch failed: error: cannot lock ref`. Several agents on one machine can cause this. Each command should finish with a correct result, and never act on a commit that the other one fetched for a different branch. A fetch that fails for another reason still fails at once with its own message. Tests run commands at the same time in one clone, and make the collision happen every time instead of relying on luck.
+
 ## Project
 
 - [x] Make the tests quick. The full suite takes about 90 seconds on a Mac with 4 slow cores and an internal SSD, nearly all of it starting `git` in the claim and choosing tests. Prepare each kind of test repo once and copy it, and cut `git` commands in the tests that do not check anything. Every existing test must still run and check the same behavior. Add a way to run the suite in parallel with only the standard library, which fails if any test fails or does not run, and document it in `AGENTS.md`. Report the times before and after, measured on the same machine. <!-- workq:wq-8629057a -->
