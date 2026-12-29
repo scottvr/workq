@@ -1,0 +1,17 @@
+{
+  "task": "wq-60fd834f",
+  "state": "claimed",
+  "heading": [
+    "Spending"
+  ],
+  "text": "Call OpenAI-compatible endpoints within the caps. Add an adapter for `workq/backend.py` that speaks OpenAI's Chat Completions API, with tool calls, to a base URL the contributor chooses. It has to work with OpenAI itself and with a gateway such as [Bifrost](https://github.com/maximhq/bifrost), which serves many providers under names like `openai/MODEL`. Use only the standard library, and take request fields, usage fields and billing rules from the official documentation of OpenAI and Bifrost, with links in the code. - **Bound before sending.** Such an endpoint may have no way to count tokens, so use a limit that cannot be too low, and explain why it is one. Include reasoning tokens, and cached input at the highest rate that could apply. Send only fields whose cost is understood, and refuse any others with `CannotBound`. Do not retry. - **Prices.** `workq prices` gains OpenAI, and Bifrost's catalog at `https://getbifrost.ai/datasheet`, which has a price per token for each provider and model as JSON. The catalog is large and has kinds of prices that workq does not use. Keep only the models that the contributor has asked for, read numbers without rounding a price down, and refuse a model whose entry is not fully understood. The rules for expiry, increases and decreases stay the same. A contributor can also set a price by hand, for a gateway with prices of its own or a free local model. - **Gateways.** A gateway can send a request to another model than the one asked for, or charge other prices than its catalog. Check the model that the reply names, and leave the reservation open if its price is not known. Say in the documentation what this cannot detect. If a reply reports its own cost, record it with the usage, but settle at the higher of the two. - **Credentials.** The key comes from an environment variable and never appears in output, errors or the ledger. Use HTTPS, except for a gateway on the same machine. - **Trying it.** `workq check-backend` can use this adapter, with the base URL and model as options. Tests use a stand-in server on this machine and need no key. They cover a normal reply, tool calls, cached and reasoning tokens, a different model in the reply, an unknown price, errors before and after billing, and a timeout. The first paid call is the maintainer's.",
+  "base": "4676d1fc84735b50a4579651c267e1f6edc462f5",
+  "worker": "sim-b",
+  "attempt": "at-364758c3",
+  "branch": "workq/wq-60fd834f/at-364758c3",
+  "expires_at": "2026-12-29T21:43:07Z",
+  "deadline": "2026-12-30T00:43:07Z",
+  "pr": null,
+  "reason": null,
+  "target": "main"
+}
