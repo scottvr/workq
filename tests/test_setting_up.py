@@ -70,7 +70,7 @@ class InitTest(test_sprints.SprintTest):
         return (git(self.remote, "for-each-ref"), self.github(),
                 git(self.repo, "status", "--porcelain=v2", "--branch"))
 
-    def assert_files(self, branch="trunk", **changed):
+    def assert_files(self, branch="trunk"):
         for path, content in starter_files().items():
             self.assertEqual(self.file(branch, path), content.strip(), path)
         self.assertEqual(self.file(branch, ".gitignore"), "/.workers/")
@@ -93,11 +93,8 @@ class InitTest(test_sprints.SprintTest):
         self.assertIn("git pull", out)
         # Nobody can claim the example.
         self.assertEqual(self.workq("claim", "--worker", "eve")[0], 3)
-        self.tasks_through_pull_request("- [ ] One.")
+        self.tasks("- [ ] One.")
         self.assertEqual(self.workq("claim", "--worker", "eve")[0], 0)
-
-    def tasks_through_pull_request(self, *boxes):
-        self.tasks(*boxes)  # commit_file does not run the hook, as a merge on GitHub would not
 
     def test_an_empty_repo_is_set_up_in_one_run(self):
         self.empty()
@@ -110,8 +107,9 @@ class InitTest(test_sprints.SprintTest):
     def empty(self):
         """Take away every commit, on GitHub and in the clone."""
         git(self.remote, "update-ref", "-d", "refs/heads/trunk")
-        git(self.repo, "update-ref", "-d", "refs/remotes/origin/trunk")
-        git(self.repo, "checkout", "--quiet", "--orphan", "trunk")
+        git(self.repo, "symbolic-ref", "HEAD", "refs/heads/trunk")
+        git(self.repo, "update-ref", "-d", "refs/heads/trunk")
+        (self.repo / ".git" / "index").unlink()  # a clone of an empty repo has none
 
     def test_commits_that_were_never_pushed_to_an_empty_repo_are_not_passed_over(self):
         git(self.remote, "update-ref", "-d", "refs/heads/trunk")
