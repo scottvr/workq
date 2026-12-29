@@ -284,10 +284,10 @@ class Queue:
         return [(datetime.fromtimestamp(int(seconds), timezone.utc), content)
                 for (_, seconds), content in zip(commits, contents)]
 
-    def results_changed_at(self, claims):
-        """Return when each result branch last gained a commit, by attempt.
+    def results(self, claims):
+        """Return the latest commit of each result branch, by attempt.
 
-        That is the date of its latest commit. An attempt is left out if its branch is not on the
+        An attempt is left out if its branch is not on the
         remote or has nothing beyond the base. The commits are fetched, but no ref is written.
         """
         wanted = {f"refs/heads/{claim.branch}": claim for claim in claims}
@@ -303,7 +303,11 @@ class Queue:
         # An empty refmap keeps Git from updating the clone's remote-tracking branches as well.
         self._git("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=",
                   self.remote, *tips)
-        return {wanted[ref].attempt: self._commit_time(commit) for ref, commit in tips.items()}
+        return {wanted[ref].attempt: commit for ref, commit in tips.items()}
+
+    def committed_at(self, commit):
+        """Return the date of a commit that the clone has."""
+        return self._commit_time(commit)
 
     def claim(self, snapshot, heading, text, base, worker, *, task=None, lease=DEFAULT_LEASE,
               deadline=DEFAULT_DEADLINE, take_expired=False, target=None, now=None):

@@ -8,6 +8,7 @@ from workq.claims import TIME_FORMAT, Queue
 from workq.commands import reporting_errors
 from workq.github import PullRequests
 from workq.showing import list_finished, show_task
+from workq.tasks import shorten
 
 
 def register(subparsers):
@@ -46,9 +47,8 @@ def _show_list(listing):
     if not listing.tasks:
         print("no finished tasks")
     for task in listing.tasks:
-        text = task.text if len(task.text) <= 60 else task.text[:57] + "..."
         print(f"{_date(task.merged_at)}  {_pr(task.pr):10}  {task.id or 'no ID':11}  "
-              f"{task.worker or 'worker unknown'}  {text}")
+              f"{task.worker or 'worker unknown'}  {shorten(task.text)}")
 
 
 def _show_task(task):
@@ -64,7 +64,12 @@ def _show_task(task):
         print("  box: none")
     if task.heading:
         print(f"  section: {' / '.join(task.heading)}")
-    print(f"\n{task.text}")
+    steps = task.box.task.steps if task.box else ()
+    print(f"\n{task.box.task.own_text if steps else task.text}")
+    if steps:
+        print("\nsteps:")
+    for step in steps:
+        print(f"  [{'x' if step.checked else ' '}] {step.text}")
     print("\nattempts:" if task.attempts else "\nno attempts")
     for attempt in task.attempts:
         _show_attempt(attempt)

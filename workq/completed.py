@@ -4,10 +4,10 @@
 part of the sprint's pull request, and `workq tidy` in a pull request of its own.
 """
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from workq.claims import ClaimsError
-from workq.tasks import EditRefused, Task, cut_task, parse_tasks
+from workq.tasks import EditRefused, cut_task, parse_tasks, shorten
 
 TASKS = "TASKS.md"
 COMPLETED = "COMPLETED.md"
@@ -46,14 +46,15 @@ def move_finished(queue, commit, claims, pulls, default):
     tasks, completed = (queue.read_file(commit, path) or "" for path in (TASKS, COMPLETED))
     already = {task.id for task in parse_tasks(completed)}
     move, entries, edited = Move(), [], tasks
-    # From the end, so that a task nested in another goes before the one around it.
-    for task in reversed(parse_tasks(tasks)):
+    for task in parse_tasks(tasks):
         if not task.checked:
             continue
         claim = claims.get(task.id)
         merge = pulls.merge_of(claim) if claim else None
         if not task.id:
             reason = "it has no ID"
+        elif task.unchecked():
+            reason = "it has an unchecked step"
         elif task.id in already:
             reason = f"{COMPLETED} already has {task.id}"
         elif not claim:
@@ -69,8 +70,6 @@ def move_finished(queue, commit, claims, pulls, default):
                 entries.append((claim.target or default, task, claim, merge, item))
                 continue
         move.kept.append((task, reason))
-    move.kept.reverse()
-    entries.reverse()
     if entries:
         move.moved = [task for _, task, *_ in entries]
         move.files = {TASKS: edited, COMPLETED: _append(completed, entries, tasks)}
@@ -94,7 +93,7 @@ def _append(completed, entries, tasks):
             if task.heading:
                 lines += ["", f"Section: {' / '.join(task.heading)}"]
             lines += ["", *item]
-            expected.append(Task([target, title], task.text, True, task.id, 0))
+            expected.append(replace(task, heading=[target, title]))
     ending = re.search(r"\r\n|\n|\r", completed or tasks)
     ending = ending.group() if ending else "\n"
     start = completed.rstrip("\r\n") + ending if completed.strip() else ""
@@ -106,7 +105,7 @@ def _append(completed, entries, tasks):
 
 
 def _facts(task):
-    return task.heading, task.text, task.checked, task.id
+    return task.heading, task.text, task.checked, task.id, task.steps
 
 
 def tidy(queue, pulls, check, note=lambda message: None):
@@ -132,7 +131,7 @@ def tidy(queue, pulls, check, note=lambda message: None):
     if not (pushed and queue.same_files(commit, pushed)):
         queue.push_branch(commit, branch)
     body = "\n".join([f"Moves these from `{TASKS}` to `{COMPLETED}`. Nothing else changes.", "",
-                      *(f"- {task.id}: {task.text[:100]}" for task in move.moved), ""])
+                      *(f"- {task.id}: {shorten(task.text, 100)}" for task in move.moved), ""])
     return Tidied(pulls.create(branch, default, MOVED, body), move.moved)
 
 
