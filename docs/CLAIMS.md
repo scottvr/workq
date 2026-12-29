@@ -17,6 +17,7 @@ The exact format and rules for claims, for anyone writing a worker or acting as 
   "attempt": "at-91be04d7",
   "branch": "workq/wq-3f9a1c2e/at-91be04d7",
   "expires_at": "2026-12-29T18:30:00Z",
+  "deadline": "2026-12-29T21:30:00Z",
   "pr": null,
   "reason": null
 }
@@ -27,9 +28,12 @@ Write it as JSON with two-space indentation, the fields in this order, and a fin
 - **task**: `wq-` and 8 random hex digits. Kept for the life of the task. In `TASKS.md` it appears as `<!-- workq:wq-3f9a1c2e -->`, normally at the end of the task. It counts anywhere in the task outside code.
 - **heading**, **text**, **base**: the locator. `heading` is the list of headings above the box, outermost first, leaving out level-1 (`#`) headings. `text` is the whole list item, including any indented paragraphs and plain bullets beneath it, without its box or ID comment, with each run of whitespace, including line breaks, as one space. A box nested under another is a task of its own and is left out of the outer task's text.
 - **attempt**: `at-` and 8 random hex digits, new for every claim. The result branch is `workq/<task>/<attempt>`.
-- **expires_at**: UTC. The default lease is 60 minutes.
+- **expires_at**: when the lease runs out unless renewed, in UTC. It shows that the worker is alive. The default lease is 60 minutes. Never later than `deadline`.
+- **deadline**: when the attempt can no longer renew, in UTC. It limits a worker that is alive but not finishing. Set once, when the task is claimed, by default 4 hours later. Records written before this field existed lack it. They have no deadline, and none is added until the task is claimed again.
 - **pr**: the pull request number once submitted.
 - **reason**: why a task was paused or released.
+
+A record may have fields that are not listed here, written by a newer version. Keep them, after the listed ones, whenever you change the record.
 
 Generate the hex digits with `openssl rand -hex 4`, or `secrets.token_hex(4)` in Python. Never make them up. If a new task ID already has a record, generate another.
 
@@ -46,9 +50,11 @@ Every change is one commit touching one record, pushed to `work-queue` without f
 
 If the push is rejected, somebody else changed the queue first. Discard your commit, fetch, and decide again from the new state. Never rebase or merge a claim and push it. When the change was to a task you already hold, deciding again means confirming that you still hold it and then making the change again.
 
-Before renewing, submitting, pausing or releasing, fetch and confirm that the record is still `claimed` and still carries your `attempt`. If not, you have lost the task: change nothing and stop work on it. If it does, you may renew even after the lease has expired.
+Before renewing, submitting, pausing or releasing, fetch and confirm that the record is still `claimed` and still carries your `attempt`. If not, you have lost the task: change nothing and stop work on it. If it does, you may renew even after the lease has expired, but not once the deadline has passed.
 
-A new attempt on an existing record replaces `heading`, `text` and `base` with current values.
+Renewing sets `expires_at` to one lease from now or to `deadline`, whichever is earlier, and never changes `deadline`. Once `expires_at` equals `deadline`, there is nothing left to renew. After the deadline the task can be taken over like any other expired claim. Until that happens you still hold it, and may submit, pause or release it.
+
+A new attempt on an existing record replaces `heading`, `text` and `base` with current values and sets a new `deadline`.
 
 The maintainer may change any record.
 

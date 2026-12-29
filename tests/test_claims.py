@@ -8,12 +8,13 @@ from pathlib import Path
 from unittest import mock
 
 from workq import claims
-from workq.claims import (MAINTAINER, Claim, ClaimsError, GitError, LostRace, NotAvailable,
-                          NotOwner, Queue)
+from workq.claims import (MAINTAINER, Claim, ClaimsError, DeadlinePassed, GitError, LostRace,
+                          NotAvailable, NotOwner, Queue)
 
 BASE = "0123456789abcdef0123456789abcdef01234567"
 NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
 LATER = NOW + timedelta(hours=2)
+DEADLINE = NOW + timedelta(hours=4)
 HEADING = ["Parser", "Line endings"]
 TEXT = "Accept CRLF input. Caf\u00e9 fixtures should match."
 
@@ -51,6 +52,19 @@ class ClaimsTest(unittest.TestCase):
     def claim(self, queue, worker, snapshot=None, text=TEXT, now=NOW, **kwargs):
         return queue.claim(snapshot or queue.load(), HEADING, text, BASE, worker, now=now, **kwargs)
 
+    def write_record(self, record):
+        """Push a record as something other than this version of the module would write it."""
+        git(self.alice_repo, "fetch", "--quiet", "origin")
+        git(self.alice_repo, "switch", "--quiet", "-C", "edit", "origin/work-queue")
+        path = self.alice_repo / f".workq/claims/{record['task']}.json"
+        path.write_text(json.dumps(record), encoding="utf-8")
+        git(self.alice_repo, "add", ".workq")
+        git(self.alice_repo, "commit", "--quiet", "-m", "Edit")
+        git(self.alice_repo, "push", "--quiet", "origin", "HEAD:refs/heads/work-queue")
+
+    def read_record(self, task):
+        return json.loads(git(self.remote, "show", f"work-queue:.workq/claims/{task}.json"))
+
     def assert_refused(self, error, change):
         """The change raises `error` and leaves the queue exactly as it was."""
         before = self.tip()
@@ -74,7 +88,8 @@ class RecordTest(ClaimsTest):
             [("task", claim.task), ("state", "claimed"), ("heading", HEADING), ("text", TEXT),
              ("base", BASE), ("worker", "alice"), ("attempt", claim.attempt),
              ("branch", f"workq/{claim.task}/{claim.attempt}"),
-             ("expires_at", "2026-01-02T04:04:05Z"), ("pr", None), ("reason", None)])
+             ("expires_at", "2026-01-02T04:04:05Z"),
+             ("deadline", "2026-01-02T07:04:05Z"), ("pr", None), ("reason", None)])
         self.assertEqual(self.bob.load().claims, {claim.task: claim})
 
     def test_the_clone_is_left_alone(self):
@@ -101,6 +116,8 @@ class RecordTest(ClaimsTest):
         cases = {"not JSON": "{", "missing field": json.dumps(without_text),
                  "unknown state": json.dumps({**good, "state": "done"}),
                  "bad time": json.dumps({**good, "expires_at": "tomorrow"}),
+                 "bad deadline": json.dumps({**good, "deadline": "tomorrow"}),
+                 "deadline of the wrong type": json.dumps({**good, "deadline": 4}),
                  "another task's record": json.dumps(good)}
         git(self.alice_repo, "fetch", "--quiet", "origin")
         git(self.alice_repo, "switch", "--quiet", "-c", "edit", "origin/work-queue")
@@ -230,6 +247,104 @@ class OwnershipTest(ClaimsTest):
         self.assert_refused(NotOwner,
                             lambda: self.alice.release(claim.task, claim.attempt, "retry"))
         self.assert_refused(NotOwner, lambda: self.alice.renew("wq-00000000", claim.attempt))
+
+
+class DeadlineTest(ClaimsTest):
+    def test_renewing_neither_moves_the_deadline_nor_passes_it(self):
+        claim = self.claim(self.alice, "alice")
+        self.assertEqual(claim.deadline, DEADLINE)
+        late = DEADLINE - timedelta(minutes=10)
+        for now, expires_at in ((LATER, LATER + timedelta(minutes=60)), (late, DEADLINE)):
+            renewed = self.alice.renew(claim.task, claim.attempt, now=now)
+            self.assertEqual((renewed.expires_at, renewed.deadline), (expires_at, DEADLINE))
+        self.assertEqual(self.bob.load().claims, {claim.task: renewed})
+
+    def test_a_stuck_worker_that_keeps_renewing_loses_the_task(self):
+        old = self.claim(self.alice, "alice")
+        self.alice.renew(old.task, old.attempt, now=DEADLINE - timedelta(seconds=1))
+        self.assert_refused(DeadlinePassed,
+                            lambda: self.alice.renew(old.task, old.attempt, now=DEADLINE))
+        new = self.claim(self.bob, "bob", now=DEADLINE, take_expired=True)
+        self.assertEqual((new.task, new.deadline), (old.task, DEADLINE + timedelta(hours=4)))
+        for change in (lambda: self.alice.renew(old.task, old.attempt, now=DEADLINE),
+                       lambda: self.alice.submit(old.task, old.attempt, 12)):
+            self.assert_refused(NotOwner, change)
+
+    def test_an_attempt_that_still_holds_its_task_may_submit_after_the_deadline(self):
+        # submit() reads no clock, so the attempt is given a deadline that is already long past.
+        claim = self.claim(self.alice, "alice")
+        self.assertLess(claim.deadline, datetime.now(timezone.utc))
+        self.assert_refused(DeadlinePassed, lambda: self.alice.renew(claim.task, claim.attempt))
+        submitted = self.alice.submit(claim.task, claim.attempt, 12)
+        self.assertEqual((submitted.state, submitted.deadline), ("submitted", DEADLINE))
+        self.assertEqual(self.bob.load().claims, {claim.task: submitted})
+
+    def test_the_lengths_are_parameters(self):
+        claim = self.claim(self.alice, "alice", lease=timedelta(minutes=10),
+                           deadline=timedelta(minutes=15))
+        self.assertEqual((claim.expires_at, claim.deadline),
+                         (NOW + timedelta(minutes=10), NOW + timedelta(minutes=15)))
+        renewed = self.alice.renew(claim.task, claim.attempt, lease=timedelta(minutes=2),
+                                   now=NOW + timedelta(minutes=9))
+        self.assertEqual(renewed.expires_at, NOW + timedelta(minutes=11))
+        capped = self.claim(self.bob, "bob", text="Something else.",
+                            deadline=timedelta(minutes=15))
+        self.assertEqual(capped.expires_at, capped.deadline)
+
+    def test_a_renewal_that_loses_to_an_unrelated_change_succeeds_on_retry(self):
+        claim = self.claim(self.alice, "alice")
+        commit = self.alice._commit
+        others = []
+
+        def lose(*args):
+            others.append(self.claim(self.bob, "bob", text="Something else."))
+            return commit(*args)
+
+        with mock.patch.object(self.alice, "_commit", lose):
+            with self.assertRaises(LostRace):
+                self.alice.renew(claim.task, claim.attempt, now=LATER)
+        self.assertEqual(self.bob.load().claims[claim.task], claim)
+        renewed = self.alice.renew(claim.task, claim.attempt, now=LATER)
+        self.assertEqual(renewed.expires_at, LATER + timedelta(minutes=60))
+        self.assertEqual(self.bob.load().claims,
+                         {claim.task: renewed, others[0].task: others[0]})
+
+
+class CompatibilityTest(ClaimsTest):
+    def test_a_record_without_a_deadline_loads_and_has_no_limit(self):
+        record = json.loads(self.claim(self.alice, "alice").to_json())
+        del record["deadline"]
+        self.write_record(record)
+        task, attempt = record["task"], record["attempt"]
+        self.assertIsNone(self.bob.load().claims[task].deadline)
+        much_later = NOW + timedelta(days=2)
+        self.alice.renew(task, attempt, now=much_later)
+        self.assertEqual(self.read_record(task), {**record, "expires_at": "2026-01-04T04:04:05Z"})
+        # The next attempt gets a deadline like any other.
+        taken = self.claim(self.bob, "bob", now=much_later + timedelta(hours=1), take_expired=True)
+        self.assertEqual(taken.deadline, much_later + timedelta(hours=5))
+
+    def test_unknown_fields_survive_every_change(self):
+        record = json.loads(self.claim(self.alice, "alice").to_json())
+        task, attempt = record["task"], record["attempt"]
+        # "unknown" is also the name of the attribute that holds them.
+        extra = {"priority": {"level": 2, "tags": ["caf\u00e9"]}, "unknown": None}
+        self.write_record({**extra, **record})
+        changes = {
+            "renew": lambda: self.alice.renew(task, attempt, now=LATER),
+            "pause": lambda: self.alice.pause(task, attempt, "Stuck."),
+            "release": lambda: self.alice.release(task, MAINTAINER, "Try again."),
+            "claim": lambda: self.claim(self.bob, "bob", now=LATER),
+            "submit": lambda: self.bob.submit(task, self.bob.load().claims[task].attempt, 12),
+        }
+        for name, change in changes.items():
+            with self.subTest(name):
+                before = self.tip()
+                change()
+                self.assertNotEqual(self.tip(), before)
+                after = self.read_record(task)
+                self.assertEqual(list(after), [*record, *extra])
+                self.assertEqual({key: after[key] for key in extra}, extra)
 
 
 class AvailabilityTest(ClaimsTest):

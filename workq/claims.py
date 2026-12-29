@@ -13,11 +13,12 @@ import re
 import secrets
 import subprocess
 import tempfile
-from dataclasses import asdict, dataclass, fields, replace
+from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timedelta, timezone
 
 CLAIMS_DIR = ".workq/claims"
 DEFAULT_LEASE = timedelta(minutes=60)
+DEFAULT_DEADLINE = timedelta(hours=4)
 STATES = ("claimed", "submitted", "paused", "released")
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
@@ -49,6 +50,10 @@ class NotOwner(ClaimsError):
     """The attempt no longer holds the task. Change nothing and stop work on it."""
 
 
+class DeadlinePassed(ClaimsError):
+    """The attempt can no longer renew. It may submit, pause or release while it holds the task."""
+
+
 @dataclass(frozen=True)
 class Claim:
     """One record, with its fields in the order they are written."""
@@ -62,26 +67,38 @@ class Claim:
     attempt: str
     branch: str
     expires_at: datetime
+    deadline: datetime | None = None  # None in records written before there were deadlines
     pr: int | None = None
     reason: str | None = None
+    unknown: dict = field(default_factory=dict, hash=False)  # fields this version does not know
 
     def expired(self, now=None):
         """Whether the lease has run out. Only a `claimed` record has a lease that matters."""
         return _utc(now) >= self.expires_at
 
     def to_json(self):
-        data = asdict(self)
+        data = {name: getattr(self, name) for name in _FIELDS}
         data["heading"] = list(self.heading)
         data["expires_at"] = self.expires_at.strftime(TIME_FORMAT)
+        if self.deadline is None:
+            del data["deadline"]
+        else:
+            data["deadline"] = self.deadline.strftime(TIME_FORMAT)
+        data.update(self.unknown)
         return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
     @classmethod
     def from_json(cls, text):
-        """Parse a record, raising ValueError if it is not exactly the documented format."""
+        """Parse a record, raising ValueError if it does not follow the documented format.
+
+        `deadline` may be missing. Fields this version does not know are kept in `unknown`.
+        """
         data = json.loads(text)
-        names = {field.name for field in fields(cls)}
-        if not isinstance(data, dict) or set(data) != names:
-            raise ValueError(f"expected an object with the fields {', '.join(sorted(names))}")
+        required = [name for name in _FIELDS if name != "deadline"]
+        if not isinstance(data, dict) or not data.keys() >= set(required):
+            raise ValueError(f"expected an object with the fields {', '.join(required)}")
+        unknown = {name: value for name, value in data.items() if name not in _FIELDS}
+        data = {name: data.get(name) for name in _FIELDS}
         if data["state"] not in STATES:
             raise ValueError(f"unknown state {data['state']!r}")
         heading = data["heading"]
@@ -90,9 +107,14 @@ class Claim:
         for name in ("task", "text", "base", "worker", "attempt", "branch", "expires_at"):
             if not isinstance(data[name], str):
                 raise ValueError(f"{name} must be a string")
-        expires_at = datetime.strptime(data["expires_at"], TIME_FORMAT)
-        return cls(**{**data, "heading": tuple(heading),
-                      "expires_at": expires_at.replace(tzinfo=timezone.utc)})
+        if not isinstance(data["deadline"], str | None):
+            raise ValueError("deadline must be a string")
+        deadline = None if data["deadline"] is None else _parse_time(data["deadline"])
+        return cls(**{**data, "heading": tuple(heading), "deadline": deadline,
+                      "expires_at": _parse_time(data["expires_at"]), "unknown": unknown})
+
+
+_FIELDS = tuple(field.name for field in fields(Claim) if field.name != "unknown")
 
 
 @dataclass(frozen=True)
@@ -138,10 +160,11 @@ class Queue:
         return Snapshot(tip, claims)
 
     def claim(self, snapshot, heading, text, base, worker, *, task=None, lease=DEFAULT_LEASE,
-              take_expired=False, now=None):
+              deadline=DEFAULT_DEADLINE, take_expired=False, now=None):
         """Claim a task as a new attempt, on the strength of what `snapshot` showed.
 
         `heading`, `text` and `base` are the task's locator. Pass `task` if its box carries an ID.
+        `lease` and `deadline` are lengths of time from now, and the lease ends by the deadline.
         An expired claim is refused unless `take_expired` is set, because an open pull request
         from an earlier attempt still reserves the task and only the caller can look for one.
         Raises LostRace if the queue has changed since the snapshot. Do no work until this returns.
@@ -168,17 +191,29 @@ class Queue:
         attempt = _new_id("at")
         claim = Claim(task=task, state="claimed", heading=tuple(heading), text=text, base=base,
                       worker=worker, attempt=attempt, branch=f"workq/{task}/{attempt}",
-                      expires_at=now + lease)
+                      expires_at=now + min(lease, deadline), deadline=now + deadline,
+                      unknown=held.unknown if held is not None else {})
         return self._publish(snapshot, claim, f"Claim {task} for {worker} ({attempt})")
 
     def renew(self, task, attempt, *, lease=DEFAULT_LEASE, now=None):
-        """Extend a lease from now. An expired one can be renewed if nobody has retaken the task."""
+        """Extend a lease from now, but not past the attempt's deadline, which never moves.
+
+        An expired lease can be renewed if nobody has retaken the task. Raises DeadlinePassed once
+        the deadline is reached. After LostRace, call this again: it checks ownership afresh.
+        """
+        now = _utc(now)
         snapshot, claim = self._held(task, attempt)
-        return self._publish(snapshot, replace(claim, expires_at=_utc(now) + lease),
+        expires_at = now + lease
+        if claim.deadline is not None:
+            if now >= claim.deadline:
+                raise DeadlinePassed(f"{attempt} had until {claim.deadline.strftime(TIME_FORMAT)} "
+                                     f"to finish {task}")
+            expires_at = min(expires_at, claim.deadline)
+        return self._publish(snapshot, replace(claim, expires_at=expires_at),
                              f"Renew {task} for {claim.worker} ({claim.attempt})")
 
     def submit(self, task, attempt, pr):
-        """Record the pull request that delivers the task."""
+        """Record the pull request that delivers the task, even if the deadline has passed."""
         if type(pr) is not int or pr < 1:
             raise ValueError(f"not a pull request number: {pr!r}")
         snapshot, claim = self._held(task, attempt)
@@ -289,6 +324,10 @@ def _new_id(prefix):
 
 def _text(output):
     return output.decode(errors="replace").strip()
+
+
+def _parse_time(text):
+    return datetime.strptime(text, TIME_FORMAT).replace(tzinfo=timezone.utc)
 
 
 def _utc(now):
