@@ -1,0 +1,15 @@
+{
+  "task": "wq-860f36d3",
+  "state": "claimed",
+  "heading": [
+    "Protocol"
+  ],
+  "text": "Read tasks from Markdown. `workq/tasks.py` turns the text of a TASKS.md into an ordered list of tasks, each with its heading path, normalized text, checked state, ID if tagged, and line number, as `docs/CLAIMS.md` defines them. Tests cover nested headings, plain and tagged boxes, tasks wrapped over several lines, LF and CRLF, duplicates, and boxes inside code fences and HTML comments, which are not tasks.",
+  "base": "dafdf15ca15a0bdf6982ac6c92fc4c4c15b29429",
+  "worker": "sim-b",
+  "attempt": "at-a9ec86ae",
+  "branch": "workq/wq-860f36d3/at-a9ec86ae",
+  "expires_at": "2026-12-29T16:51:55Z",
+  "pr": null,
+  "reason": null
+}
