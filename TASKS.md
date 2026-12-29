@@ -125,7 +125,7 @@ Only tasks whose prerequisites are on `main` appear here. The rest are in the [v
 
 - [ ] Reverse a list. As in `git log`, `--reverse` prints a list in time order the other way around. `workq show` lists finished tasks latest first, so there it puts the oldest first. `workq show ID` does the same with the attempts at a task, and `workq ledger` with open reservations, which both start with the oldest. The default orders stay as they are. Entries without a date stay at the end either way. `--json` follows the same order. The help of each command says which order is the default. `workq status` and `workq prices` are not in time order and do not get the option. Tests cover each list in both orders, as text and as JSON, and finished tasks without a date.
 
-- [ ] Show a pull request that was never recorded. If a worker stops after opening its pull request and before recording it, `workq status` shows the task as claimed and does not mention the pull request. Show its number while the claim still runs, and say that running `workq submit` again will record it. Tests cover a running and an expired claim.
+- [x] Show a pull request that was never recorded. If a worker stops after opening its pull request and before recording it, `workq status` shows the task as claimed and does not mention the pull request. Show its number while the claim still runs, and say that running `workq submit` again will record it. Tests cover a running and an expired claim. <!-- workq:wq-1e99cf7e -->
 
 ## Project
 
