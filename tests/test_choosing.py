@@ -384,6 +384,49 @@ class ClaimCommandTest(ChoosingTest):
     def test_after_a_lost_race_another_task_is_claimed_if_it_is_not(self):
         self.assertEqual(self.race("Two.").text, "Three.")
 
+    def claim_racing(self, rival, *boxes):
+        """Claim as alice while `rival` changes the queue just before alice's claim is pushed."""
+        self.tasks(*(boxes or ("- [ ] Wanted task.", "- [ ] Other task.")))
+        publish, pending = Queue._publish, [rival]
+
+        def interrupted(queue, snapshot, claim, message):
+            if pending and claim.worker == "alice":
+                pending.pop()()
+            return publish(queue, snapshot, claim, message)
+
+        with (mock.patch.object(Queue, "_publish", interrupted),
+              mock.patch.object(choosing.secrets, "choice", side_effect=lambda seq: seq[0])):
+            return self.workq("claim", "--worker", "alice")
+
+    def test_losing_the_wanted_task_names_it_and_chooses_another(self):
+        status, out, err = self.claim_racing(lambda: self.hold("Wanted task."))
+        self.assertEqual((status, json.loads(out)["text"]), (0, "Other task."))
+        self.assertIn("lost a race for 'Wanted task.'; choosing another task", err)
+        self.assertNotIn("trying again with the same task", err)
+        self.assertNotIn("wq-", err)
+
+    def test_losing_only_the_push_tries_the_same_task_again(self):
+        status, out, err = self.claim_racing(lambda: self.hold("Other task."))
+        self.assertEqual((status, json.loads(out)["text"]), (0, "Wanted task."))
+        self.assertIn("lost a race for 'Wanted task.'; trying again with the same task", err)
+        self.assertNotIn("choosing another task", err)
+        self.assertNotIn("wq-", err)
+
+    def test_a_lost_task_with_an_id_in_its_box_names_that_id(self):
+        status, out, err = self.claim_racing(
+            lambda: self.hold("Tagged task.", task="wq-0000000a"),
+            "- [ ] Tagged task. <!-- workq:wq-0000000a -->", "- [ ] Other task.")
+        self.assertEqual((status, json.loads(out)["text"]), (0, "Other task."))
+        self.assertIn("lost a race for wq-0000000a 'Tagged task.'; choosing another task", err)
+
+    def test_a_lost_task_with_an_id_only_in_its_record_names_that_id(self):
+        old = self.hold("Wanted task.")
+        self.write(old, state="released", reason="Not now.")
+        status, out, err = self.claim_racing(
+            lambda: self.hold("Wanted task.", task=old.task))
+        self.assertEqual((status, json.loads(out)["text"]), (0, "Other task."))
+        self.assertIn(f"lost a race for {old.task} 'Wanted task.'; choosing another task", err)
+
     def test_nothing_eligible_gives_a_reason_for_each_unchecked_box(self):
         self.tasks("- [x] Done.", "- [ ] Running.", "- [ ] Twin.", "- [ ] Twin.")
         self.hold("Running.")

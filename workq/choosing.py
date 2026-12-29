@@ -114,6 +114,7 @@ def claim_task(repo, worker, *, lease=DEFAULT_LEASE, deadline=DEFAULT_DEADLINE, 
     """
     queue = Queue(repo)
     chosen = None
+    lost = None
     while True:
         snapshot = queue.load()
         try:
@@ -125,17 +126,27 @@ def claim_task(repo, worker, *, lease=DEFAULT_LEASE, deadline=DEFAULT_DEADLINE, 
             on_held(held, renewed)
             return None, held
         found = survey(queue, snapshot, PullRequests(repo), now)
+        same = [task for task in found.eligible if chosen and _identity(task) == _identity(chosen)]
+        if lost is not None:
+            lost.same_task = bool(same)
+            on_lost_race(lost)
+            lost = None
         if not found.eligible:
             return found, None
-        same = [task for task in found.eligible if chosen and _identity(task) == _identity(chosen)]
         chosen = same[0] if same else secrets.choice(found.eligible)
+        chosen_id = chosen.id
+        if chosen_id is None:
+            record = found.records.get(chosen.line)
+            chosen_id = record.task if record else None
         try:
             # The survey found no open pull request for a task whose claim has expired.
             return found, queue.claim(snapshot, chosen.heading, chosen.text, found.base, worker,
                                       task=chosen.id, target=found.target, lease=lease,
                                       deadline=deadline, take_expired=True, now=now)
         except LostRace as error:
-            on_lost_race(error)
+            error.task = chosen.text
+            error.task_id = chosen_id
+            lost = error
 
 
 def _resume(queue, snapshot, worker, lease, now):
