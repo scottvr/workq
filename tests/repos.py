@@ -107,14 +107,15 @@ def _script(source):
     directory = tempfile.TemporaryDirectory(prefix="workq-script-")
     path = Path(directory.name, "script")
     path.write_text(source, encoding="utf-8")
-    path.chmod(0o755)
+    path.chmod(0o555)  # writing through a link to it would change it for every test
     return directory, path
 
 
 def link_script(path, source):
     """Put an executable script at `path`, as a link to the one copy this process makes of it.
 
-    A Mac checks each new program when it is first run, which takes half a second.
+    A Mac checks each new program when it is first run, which takes half a second. To change the
+    script, call this again.
     """
     path.unlink(missing_ok=True)
     path.symlink_to(_script(source)[1])
