@@ -1,0 +1,82 @@
+"""Git repos for tests, made while starting `git` as rarely as possible.
+
+Starting `git` takes most of the suite's time. A kind of repo that many tests start from is prepared
+once in each process and copied, and a commit that only sets the scene is written in one command.
+"""
+import functools
+import shutil
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+# Background upkeep and flushing to disk are of no use to a repo that lasts a second.
+_SETTINGS = ("gc.auto=0", "maintenance.auto=false", "receive.autoGC=false", "core.fsync=none")
+
+
+def git(directory, *args):
+    return subprocess.run(["git", "-C", str(directory), *args], check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def init_bare(path, *options):
+    # An empty template leaves out Git's sample hooks, which would be copied for every test.
+    subprocess.run(["git", "init", "--quiet", "--bare", "--template=", *options, str(path)],
+                   check=True)
+    _configure(path)
+
+
+def clone(remote, path):
+    """Clone `remote`, with an identity named after the clone and one commit checked out."""
+    subprocess.run(["git", "clone", "--quiet", "--template=", str(remote), str(path)], check=True,
+                   capture_output=True)
+    _configure(path / ".git", f"user.name={path.name}", f"user.email={path.name}@example.invalid")
+    git(path, "commit", "--quiet", "--allow-empty", "-m", "Start")
+
+
+def _configure(git_dir, *settings):
+    with open(git_dir / "config", "a", encoding="utf-8") as config:
+        for setting in (*_SETTINGS, *settings):
+            name, value = setting.split("=")
+            section, key = name.split(".")
+            config.write(f"[{section}]\n\t{key} = {value}\n")
+
+
+@functools.cache
+def _prepared(prepare):
+    directory = tempfile.TemporaryDirectory(prefix="workq-prepared-")
+    prepare(Path(directory.name))
+    return directory  # it is removed when the process ends
+
+
+def copy_prepared(prepare, root):
+    """Fill `root` with a copy of what `prepare(directory)` makes, calling that only once.
+
+    Clones in it follow their remote to the copy.
+    """
+    original = _prepared(prepare).name
+    shutil.copytree(original, root, symlinks=True, dirs_exist_ok=True)
+    for config in Path(root).glob("*/.git/config"):
+        text = config.read_text(encoding="utf-8")
+        if original not in text:
+            raise ValueError(f"{config} does not name a remote below {original}")
+        config.write_text(text.replace(original, str(root)), encoding="utf-8")
+
+
+def commit_file(remote, branch, path, content):
+    """Commit one file straight to a branch of a bare repo, starting the branch if it is new.
+
+    It stands for somebody else's push: no clone has the commit until it fetches, and no hook runs.
+    Returns the commit.
+    """
+    ref = f"refs/heads/{branch}"
+    # Were the branch packed instead, Git would refuse to replace it with an unrelated commit.
+    parent = f"from {ref}^0\n" if (Path(remote) / ref).exists() else ""
+    message, data = f"Edit {path}".encode(), content.encode()
+    stream = b"".join((
+        f"commit {ref}\nmark :1\n".encode(),
+        f"committer test <test@example.invalid> {int(time.time())} +0000\n".encode(),
+        f"data {len(message)}\n".encode(), message, b"\n", parent.encode(),
+        f"M 100644 inline {path}\ndata {len(data)}\n".encode(), data, b"\nget-mark :1\n"))
+    return subprocess.run(["git", "-C", str(remote), "fast-import", "--quiet"], input=stream,
+                          check=True, capture_output=True).stdout.decode().strip()
