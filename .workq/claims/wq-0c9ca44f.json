@@ -1,0 +1,17 @@
+{
+  "task": "wq-0c9ca44f",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Set up a repo with one command. `workq init` replaces the manual steps in `docs/quickstart/README.md`: it adds the starter files, creates `work-queue`, and protects both branches. It checks everything first, shows what it will do, never overwrites a file, and can be run again after a failure. Files reach a protected default branch through a pull request. Where the GitHub plan has no branch protection, it says what that means and carries on. Update the quick start to use it. Tests use local bare repos and a stand-in for `gh`, and cover an empty repo, one that has some of the files, one that is already set up, and a failure between each pair of steps.",
+  "base": "b0c8aa1f3b0296e3b43d1de56b52a5f45ba92183",
+  "worker": "sim-c",
+  "attempt": "at-abf81d12",
+  "branch": "workq/wq-0c9ca44f/at-abf81d12",
+  "expires_at": "2026-12-29T22:00:41Z",
+  "deadline": "2026-12-30T01:00:41Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/first"
+}
