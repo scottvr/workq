@@ -1,0 +1,150 @@
+"""Describe the queue for a person: every unchecked task, and what the maintainer must settle.
+
+Eligibility comes from `workq/choosing.py`, so this never disagrees with `workq claim`.
+"""
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+
+from workq.choosing import describe_lost, survey, without_box
+from workq.claims import TIME_FORMAT, Claim
+from workq.github import GitHubError
+from workq.tasks import Task
+
+AVAILABLE = "available"
+CLAIMED = "claimed"
+IN_REVIEW = "awaiting review"
+PAUSED = "paused"
+BLOCKED = "blocked"  # the maintainer has to settle something before anyone can claim it
+
+
+@dataclass
+class Entry:
+    """One unchecked task, with its record if it has one."""
+
+    state: str
+    reason: str | None
+    task: Task
+    claim: Claim | None = None
+    renewed_at: datetime | None = None  # when it was claimed, if it has not been renewed
+    branch_changed_at: datetime | None = None  # None if no work has been pushed
+
+
+@dataclass
+class Status:
+    checked_at: datetime
+    target: str | None  # None if no work is offered
+    base: str | None
+    tasks: list[Entry] = field(default_factory=list)
+    elsewhere: list[Entry] = field(default_factory=list)  # unfinished, on other targets
+    problems: list[str] = field(default_factory=list)  # for the maintainer to settle
+    github_error: str | None = None  # why pull requests could not all be checked
+
+    def to_data(self):
+        """Return the same facts as plain JSON values."""
+        return {"checked_at": _time(self.checked_at), "target": self.target, "base": self.base,
+                "tasks": [_entry_data(entry) for entry in self.tasks],
+                "other_targets": [_entry_data(entry) for entry in self.elsewhere],
+                "problems": self.problems, "github_error": self.github_error}
+
+
+def read_status(queue, pulls, now=None):
+    """Look at the queue once. This changes no branch, record or pull request."""
+    now = (now or datetime.now(timezone.utc)).replace(microsecond=0)
+    snapshot = queue.load()
+    found = survey(queue, snapshot, pulls, now)
+    status = Status(now, found.target, found.base, problems=list(found.problems))
+    reasons = {task.line: reason for task, reason in found.refused}
+    for task in sorted(found.eligible + [task for task, _ in found.refused],
+                       key=lambda task: task.line):
+        claim = found.records.get(task.line)
+        reason = reasons.get(task.line)
+        if reason is None:
+            status.tasks.append(Entry(AVAILABLE, _why_free(claim), task, claim))
+        elif claim is None or task.line in found.unclear:
+            status.tasks.append(Entry(BLOCKED, reason, task, claim))
+        else:
+            status.tasks.append(Entry(_state(claim), reason, task, claim))
+
+    elsewhere, lost = without_box(queue, snapshot, found.target, found.tasks)
+    status.elsewhere = [Entry(_state(claim), _why_held(claim), task, claim)
+                        for claim, task in elsewhere if not task.checked]
+    try:
+        for claim in lost:
+            if not pulls.merged(claim):
+                status.problems.append(describe_lost(claim))
+        for entry in status.tasks + status.elsewhere:
+            if entry.claim:
+                _check_pulls(entry, pulls, status, now)
+    except GitHubError as error:
+        status.github_error = str(error)
+    # The survey may have reported some of these already, and twin boxes share a record.
+    status.problems = list(dict.fromkeys(status.problems))
+    running = [entry for entry in status.tasks + status.elsewhere
+               if entry.claim and entry.claim.state == "claimed"]
+    changed = queue.results_changed_at([entry.claim for entry in running])
+    for entry in running:
+        entry.renewed_at = queue.changed_at(snapshot, entry.claim.task)
+        entry.branch_changed_at = changed.get(entry.claim.attempt)
+    return status
+
+
+def _state(claim):
+    return {"claimed": CLAIMED, "submitted": IN_REVIEW, "paused": PAUSED}[claim.state]
+
+
+def _why_free(claim):
+    if claim is None:
+        return None
+    if claim.state == "claimed":
+        return f"the claim by {claim.worker} has expired"
+    return f"released: {claim.reason}" if claim.reason else "released"
+
+
+def _why_held(claim):
+    if claim.state == "submitted":
+        return f"{claim.task} is submitted as PR {claim.pr}"
+    if claim.state == "paused":
+        return f"{claim.task} is paused: {claim.reason}"
+    return f"{claim.task} is claimed by {claim.worker}"
+
+
+def _check_pulls(entry, pulls, status, now):
+    """Compare a record with its task's pull requests, and note what the maintainer must settle."""
+    claim = entry.claim
+    own = False
+    for number, branch in pulls.all_open(claim.task):
+        if number == claim.pr or branch == claim.branch:
+            own = True
+            if entry.state == CLAIMED and claim.expired(now):
+                entry.state = IN_REVIEW
+                entry.reason = f"{claim.task} has an expired claim, but PR {number} is open"
+        else:
+            status.problems.append(f"PR {number} for {claim.task} is open, but it is not from the "
+                                   f"latest attempt, {claim.attempt}")
+    if claim.state == "submitted" and not own:
+        if not pulls.merged(claim):
+            status.problems.append(f"{claim.task} is submitted as PR {claim.pr}, which was closed "
+                                   "without merging: release or pause the task")
+        elif claim.target in (None, status.target):
+            status.problems.append(f"PR {claim.pr} for {claim.task} was merged, but the task's box "
+                                   "is unchecked")
+        else:
+            entry.reason = f"PR {claim.pr} for {claim.task} was merged into {claim.target}"
+
+
+def _entry_data(entry):
+    task, claim = entry.task, entry.claim
+    data = {"state": entry.state, "reason": entry.reason, "task": claim.task if claim else task.id,
+            "heading": task.heading, "text": task.text, "line": task.line, "claim": None}
+    if claim:
+        data["claim"] = {
+            "state": claim.state, "worker": claim.worker, "attempt": claim.attempt,
+            "branch": claim.branch, "target": claim.target, "pr": claim.pr,
+            "renewed_at": _time(entry.renewed_at),
+            "branch_changed_at": _time(entry.branch_changed_at),
+            "expires_at": _time(claim.expires_at), "deadline": _time(claim.deadline)}
+    return data
+
+
+def _time(value):
+    return value and value.strftime(TIME_FORMAT)

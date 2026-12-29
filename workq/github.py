@@ -28,6 +28,11 @@ class PullRequests:
                 return number
         return None
 
+    def all_open(self, task):
+        """Return the (number, branch) of every open pull request from an attempt at `task`."""
+        return [(number, branch) for number, branch in self._list("open")
+                if branch.startswith(f"workq/{task}/")]
+
     def merged(self, claim):
         """Whether the pull request of `claim` has been merged."""
         return any(number == claim.pr if claim.pr is not None else branch == claim.branch

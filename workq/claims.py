@@ -199,6 +199,29 @@ class Queue:
         """Whether the remote has `branch` now."""
         return bool(self._git("ls-remote", self.remote, f"refs/heads/{branch}"))
 
+    def changed_at(self, snapshot, task):
+        """Return when the record of `task` last changed, by the clock of whoever changed it."""
+        return self._commit_time(snapshot.tip, "--", _path(task))
+
+    def results_changed_at(self, claims):
+        """Return when each result branch last gained a commit, by attempt.
+
+        That is the date of its latest commit. An attempt is left out if its branch is not on the
+        remote or has nothing beyond the base. The commits are fetched, but no ref is written.
+        """
+        wanted = {f"refs/heads/{claim.branch}": claim for claim in claims}
+        if not wanted:
+            return {}
+        tips = {}
+        for line in self._git("ls-remote", self.remote, "refs/heads/workq/*").splitlines():
+            commit, ref = line.split("\t")
+            if ref in wanted and commit != wanted[ref].base:
+                tips[ref] = commit
+        if not tips:
+            return {}
+        self._git("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", self.remote, *tips)
+        return {wanted[ref].attempt: self._commit_time(commit) for ref, commit in tips.items()}
+
     def claim(self, snapshot, heading, text, base, worker, *, task=None, lease=DEFAULT_LEASE,
               deadline=DEFAULT_DEADLINE, take_expired=False, target=None, now=None):
         """Claim a task as a new attempt, on the strength of what `snapshot` showed.
@@ -331,6 +354,11 @@ class Queue:
                       env=env)
             tree = self._git("write-tree", env=env).strip()
         return self._git("commit-tree", tree, "-p", parent, stdin=message + "\n").strip()
+
+    def _commit_time(self, *args):
+        """Return the date of the latest commit that `git log` finds with `args`."""
+        seconds = self._git("log", "-1", "--no-show-signature", "--format=%ct", *args)
+        return datetime.fromtimestamp(int(seconds), timezone.utc)
 
     def _fetch(self):
         self._git("fetch", "--quiet", "--no-tags", self.remote,
