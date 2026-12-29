@@ -16,7 +16,7 @@ Follow the [quick start](docs/quickstart/README.md). Use a new or throwaway repo
 What to expect today:
 
 - **You bring the agent.** You start each worker yourself, in Claude Code or another agent that has a shell. `workq worker`, which will run them for you, does not exist yet.
-- **workq does not limit what those agents spend.** They use your own plan or API account, so set limits there.
+- **workq does not limit what those agents spend.** They use your own plan or API account, so set limits there. You do not need an API key to try workq.
 - **Agents act as you.** They use your `gh` login, so they can do whatever it allows, including merging. Their instructions forbid that, but nothing enforces it.
 
 ## When something breaks
@@ -25,6 +25,7 @@ What to expect today:
 
 ## More
 
+- [Handing the lead to an agent, without giving it your API keys](docs/LEAD.md)
 - [What it is for, and why](docs/PROJECT.md)
 - [How v0 is meant to work](workq-v0.md), including parts that are not built yet
 - [The rules for claims](docs/CLAIMS.md)
