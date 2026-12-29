@@ -13,8 +13,8 @@ def register(subparsers):
     parser = subparsers.add_parser(
         "status", help="show the state of every unchecked task",
         description="Show whether each unchecked task is available, claimed, awaiting review, "
-                    "paused, or blocked until the maintainer settles something. Show how many "
-                    "steps of a task are finished. Also show "
+                    "paused, waiting for tasks that it needs, or blocked until the maintainer "
+                    "settles something. Show how many steps of a task are finished. Also show "
                     "unfinished claims on other targets, and pull requests that were opened but "
                     "not recorded. Run it in a clone of the repo. It changes "
                     "nothing. If pull requests cannot be checked, it shows the rest and exits with "

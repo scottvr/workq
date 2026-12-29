@@ -44,7 +44,20 @@ GitHub may not offer branch protection for a private repo on a free plan. `workq
 
 ## 2. Write some tasks
 
-Replace the example in `TASKS.md` with your own tasks, and merge that into your default branch. Workers pick at random and there is no way to say that one task waits for another, so publish a task only when everything it needs is already on the default branch.
+Replace the example in `TASKS.md` with your own tasks, and merge that into your default branch. Workers pick at random among the tasks that can be worked on now.
+
+If a task depends on others, give those a name in parentheses, and list the names on a line that starts with `Needs:`:
+
+```markdown
+- [ ] (reader) Read the CSV format.
+
+- [ ] (fixtures) Add sample files.
+
+- [ ] Add the import command.
+  Needs: reader, fixtures
+```
+
+Two workers can do the first two at the same time. The third waits until you have merged both. `workq status` shows what each waiting task waits for, and tells you about a name that no task has, one that several tasks share, and tasks that need each other in a circle. Nobody can claim those until you fix them. The exact rules are in [CLAIMS.md](../CLAIMS.md#tasks-that-need-other-tasks).
 
 ### How to split up work
 
@@ -95,7 +108,7 @@ Workers run many shell commands, so your agent may ask you to approve them. Each
 
 ### On your own, with several agents
 
-Start as many workers as you have independent tasks and can afford, each with its own ID, such as `sam-1` and `sam-2`. They can share a machine and a GitHub account. Start with one, and add a second when the first has delivered.
+Start as many workers as you have available tasks and can afford, each with its own ID, such as `sam-1` and `sam-2`. They can share a machine and a GitHub account. Start with one, and add a second when the first has delivered.
 
 `workq status` shows who has which task and when their work last changed. `workq show` lists what is finished. If a worker dies, start another: the task becomes available when the claim runs out, an hour after it was last renewed unless you chose otherwise. A new worker with the same ID resumes the old one's task instead.
 

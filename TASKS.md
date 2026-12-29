@@ -56,7 +56,7 @@ Only tasks whose prerequisites are on `main` appear here. The rest are in the [v
 
   Tests cover each rule above, the five boxes of the example read as two tasks, and claiming, submitting, showing and moving a task with steps. <!-- workq:wq-66ab1377 -->
 
-- [ ] Let a task wait for other tasks. A task can have a name, and can list the tasks it needs:
+- [x] Let a task wait for other tasks. A task can have a name, and can list the tasks it needs:
 
   ```markdown
   - [ ] (reader) Read the CSV format.
@@ -77,7 +77,7 @@ Only tasks whose prerequisites are on `main` appear here. The rest are in the [v
   - Report these to the maintainer, and do not offer the task: a name that no task has or that several unfinished or finished boxes in `TASKS.md` share, and tasks that need each other in a circle.
   - Whether a claim that is already running may continue does not change if the tasks it needed change.
 
-  The rule that every open box can be worked on by itself becomes: every eligible box can. Update it in `docs/CLAIMS.md`, `workq-v0.md` and the quick start, and update the hand rules for choosing a task. Tests cover the example at each stage, a needed task that has moved to `COMPLETED.md`, one whose pull request was rejected, a missing name, a shared name, and a circle.
+  The rule that every open box can be worked on by itself becomes: every eligible box can. Update it in `docs/CLAIMS.md`, `workq-v0.md` and the quick start, and update the hand rules for choosing a task. Tests cover the example at each stage, a needed task that has moved to `COMPLETED.md`, one whose pull request was rejected, a missing name, a shared name, and a circle. <!-- workq:wq-f65a7199 -->
 
 ## Spending
 

@@ -80,6 +80,33 @@ A task is a box with no other box around it. Boxes nested in it are its steps, a
 
 `workq status` shows how many steps are finished on the result branch.
 
+## Tasks that need other tasks
+
+A task can have a name, and can list the tasks it needs:
+
+```markdown
+- [ ] (reader) Read the CSV format.
+
+- [ ] (fixtures) Add sample files.
+
+- [ ] Add the import command.
+  Needs: reader, fixtures
+```
+
+Different workers can do the first two at the same time, unlike steps, which one worker does in order. The third is eligible when both are finished, whoever did them. Until then it waits.
+
+- **A name** is in parentheses at the very start of the task's text, and made of letters, digits and hyphens. Capitals matter. Only a task that others need has to have one. A name that nobody needs has no effect.
+- **`Needs:`** starts a line of its own in the task, after any indentation, with a capital N. After it come names or IDs, separated by commas, all on that line. A task can have several such lines, and needs everything on them. It does not count behind the box itself or behind a bullet, or in code or a comment.
+- **An ID** such as `wq-3f9a1c2e` works in place of a name. It is the one in the box's comment or, if the box has none yet, in its record.
+- **In a task with [steps](#tasks-and-steps)**, only the task itself can have a name. A `Needs:` line in a step counts for the whole task, because one claim covers all of it.
+- Both are part of the task's `text`, so changing either changes the task.
+
+A needed task is **finished** when its box and those of all its steps are checked on the target branch, or it is in [`COMPLETED.md`](#finished-tasks) there. A pull request in review is not enough, because the new attempt starts from the target branch and must find the work in it. If the pull request is rejected, the task goes on waiting until another one is merged.
+
+A name means the task in `TASKS.md` that has it, finished or not. If none does, it means the latest entry in `COMPLETED.md` that has it. So a name can be used again once the earlier task has moved there.
+
+Needs matter only when a task is claimed. Whoever holds a task keeps it, and may renew and submit it, whatever happens to the tasks it needed.
+
 ## The target branch
 
 New work comes from one branch, the target. `.workq/config.json` on `work-queue` names it:
@@ -121,13 +148,14 @@ A worker holds one task at a time. Before choosing, look for a record that is `c
 
 `workq claim` applies these rules. Read `TASKS.md` from the latest target branch, never from a pull request. Find every eligible box, then pick one at random, so that workers starting together rarely want the same one. By hand, number the eligible boxes from 1 and run `python3 -c "import secrets; print(secrets.randbelow(COUNT) + 1)"` with their count. Do not choose by preference. If your push is rejected and your task is still free, claim the same one again.
 
-Every unchecked task must be workable on its own, in any order. The maintainer publishes a task only when everything it needs has been merged. A box is any list item GitHub would show with a checkbox. The boxes to choose from are those of tasks, never [steps](#tasks-and-steps). Ignore boxes inside code, HTML comments and block quotes.
+Every eligible task can be worked on by itself, in any order. A task that depends on another says so, as described under [Tasks that need other tasks](#tasks-that-need-other-tasks), and is not eligible until that one is finished. A box is any list item GitHub would show with a checkbox. The boxes to choose from are those of tasks, never [steps](#tasks-and-steps). Ignore boxes inside code, HTML comments and block quotes.
 
 1. A checked box is finished.
 2. Find the box's record by its ID comment. If the box has no ID comment, find the record whose `heading` and `text` match exactly.
-3. No record, or `released`: eligible. Reuse the ID if there is one.
+3. No record, or `released`: eligible, unless step 6 says otherwise. Reuse the ID if there is one.
 4. `submitted`, `paused`, or `claimed` with time left: not eligible.
-5. `claimed` and expired: look for a pull request from any `workq/<task>/` branch. An open one reserves the task. Otherwise it is eligible as a new attempt under the same ID.
+5. `claimed` and expired: look for a pull request from any `workq/<task>/` branch. An open one reserves the task. Otherwise it is eligible as a new attempt under the same ID, unless step 6 says otherwise.
+6. Look for `Needs:` lines in the task. Look up each name or ID on them, in `TASKS.md` and then in `COMPLETED.md`, both from the same commit of the target branch. If any of those tasks is not finished, this one is waiting: not eligible.
 
 Some situations need the maintainer. Report them and do not guess:
 
@@ -138,6 +166,8 @@ Some situations need the maintainer. Report them and do not guess:
 - **A step that carries an ID, or has a claim record of its own.** The task is not eligible. A record is the step's own if its `heading` and `text` match the step as if it were a task, unless its ID is on another box or in `COMPLETED.md`.
 - **A box nested in a step.** The task is not eligible.
 - **Text in a task that looks like a box but is indented too far to be one.** The task is not eligible, because a step may be missing. This does not apply to fenced code blocks, so put examples in those.
+- **A task that needs something unclear.** It needs a name or ID that no task has, or that several boxes in `TASKS.md` share, checked or not, or its `Needs:` line is not a list of names and IDs. The task is not eligible. The boxes that share the name are not affected.
+- **Tasks that need each other in a circle**, or a task that needs itself. None of those in the circle is eligible.
 - **A record that cannot be read.** Claim nothing until it is fixed.
 - **A record that has lost its box.** It is `claimed`, `submitted` or `paused`, no box on its own target or the current one carries its ID or matches its locator, it is not a step's own record as above, its pull request has not been merged, and its ID is not in [`COMPLETED.md`](#finished-tasks) on the current target (or on the default branch, if the target is `null`). Someone probably edited the task. Until that is settled, claim only boxes that have an ID or an existing matching record.
 

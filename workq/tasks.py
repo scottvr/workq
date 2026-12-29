@@ -10,6 +10,9 @@ box under one is a task unless there is a box further out.
 A task's text is the whole list item, including indented paragraphs, plain bullets and steps
 beneath it. Each step's box is written as unchecked, so checking one does not change the text.
 
+A task can start with a name in parentheses, and a line of it that starts with "Needs:" lists the
+tasks it waits for. Both are part of its text. `workq/needs.py` says what they mean.
+
 The editing functions take the whole text and return it changed, with everything else as it was.
 Read and write the file as bytes, or with `newline=""`, or Python will change its line endings.
 They find a task as a claim record does: by the ID in its comment or, if the box has no ID, by its
@@ -35,6 +38,8 @@ _ID = re.compile(r"<!--\s*workq:(wq-[0-9a-f]{8})\s*-->")
 # Code spans are matched too, so that an ID comment quoted in backticks is not taken for a real one.
 _SPAN_OR_COMMENT = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)|<!--.*?-->", re.DOTALL)
 _TASK_ID = re.compile(r"wq-[0-9a-f]{8}")
+_NAME = re.compile(r"\(([A-Za-z0-9-]+)\)")
+_NEEDS = re.compile(r"[ \t]*Needs:")
 # Lines that a trailing comment would turn into something else: rules, underlines, table rows, link
 # definitions, and hard line breaks made with a backslash.
 _FRAGILE = re.compile(r"[-=*_+|: \t]*$|[ \t]*(?:\||\[[^\]]+\]:)|.*\\$")
@@ -70,6 +75,14 @@ class Task:
     own_text: str = field(default="", compare=False)  # `text` without the steps
     nested: tuple[int, ...] = field(default=(), compare=False)  # lines of boxes nested in a step
     hidden: tuple[int, ...] = field(default=(), compare=False)  # lines that only look like boxes
+    # What its "Needs:" lines list, as written, so an entry may be empty or not a possible name.
+    needs: tuple[str, ...] = field(default=(), compare=False)
+
+    @property
+    def name(self):
+        """The name in parentheses at the start of its text, or None."""
+        name = _NAME.match(self.text)
+        return name and name.group(1)
 
     def unchecked(self):
         """Return the steps that are not finished."""
@@ -106,6 +119,7 @@ class _Box:
     outer: "_Box | None"  # the box it is nested in
     chunks: list[tuple[str, list]] = field(default_factory=list)  # (kind, lines or the step's box)
     prose: list[int] = field(default_factory=list)  # lines of its own text, outside code
+    needs: list[tuple[int, int]] = field(default_factory=list)  # each as (chunk, line in it)
     hidden: list[int] = field(default_factory=list)  # lines that look like a box and are not
     end: int = 0  # last line of the list item, including any boxes nested in it
     task: Task | None = None  # what it reads as, once it is finished
@@ -152,7 +166,27 @@ class _Box:
         text, own_text = (_collapse("\n".join(reversed(some))) for some in (parts, own))
         self.task = Task(self.heading, text, self.checked, task_id, self.line,
                          tuple(reversed(steps)), own_text, tuple(sorted(nested)),
-                         tuple(sorted(hidden)))
+                         tuple(sorted(hidden)), self._needs())
+
+    def _needs(self):
+        """Return what its own lines and those of its steps say that the task needs."""
+        found = []
+        for chunk, index in self.needs:
+            lines = self.chunks[chunk][1]
+            part = "\n".join(lines)
+            start = sum(len(line) + 1 for line in lines[:index])
+            spans = list(_SPAN_OR_COMMENT.finditer(part))
+            if any(span.start() < start < span.end() for span in spans):
+                continue  # inside a comment or a code span that began on an earlier line
+            for span in reversed(spans):
+                if span.start() >= start and span.group().startswith("<!--"):
+                    part = part[:span.start()] + part[span.end():]
+            line = part[start:].split("\n")[0]
+            found += [entry.strip() for entry in line[_NEEDS.match(line).end():].split(",")]
+        for kind, lines in self.chunks:
+            if kind == "step":
+                found += lines[0].task.needs
+        return tuple(dict.fromkeys(found))
 
 
 def parse_tasks(source):
@@ -335,6 +369,9 @@ def _read(source):
     def add(kind, line, new=False):
         if owner():
             owner().add(kind, line, number, new)
+            if kind == "text" and _NEEDS.match(raw):
+                chunks = owner().chunks
+                owner().needs.append((len(chunks) - 1, len(chunks[-1][1]) - 1))
         for _, box in items:
             if box:
                 box.end = number

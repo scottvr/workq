@@ -7,6 +7,7 @@ from workq.claims import (DEFAULT_DEADLINE, DEFAULT_LEASE, TIME_FORMAT, Deadline
                           NotAvailable, NotOwner, Queue)
 from workq.completed import COMPLETED
 from workq.github import GitHubError, PullRequests
+from workq.needs import check_needs
 from workq.tasks import Task, matching, parse_tasks
 
 
@@ -26,6 +27,7 @@ class Survey:
     tasks: list[Task] = field(default_factory=list)  # every box, checked or not
     records: dict = field(default_factory=dict)  # by the line of its box, each record in use
     unclear: set[int] = field(default_factory=set)  # lines of the boxes among the problems
+    waiting: set[int] = field(default_factory=set)  # lines of the boxes that wait for others
 
 
 def survey(queue, snapshot, pulls, now=None):
@@ -40,6 +42,8 @@ def survey(queue, snapshot, pulls, now=None):
     boxes.update(step.id for task in tasks for step in task.steps if step.id)
     tagged = {task.id for task in tasks if task.id}
     new = []  # untagged tasks without a record
+    waiting, unmet = check_needs(
+        tasks, snapshot, lambda: parse_tasks(queue.read_file(base, COMPLETED) or ""))
     owned = _step_records(queue, snapshot, target, tasks)
 
     for task in tasks:
@@ -60,15 +64,19 @@ def survey(queue, snapshot, pulls, now=None):
         problem = "; ".join(filter(None, [problem, *task.problems(), *owned.get(task.line, ())]))
         if claim and (task.id or claim.task not in tagged):
             result.records[task.line] = claim
+        if not problem and claim and claim.state != "released":
+            reason = _held(claim, pulls, now)
+        if not reason:  # what a task needs does not matter while somebody has it
+            problem = problem or unmet.get(task.line)
         if problem:
             reason = problem
             result.unclear.add(task.line)
             result.problems.append(f"line {task.line}: {problem}")
-        elif claim is None:
-            if not task.id:
-                new.append(task)
-        elif claim.state != "released":
-            reason = _held(claim, pulls, now)
+        elif not reason and task.line in waiting:
+            reason = waiting[task.line]
+            result.waiting.add(task.line)
+        elif claim is None and not task.id:
+            new.append(task)
         if reason:
             result.refused.append((task, reason))
         else:
