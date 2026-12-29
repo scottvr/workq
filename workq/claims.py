@@ -21,7 +21,7 @@ DEFAULT_LEASE = timedelta(minutes=60)
 STATES = ("claimed", "submitted", "paused", "released")
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
-# Passed instead of an attempt ID to `pause` or `release`: the maintainer may change any record.
+# Passed instead of an attempt ID by the maintainer, who may change any record.
 MAINTAINER = object()
 
 _FETCHED_REF = "refs/workq/work-queue"
