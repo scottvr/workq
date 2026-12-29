@@ -2,7 +2,7 @@
 
 The exact format and rules for claims, for anyone writing a worker or acting as one by hand. The reasoning is in the [v0 brief](https://github.com/scottvr/workq/blob/main/workq-v0.md).
 
-`TASKS.md` on the [target branch](#the-target-branch), normally the default branch, says what the project wants and what it has accepted. The `work-queue` branch says who is working on what. It holds one JSON file per task that has ever been claimed, at `.workq/claims/<task>.json`.
+`TASKS.md` on the [target branch](#the-target-branch), which is the default branch unless a sprint is open, says what the project wants and what it has accepted. The `work-queue` branch says who is working on what. It holds one JSON file per task that has ever been claimed, at `.workq/claims/<task>.json`.
 
 ## The record
 
