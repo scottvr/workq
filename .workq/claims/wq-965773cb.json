@@ -1,0 +1,16 @@
+{
+  "task": "wq-965773cb",
+  "state": "claimed",
+  "heading": [
+    "Protocol"
+  ],
+  "text": "Claim tasks from the command line. `workq claim`, `renew`, `pause` and `release` follow `docs/CLAIMS.md`. `claim` picks at random among eligible tasks, retries after a lost race, checks for an open pull request before taking an expired claim, and prints the record it wrote as JSON. When nothing is eligible it says why for each unchecked box. All of them honor the target branch described under Sprints in `workq-v0.md`, and a claim records its target. Add the target to `docs/CLAIMS.md` in the same PR. Release and pause can also be run as the maintainer. Tests use local bare repos and a stand-in for `gh`, and cover each rule under \"Choosing a task\", a target other than the default branch, a `null` target, and a missing config file.",
+  "base": "e67b3932520c1489bf12031ef0d2fe41378d15fb",
+  "worker": "sim-a",
+  "attempt": "at-2c6718fc",
+  "branch": "workq/wq-965773cb/at-2c6718fc",
+  "expires_at": "2026-12-29T17:40:55Z",
+  "deadline": "2026-12-29T20:40:55Z",
+  "pr": null,
+  "reason": null
+}
