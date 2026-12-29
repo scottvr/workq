@@ -1,8 +1,23 @@
 # Quick start
 
-Draft. This covers setting up a repo for workq and working its queue with agents that use only `git` and `gh`. The section on running `workq worker` will be written when that command exists.
+Draft. This covers setting up a repo for workq and working its queue with agents that you start yourself. The section on running `workq worker` will be written when that command exists.
+
+workq is still being built, without versioned releases, and may change underneath you. The [README](../../README.md) says what to expect. Use a new or throwaway repo the first time.
 
 You need a GitHub repo, Python 3.11 or later, `git`, and the GitHub CLI `gh`. Run `gh auth status` to check that you are logged in. Setting up needs admin access to the repo. Contributors also need `gh`, logged in as themselves, and write access, because claiming a task is a push. Forks alone are not enough.
+
+## Install workq
+
+With [uv](https://docs.astral.sh/uv/):
+
+```sh
+uv tool install git+https://github.com/scottvr/workq
+workq --help
+```
+
+Or use `pip install git+https://github.com/scottvr/workq` in a virtual environment, and start your agent from a shell where it is active, so that workers find the `workq` command.
+
+To update, run `uv tool install --reinstall git+https://github.com/scottvr/workq`. Then copy `CLAIMS.md` and `BOOTSTRAP.md` into your repo again (step 1), because they change along with the commands. Update between tasks, not while a worker is running.
 
 ## 1. Write some tasks
 
@@ -43,7 +58,7 @@ gh api -X PUT 'repos/{owner}/{repo}/branches/work-queue/protection' --input - <<
 JSON
 ```
 
-GitHub may not offer branch protection for a private repo on a free plan.
+GitHub may not offer branch protection for a private repo on a free plan. workq works without it, but then nothing stops a mistaken push to either branch.
 
 ## 4. Start a worker
 
@@ -62,6 +77,16 @@ If the session does not recognize the type, restart it.
 Either way the worker still has a shell, so it could run an agent CLI from there. The prompt tells it not to, but nothing stops it.
 
 Give every worker a different ID. It will claim a task, do it, and open a pull request.
+
+Workers run many shell commands, so your agent may ask you to approve them. Each worker keeps its files in `.workers/<worker ID>/`.
+
+### On your own, with several agents
+
+Start as many workers as you have independent tasks and can afford, each with its own ID, such as `sam-1` and `sam-2`. They can share a machine and a GitHub account. Start with one, and add a second when the first has delivered.
+
+`workq status` shows who has which task and when their work last changed. `workq show` lists what is finished. If a worker dies, start another: the task becomes available when the claim runs out, an hour after it was last renewed unless you chose otherwise. A new worker with the same ID resumes the old one's task instead.
+
+The agent in your main session can also help you lead: ask it to draft tasks, launch the workers and review their pull requests. How much of that to hand over is up to you.
 
 ## 5. Review
 
