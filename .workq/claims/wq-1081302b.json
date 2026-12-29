@@ -1,0 +1,17 @@
+{
+  "task": "wq-1081302b",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Open and close sprints. `workq sprint open NAME` and `workq sprint close` do what Sprints in `workq-v0.md` describes. Each checks everything it needs before changing anything, and finishes the job when run again after a failure. Neither merges a pull request. Tests use local bare repos and a stand-in for `gh`, and cover a sprint that is already open, unfinished claims, changes on the default branch that merge cleanly and that conflict, failing repo tests, and a failure between each pair of steps.",
+  "base": "5c0a6b00c621aa594a0818822545d3bae9d96fe3",
+  "worker": "sim-d",
+  "attempt": "at-4301cd85",
+  "branch": "workq/wq-1081302b/at-4301cd85",
+  "expires_at": "2026-12-29T17:20:41Z",
+  "deadline": "2026-12-29T21:10:41Z",
+  "pr": null,
+  "reason": null,
+  "target": "main"
+}
