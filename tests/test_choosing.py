@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from tests.repos import clone, commit_file, copy_prepared, git, init_bare
+from tests.repos import clone, commit_file, copy_prepared, git, init_bare, link_script
 from workq import choosing, cli
 from workq.choosing import claim_task
 from workq.claims import (DEFAULT_DEADLINE, DEFAULT_LEASE, Claim, ClaimsError, LostRace, NotOwner,
@@ -23,7 +23,7 @@ LONG_AGO = datetime(2026, 1, 2, tzinfo=timezone.utc)
 
 # Answers `gh pr list` from gh.json beside it, and logs its arguments. With no gh.json it is
 # logged out.
-FAKE_GH = f"""#!{sys.executable}
+FAKE_GH = f"""#!{sys.executable} -IS
 import json, pathlib, sys
 here = pathlib.Path(__file__).parent
 args = sys.argv[1:]
@@ -59,8 +59,7 @@ class ChoosingTest(unittest.TestCase):
 
         self.bin = self.root / "bin"
         self.bin.mkdir()
-        (self.bin / "gh").write_text(FAKE_GH)
-        (self.bin / "gh").chmod(0o755)
+        link_script(self.bin / "gh", FAKE_GH)
         self.pulls()
         path = mock.patch.dict(os.environ,
                                {"PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"})

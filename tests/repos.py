@@ -5,6 +5,7 @@ once in each process and copied, and a commit that only sets the scene is writte
 """
 import functools
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -44,11 +45,12 @@ def init_bare(path, *options):
 
 
 def clone(remote, path):
-    """Clone `remote`, with an identity named after the clone and one commit checked out."""
+    """Clone `remote`, with an identity named after the clone and a commit of its own detached."""
     subprocess.run(["git", "clone", "--quiet", "--template=", str(remote), str(path)], check=True,
                    capture_output=True)
     _configure(path / ".git", f"user.name={path.name}", f"user.email={path.name}@example.invalid")
     git(path, "commit", "--quiet", "--allow-empty", "-m", "Start")
+    git(path, "checkout", "--quiet", "--detach")
 
 
 def _configure(git_dir, *settings):
@@ -69,15 +71,16 @@ def _prepared(prepare):
 def copy_prepared(prepare, root):
     """Fill `root` with a copy of what `prepare(directory)` makes, calling that only once.
 
-    Clones in it follow their remote to the copy.
+    Clones in it get the remotes beside them in the copy.
     """
     original = _prepared(prepare).name
     shutil.copytree(original, root, symlinks=True, dirs_exist_ok=True)
     for config in Path(root).glob("*/.git/config"):
         text = config.read_text(encoding="utf-8")
-        if original not in text:
-            raise ValueError(f"{config} does not name a remote below {original}")
-        config.write_text(text.replace(original, str(root)), encoding="utf-8")
+        text, count = re.subn(r"(?m)^(\s*url = ).*/", lambda found: f"{found[1]}{root}/", text)
+        if count != 1:
+            raise ValueError(f"{config} has {count} remotes, not 1")
+        config.write_text(text, encoding="utf-8")
 
 
 def commit_file(remote, branch, path, content):
@@ -97,3 +100,21 @@ def commit_file(remote, branch, path, content):
         f"M 100644 inline {path}\ndata {len(data)}\n".encode(), data, b"\nget-mark :1\n"))
     return subprocess.run(["git", "-C", str(remote), "fast-import", "--quiet"], input=stream,
                           check=True, capture_output=True).stdout.decode().strip()
+
+
+@functools.cache
+def _script(source):
+    directory = tempfile.TemporaryDirectory(prefix="workq-script-")
+    path = Path(directory.name, "script")
+    path.write_text(source, encoding="utf-8")
+    path.chmod(0o755)
+    return directory, path
+
+
+def link_script(path, source):
+    """Put an executable script at `path`, as a link to the one copy this process makes of it.
+
+    A Mac checks each new program when it is first run, which takes half a second.
+    """
+    path.unlink(missing_ok=True)
+    path.symlink_to(_script(source)[1])

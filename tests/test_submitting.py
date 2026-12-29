@@ -7,14 +7,14 @@ import unittest
 from unittest import mock
 
 from tests import test_choosing
-from tests.repos import git
+from tests.repos import git, link_script
 from workq import cli, submitting
 from workq.claims import LostRace, Queue
 from workq.github import GitHubError, PullRequests
 
 # Keeps pull requests in gh.json beside it, and logs its arguments. Like the real one, it refuses a
 # second open pull request from a branch, and one from a branch that was not pushed.
-FAKE_GH = f"""#!{sys.executable}
+FAKE_GH = f"""#!{sys.executable} -IS
 import json, pathlib, subprocess, sys
 here = pathlib.Path(__file__).parent
 args = sys.argv[1:]
@@ -52,7 +52,7 @@ TEXT = "Parse `v1.2` files. Tests cover both line endings."
 class SubmittingTest(test_choosing.ChoosingTest):
     def setUp(self):
         super().setUp()
-        (self.bin / "gh").write_text(FAKE_GH)
+        link_script(self.bin / "gh", FAKE_GH)
 
     def start(self, *, target="trunk", expired=False, text=TEXT, box=None):
         """Claim a task as bob and commit some work for it in the clone."""
