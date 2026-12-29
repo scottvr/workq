@@ -4,14 +4,31 @@ Starting `git` takes most of the suite's time. A kind of repo that many tests st
 once in each process and copied, and a commit that only sets the scene is written in one command.
 """
 import functools
+import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
 
 # Background upkeep and flushing to disk are of no use to a repo that lasts a second.
 _SETTINGS = ("gc.auto=0", "maintenance.auto=false", "receive.autoGC=false", "core.fsync=none")
+
+
+def _skip_wrapper():
+    """Make `git` start the real program, for the tests and for the code they test.
+
+    On a Mac, `git` on the PATH is a wrapper that looks for the installed tools each time, which
+    takes longer than most of the commands. Git says where its own programs are.
+    """
+    programs = subprocess.run(["git", "--exec-path"], check=True, capture_output=True,
+                              text=True).stdout.strip()
+    if sys.platform == "darwin" and os.access(os.path.join(programs, "git"), os.X_OK):
+        os.environ["PATH"] = programs + os.pathsep + os.environ["PATH"]
+
+
+_skip_wrapper()
 
 
 def git(directory, *args):
