@@ -1,0 +1,17 @@
+{
+  "task": "wq-0212fc8a",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Move finished tasks out of `TASKS.md`. As described under Finished tasks in `workq-v0.md`, `workq sprint close` moves checked boxes to `COMPLETED.md` in the sprint's final pull request, and a command does the same through a pull request in a repo without sprints. Unchecked boxes and all other text stay exactly as they were. A box that is checked but has no ID or no merged pull request stays where it is and is reported. Specify the format of an entry in `docs/CLAIMS.md`. Tests cover running it twice, a task whose text spans several paragraphs, and that claims, `workq status` and `workq claim` still behave after their boxes have moved.",
+  "base": "d86eb9abab1b5dc69df202596e05429c0f89240b",
+  "worker": "sim-b",
+  "attempt": "at-8b7a13ed",
+  "branch": "workq/wq-0212fc8a/at-8b7a13ed",
+  "expires_at": "2026-12-29T19:30:33Z",
+  "deadline": "2026-12-29T22:30:33Z",
+  "pr": null,
+  "reason": null,
+  "target": "main"
+}
