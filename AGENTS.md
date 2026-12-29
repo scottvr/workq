@@ -10,6 +10,7 @@
   `tests/test_<topic>.py`. Subcommands are discovered, so `workq/cli.py` needs no edit.
 - `gh`, already logged in, is the only way workq reaches the GitHub API. Never read, ask for, or store a GitHub token.
 - If a person must take several steps to start or finish a job, make it one command where possible: check everything first, and make it safe to run again after a failure.
+- A command that has actions, such as `workq prices`, shows the current state when run without one, and changes nothing.
 - The protocol is specified in `workq-v0.md`. If the code has to differ from it, change the brief in
   the same PR and say why.
 - In `TASKS.md`, leave a blank line between boxes. Two PRs that check touching lines conflict.
