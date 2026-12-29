@@ -1,0 +1,17 @@
+{
+  "task": "wq-73290f42",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Let commands share a clone. Two workq commands that run in the same clone at the same time can both update a ref such as `refs/workq/target`, and then one of them stops with `git fetch failed: error: cannot lock ref`. Several agents on one machine can cause this. Each command should finish with a correct result, and never act on a commit that the other one fetched for a different branch. A fetch that fails for another reason still fails at once with its own message. Tests run commands at the same time in one clone, and make the collision happen every time instead of relying on luck.",
+  "base": "83eb3b58cc47badaebc926630b98a6852a176b34",
+  "worker": "sim-b",
+  "attempt": "at-d0297744",
+  "branch": "workq/wq-73290f42/at-d0297744",
+  "expires_at": "2026-12-29T23:23:55Z",
+  "deadline": "2026-12-30T02:23:55Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/first"
+}
