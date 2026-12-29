@@ -8,7 +8,7 @@ Only tasks whose prerequisites are on `main` appear here. The rest are in the [v
 
 - [x] Read tasks from Markdown. `workq/tasks.py` turns the text of a TASKS.md into an ordered list of tasks, each with its heading path, normalized text, checked state, ID if tagged, and line number, as `docs/CLAIMS.md` defines them. Tests cover nested headings, plain and tagged boxes, tasks wrapped over several lines, LF and CRLF, duplicates, and boxes inside code fences and HTML comments, which are not tasks. <!-- workq:wq-860f36d3 -->
 
-- [ ] Read and change claim records. `workq/claims.py` loads every record from the `work-queue` branch of a remote and publishes one change as one fast-forward push: claim, renew, submit, pause, release. It takes the task's locator as input and does not parse TASKS.md. A change by a worker that no longer holds the attempt is refused. Tests use a local bare repo and show that when two clones claim the same task from the same tip exactly one succeeds, the loser sees the winner's record after refetching, and a worker returning after its expired claim was retaken cannot renew or submit.
+- [x] Read and change claim records. `workq/claims.py` loads every record from the `work-queue` branch of a remote and publishes one change as one fast-forward push: claim, renew, submit, pause, release. It takes the task's locator as input and does not parse TASKS.md. A change by a worker that no longer holds the attempt is refused. Tests use a local bare repo and show that when two clones claim the same task from the same tip exactly one succeeds, the loser sees the winner's record after refetching, and a worker returning after its expired claim was retaken cannot renew or submit. <!-- workq:wq-1ed4b318 -->
 
 ## Spending
 
