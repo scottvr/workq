@@ -1,0 +1,16 @@
+{
+  "task": "wq-b18131e6",
+  "state": "claimed",
+  "heading": [
+    "Spending"
+  ],
+  "text": "Reconcile calls whose cost is unknown. `workq ledger` lists the open reservations, and `workq ledger settle ID USD` closes one at what the provider's own records say it cost, 0 if it was not billed. Until then each one counts in full, and a rejected key or a rate limit leaves one behind. Settling an unknown or already settled reservation at another cost is refused with a clear message. Tests show that a settled reservation frees its room under both caps.",
+  "base": "96366abb7aaebf8fb40f4298e06ec2a85ee566fa",
+  "worker": "sim-b",
+  "attempt": "at-d34e8d22",
+  "branch": "workq/wq-b18131e6/at-d34e8d22",
+  "expires_at": "2026-12-29T17:58:38Z",
+  "deadline": "2026-12-29T20:58:38Z",
+  "pr": null,
+  "reason": null
+}
