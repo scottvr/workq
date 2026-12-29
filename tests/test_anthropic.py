@@ -14,7 +14,7 @@ from unittest import mock
 from workq import anthropic, cli
 from workq.anthropic import ADDED_TOKENS, AnthropicAdapter, ApiError
 from workq.backend import Backend, BoundExceeded, CallFailed, CannotBound, Unsettled
-from workq.ledger import Ledger
+from workq.ledger import Ledger, OverCap
 
 KEY = "sk-ant-not-a-real-key"
 HELLO = {"max_tokens": 100, "messages": [{"role": "user", "content": "Hi"}]}
@@ -33,7 +33,10 @@ def error(kind, message):
 
 
 class ServerTest(unittest.TestCase):
-    """A local stand-in for the API. It gives `answer`, and lists requests in `received`."""
+    """A local stand-in for the API. It lists requests in `received`, and gives `answer`.
+
+    `answer` is a status and a body, or a function that returns them for a request's body.
+    """
 
     def setUp(self):
         self.received = received = []
@@ -46,7 +49,8 @@ class ServerTest(unittest.TestCase):
                 received.append((self.path, dict(self.headers), json.loads(body)))
                 if test.answer is None:  # hang up without a reply
                     return
-                status, answer = test.answer
+                answer = test.answer
+                status, answer = answer(received[-1][2]) if callable(answer) else answer
                 self.send_response(status)
                 if status == 307:
                     self.send_header("location", "/elsewhere")
@@ -110,7 +114,35 @@ class BoundTest(unittest.TestCase):
             request = {**HELLO, "messages": [*HELLO["messages"],
                                              {"role": "assistant", "content": [block]}]}
             with self.subTest(block["type"]):
-                self.assertEqual(self.bound(request), Decimal("0.2005"))
+                # Priced as written to the cache, which may happen without being asked for.
+                self.assertEqual(self.bound(request), Decimal("0.2505"))
+
+    def test_input_that_may_be_written_to_the_cache_costs_more(self):
+        full = self.with_content("x" * 10**6)
+        text = {"type": "text", "text": "x" * 10**6}
+        five, hour = ({"cache_control": {"type": "ephemeral", "ttl": ttl}} for ttl in ("5m", "1h"))
+        default = {"cache_control": {"type": "ephemeral"}}
+        result = {"type": "tool_result", "tool_use_id": "t", "content": [{**text, **hour}]}
+        tool = {"name": "t", "input_schema": {}}
+        for request, cost in (({**full, "cache_control": None}, "0.2005"),
+                              ({**full, **default}, "0.2505"), ({**full, **five}, "0.2505"),
+                              ({**full, **hour}, "0.4005"),
+                              ({**full, "tools": [{**tool, **five}]}, "0.2505"),
+                              ({**full, "system": [{**text, **hour}]}, "0.4005"),
+                              (self.with_content([{**text, **five}]), "0.2505"),
+                              (self.with_content([result]), "0.4005"),
+                              ({**self.with_content([{**text, **hour}]), **five}, "0.4005")):
+            with self.subTest(cost):
+                self.assertEqual(self.bound(request), Decimal(cost))
+
+    def test_a_cache_marker_without_a_known_price_is_declined(self):
+        thinking = {"type": "thinking", "thinking": "", "signature": "x"}
+        for marker in ({}, {"type": "persistent"}, {"type": "ephemeral", "ttl": "24h"}, "ephemeral",
+                       {"type": "ephemeral", "ttl": ["5m"]}, {"type": "ephemeral", "scope": "x"}):
+            with self.subTest(marker):
+                self.assert_declined({**HELLO, "cache_control": marker})
+        self.assert_declined(self.with_content(
+            [{**thinking, "cache_control": {"type": "ephemeral"}}]))
 
     def test_a_workspace_may_default_to_us_only_inference(self):
         body = json.dumps({**HELLO, "model": "claude-opus-5-6"})
@@ -150,14 +182,11 @@ class BoundTest(unittest.TestCase):
         self.assert_declined({"messages": HELLO["messages"]})
 
     def test_features_whose_cost_is_not_covered_are_declined(self):
-        cached = {"cache_control": {"type": "ephemeral"}}
-        for extra in (cached, {"speed": "fast"}, {"stream": True}, {"service_tier": "auto"},
+        for extra in ({"speed": "fast"}, {"stream": True}, {"service_tier": "auto"},
                       {"container": "c"}, {"fallbacks": []}, {"inference_geo": "eu"},
                       {"output_config": {"format": {"type": "json_schema"}}},
                       {"tools": [{"type": "web_search_20260318", "name": "web_search"}]},
-                      {"tools": [{"name": "t", "input_schema": {}, **cached}]},
-                      {"tools": [{"name": "t", "input_schema": {}, "strict": True}]},
-                      {"system": [{"type": "text", "text": "x", **cached}]}):
+                      {"tools": [{"name": "t", "input_schema": {}, "strict": True}]}):
             with self.subTest(extra):
                 self.assert_declined({**HELLO, **extra})
 
@@ -194,13 +223,42 @@ class SendTest(ServerTest):
             with self.subTest(tokens):
                 self.assertEqual(self.adapter("claude-haiku-5-5").send(HELLO).cost, Decimal(cost))
 
+    def test_cache_writes_and_reads_have_their_own_prices(self):
+        usage = {"input_tokens": 1000, "output_tokens": 0, "cache_read_input_tokens": 10_000,
+                 "cache_creation_input_tokens": 3000, "inference_geo": "global",
+                 "cache_creation": {"ephemeral_5m_input_tokens": 2000,
+                                    "ephemeral_1h_input_tokens": 1000}}
+        # Input counts as 1000 + 1.25 * 2000 + 2 * 1000 = 5500 tokens, and then the reads.
+        for model, geo, cost in (("claude-haiku-4-5", "global", "0.0065"),
+                                 ("claude-opus-5-6", "global", "0.024"),
+                                 ("claude-opus-5-6", "us", "0.0264"),
+                                 ("claude-fable-5-1", "global", "0.0575"),
+                                 ("claude-fable-5", "global", "0.065")):
+            self.answer = 200, reply(model, **{**usage, "inference_geo": geo})
+            with self.subTest(model, geo=geo):
+                self.assertEqual(self.adapter(model).send(HELLO).cost, Decimal(cost))
+
+    def test_cached_input_counts_towards_a_long_prompt(self):
+        for read, cost in ((99_000, "0.00109"), (99_001, "0.00545005")):
+            self.answer = 200, reply("claude-haiku-5-5", input_tokens=1000, output_tokens=0,
+                                     cache_read_input_tokens=read, inference_geo="global")
+            with self.subTest(read):
+                self.assertEqual(self.adapter("claude-haiku-5-5").send(HELLO).cost, Decimal(cost))
+
+    def test_cache_writes_of_unknown_lifetime_are_left_unsettled(self):
+        for written in (None, {}, {"ephemeral_5m_input_tokens": 9},
+                        {"ephemeral_5m_input_tokens": "10"}):
+            self.answer = 200, reply(cache_creation_input_tokens=10, cache_creation=written)
+            with self.subTest(written), self.assertRaises(Unsettled) as caught:
+                self.call(self.adapter())
+            self.assertIsInstance(caught.exception.__cause__, ApiError)
+
     def test_an_alias_may_be_answered_by_its_dated_model(self):
         self.answer = 200, reply("claude-haiku-4-5-20251001")
         self.call(self.adapter())
 
     def test_a_charge_that_was_not_asked_for_is_left_unsettled(self):
-        for change in ({"cache_read_input_tokens": 1}, {"cache_creation_input_tokens": 1},
-                       {"server_tool_use": {"web_search_requests": 1}}, {"speed": "fast"},
+        for change in ({"server_tool_use": {"web_search_requests": 1}}, {"speed": "fast"},
                        {"service_tier": "priority"}, {"model": "claude-opus-5-6"},
                        {"input_tokens": None}, {"output_tokens": -1}):
             self.answer = 200, reply(**change)
@@ -249,6 +307,123 @@ class SendTest(ServerTest):
             self.call(self.adapter(base_url=url))
         self.assertEqual(caught.exception.cost, 0)
         self.assertEqual(self.ledger.unsettled(), [])
+
+
+class ThinkingTest(ServerTest):
+    """Thinking sent back is bounded by what the reply it came from was billed."""
+
+    def replied(self, adapter, *blocks, output_tokens=1000):
+        """Have the adapter return these blocks, and return them as an assistant message."""
+        answer = reply(output_tokens=output_tokens)
+        answer["content"] = list(blocks)
+        self.answer = 200, answer
+        return {"role": "assistant", "content": adapter.send(HELLO).output["content"]}
+
+    def tokens(self, adapter, *messages):
+        """The input tokens in a bound, over those of the same request without its thinking."""
+        def bound(messages):
+            request = {**HELLO, "messages": [*HELLO["messages"], *messages]}
+            return adapter.bound({**request, "cache_control": {"type": "ephemeral"}})
+        bare = [{**message, "content": [{"type": "text"} if "text" not in block else block
+                                        for block in message["content"]]} for message in messages]
+        return (bound(messages) - bound(bare)) * 10**6 / Decimal("1.25")
+
+    def thinking(self, signature, text=""):
+        return {"type": "thinking", "thinking": text, "signature": signature}
+
+    def test_a_reply_counts_once_however_many_blocks_and_bytes_it_has(self):
+        adapter = self.adapter()
+        message = self.replied(adapter, self.thinking("a" * 9000, "summary"), self.thinking("b"),
+                               {"type": "redacted_thinking", "data": "c" * 9000})
+        extra = self.tokens(adapter, message)
+        self.assertGreaterEqual(extra, 1000)
+        self.assertLess(extra, 1050)  # what is left of the blocks' JSON
+
+    def test_replies_and_repeated_blocks_add_up(self):
+        adapter = self.adapter()
+        first = self.replied(adapter, self.thinking("a"), self.thinking("b"))
+        second = self.replied(adapter, self.thinking("c"), output_tokens=5000)
+        self.assertGreaterEqual(self.tokens(adapter, first, second), 6000)
+        self.assertGreaterEqual(self.tokens(adapter, first, first, second), 7000)
+
+    def test_the_same_block_in_two_replies_counts_as_the_longer(self):
+        for lengths in ((1000, 5000), (5000, 1000)):
+            adapter = self.adapter()
+            for length in lengths:
+                message = self.replied(adapter, self.thinking("a"), output_tokens=length)
+            with self.subTest(lengths):
+                self.assertGreaterEqual(self.tokens(adapter, message), 5000)
+
+    def test_thinking_that_cannot_be_traced_is_bounded_by_the_context_window(self):
+        adapter = self.adapter()
+        known = self.replied(adapter, self.thinking("a"), self.thinking("", "unsigned"))
+        block = known["content"][0]
+        for name, sender, blocks in (
+                ("another adapter", self.adapter(), [block]),
+                ("changed", adapter, [{**block, "thinking": "more"}]),
+                ("one unknown", adapter, [block, self.thinking("z")]),
+                ("unsigned", adapter, [known["content"][1]])):
+            request = {**HELLO, "messages": [*HELLO["messages"],
+                                             {"role": "assistant", "content": blocks}]}
+            with self.subTest(name):
+                self.assertEqual(sender.bound(request), Decimal("0.2505"))
+
+    def test_a_tool_loop_fits_a_small_cap(self):
+        model, thought, turns = "claude-opus-5-6", 2000, 6
+        cached = 0
+
+        def answer(body):
+            # Bill what the API would: the full thinking, which the request shows only encrypted.
+            nonlocal cached
+            turn = sum(message["role"] == "assistant" for message in body["messages"])
+            shown = json.dumps(body["messages"], default=str)
+            signatures = sum(len(block["signature"]) for message in body["messages"]
+                             if isinstance(message["content"], list)
+                             for block in message["content"] if block["type"] == "thinking")
+            prompt = 1000 + (len(shown) - signatures) // 4 + thought * turn
+            read, cached = cached, prompt
+            message = reply(model, input_tokens=0, output_tokens=thought + 200,
+                            cache_read_input_tokens=read, cache_creation_input_tokens=prompt - read,
+                            cache_creation={"ephemeral_5m_input_tokens": prompt - read,
+                                            "ephemeral_1h_input_tokens": 0},
+                            output_tokens_details={"thinking_tokens": thought})
+            message["content"] = [
+                self.thinking(f"{turn}" * thought * 5),
+                {"type": "tool_use", "id": f"toolu_{turn}", "name": "read", "input": {"n": turn},
+                 "caller": {"type": "direct"}}]
+            message["stop_reason"] = "tool_use"
+            return 200, message
+
+        def backend(attempt):
+            return Backend(self.adapter(model), ledger, repo="o/r", task="wq-1", attempt=attempt,
+                           base="abc", daily_cap=100, task_cap="0.75")
+
+        self.answer = answer
+        ledger = Ledger(self.state / "ledger.sqlite3")
+        worker = backend("at-1")
+        request = {"max_tokens": 4000, "cache_control": {"type": "ephemeral"},
+                   "tools": [{"name": "read", "input_schema": {"type": "object"}}],
+                   "messages": [{"role": "user", "content": "Read them all."}]}
+        spent = 0
+        for turn in range(turns):
+            bound = worker.adapter.bound(request)
+            done = worker.call(request)
+            spent += done.cost
+            # The bound would have held if the cache had expired and all of it was written again.
+            prompt = done.usage["cache_read_input_tokens"] + done.usage[
+                "cache_creation_input_tokens"]
+            self.assertGreaterEqual(bound, (prompt * 5 + 4000 * 20) * Decimal("1.1") / 10**6)
+            request["messages"] += [
+                {"role": "assistant", "content": done.output["content"]},
+                {"role": "user", "content": [{"type": "tool_result", "content": "line\n" * 100,
+                                              "tool_use_id": f"toolu_{turn}"}]}]
+        self.assertEqual(len(self.received), turns)
+        self.assertEqual(ledger.unsettled(), [])
+        self.assertLess(spent, Decimal("0.75"))
+        # The same history costs a whole context window to an adapter that did not see it.
+        with self.assertRaises(OverCap):
+            backend("at-2").call(request)
+        self.assertEqual(len(self.received), turns)
 
 
 class KeyTest(unittest.TestCase):
