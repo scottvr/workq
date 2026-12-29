@@ -82,7 +82,8 @@ def plan_setup(queue, pulls, github):
         report, offered = None, False
     rules = _rules(github, default)
     _plan_files(plan, queue, pulls, base, direct=base is None or report is None and not rules)
-    _plan_queue(plan, queue, github)
+    queue_rules = _rules(github, queue.branch)
+    _plan_queue(plan, queue, queue_rules)
     if not offered:
         plan.notes.append(_not_offered(default, queue.branch))
         return plan
@@ -98,7 +99,7 @@ def plan_setup(queue, pulls, github):
         plan.notes.append(f"the protection of {default} does not require pull requests, so anyone "
                           "who can claim a task can also push there. workq leaves your settings "
                           "alone; change them on GitHub")
-    _plan_queue_protection(plan, queue, github)
+    _plan_queue_protection(plan, queue, github, queue_rules)
     return plan
 
 
@@ -169,8 +170,8 @@ def _propose(plan, queue, pulls, base, files, commit, names):
                            "replaced.\n")
 
 
-def _plan_queue(plan, queue, github):
-    blocking = sorted(_rules(github, queue.branch) & _NO_PUSH)
+def _plan_queue(plan, queue, rules):
+    blocking = sorted(rules & _NO_PUSH)
     if blocking:
         raise SetupError(f"a ruleset stops pushes to {queue.branch}, which is how tasks are "
                          f"claimed ({', '.join(blocking)}). Exclude that branch from it on GitHub")
@@ -183,10 +184,10 @@ def _plan_queue(plan, queue, github):
     plan.steps.append(Step(f"create {queue.branch}, the branch that holds claims", create))
 
 
-def _plan_queue_protection(plan, queue, github):
+def _plan_queue_protection(plan, queue, github, rules):
     branch = queue.branch
     report = github.protection_report(branch)
-    if report is None and not {"deletion", "non_fast_forward"} <= _rules(github, branch):
+    if report is None and not {"deletion", "non_fast_forward"} <= rules:
         plan.steps.append(Step(f"protect {branch}: block force pushes and deletion",
                                functools.partial(_protect, github, branch, False,
                                                  _not_offered(plan.default, branch))))

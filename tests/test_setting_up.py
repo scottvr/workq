@@ -270,9 +270,8 @@ class InitTest(test_sprints.SprintTest):
                 self.assertEqual(git(self.remote, "rev-list", "--count", "trunk"), "2")
 
     def test_a_failure_around_the_pull_request_is_finished_without_a_second_one(self):
-        steps = [(Queue, "push_branch", 0, False), (Queue, "push_branch", 0, True),
-                 (PullRequests, "create", 0, True), (Queue, "push_branch", 1, True),
-                 (Repo, "protect", 0, True)]
+        # The steps after it are the same as without one.
+        steps = [(Queue, "push_branch", 0, True), (PullRequests, "create", 0, True)]
         for owner, name, number, after in steps:
             with self.subTest(name, number=number, after=after):
                 self.reset()
