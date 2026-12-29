@@ -25,6 +25,10 @@ workq status --repo owner/project
 
 The worker polls GitHub, picks an eligible task at random, and runs one attempt at a time. Status joins the default-branch checkboxes, live claims, and submitted PRs. An add command is optional. Editing Markdown must always suffice.
 
+**One command per job.** When a person has to take several steps to start or finish something in workq, those steps belong in a single command where possible. It checks what it needs before changing anything, and running it again after a failure finishes the job without repeating work.
+
+**Requirements.** For now, workq needs Python 3.11 or later, `git`, and the GitHub CLI `gh`, logged in as the person running it. workq uses that login and never asks for or stores a GitHub token. Contributors need write access to the repo, because a claim is a push. Maintainer commands that protect branches need admin access. A command that needs `gh` says so clearly when it is missing, logged out, or lacks the access.
+
 ## Shared state and ownership
 
 The record format and the exact rules are in [docs/CLAIMS.md](docs/CLAIMS.md).
@@ -42,9 +46,10 @@ Give each task a stable ID carried in a trailing HTML comment. To support ordina
 A sprint is a batch of independent tasks that reaches the default branch as one pull request. The maintainer can review the finished batch as a whole, and unfinished work stays off the default branch.
 
 - **The target branch** is where workers read `TASKS.md`, take their base commit, and send their pull requests. `.workq/config.json` on `work-queue` names it: `{"target": "sprint/first"}`. Without that file, the target is the default branch. A `target` of `null` offers no work.
-- **Opening.** The maintainer branches from the default branch, puts the sprint's tasks in `TASKS.md`, protects the branch like the default branch, and sets the target.
+- **One at a time.** There is one target, so a new sprint opens only after the last one has closed.
+- **Opening.** `workq sprint open NAME` creates `sprint/NAME` from the default branch, protects it the same way, and sets the target. The maintainer then publishes the sprint's tasks to its `TASKS.md`.
 - **During.** A claim records its target, so an attempt finishes against the branch it started from even if the target changes. A proposed follow-up joins the sprint when its pull request is merged, if it can be worked on its own. Otherwise the maintainer holds it for a later sprint.
-- **Closing.** The maintainer sets the target to `null`, waits for or releases what is still claimed or submitted, and opens a pull request from the sprint branch to the default branch. Unchecked boxes stay in `TASKS.md` for the next sprint.
+- **Closing.** `workq sprint close` sets the target to `null` so that nothing new is claimed, and lists what is still claimed or submitted. Once nothing is, it brings any changes on the default branch into the sprint branch, runs the repo's tests on the result, and opens the pull request to the default branch. Merging that is the maintainer's decision. Unchecked boxes stay in `TASKS.md` for the next sprint.
 
 Work that depends on the current sprint waits for the next one. Until the commands support this, everything targets the default branch.
 
@@ -80,6 +85,9 @@ Enforce per-task and daily limits locally before each model call. Use a durable 
 - The first metered API adapter, for Anthropic, with calls bounded before they are sent. Needs the backend interface. Publish it as soon as that lands, so that accounting can be checked against real charges early. A second adapter, for OpenAI, follows once the first has handled real calls.
 - Run a claimed task in an isolated checkout at the recorded base. Capture the deliverables and verification results, and keep provider credentials out of the agent's checkout and environment. Needs the backend interface.
 - `workq submit`: push, open the PR, and record it. Reconcile after a crash following PR creation, a PR closed without merging, and a stale worker returning after reassignment. Needs the claim commands and the TASKS.md editor.
+- `workq sprint open` and `workq sprint close`, as described under Sprints. Needs the claim commands.
+- `workq init`: set up a repo in one step, replacing the manual setup in `docs/quickstart/`. It adds the starter files, creates `work-queue`, and protects both branches. Needs the claim commands.
+- `workq reject PR --reason`: close a result without merging and release or pause its task. Needs the claim commands.
 - Local policy: the owner's trusted repos, task publishers, backend, and caps, read from a file outside any repo. Needs the ledger.
 
 **Stage 4: the worker.**
