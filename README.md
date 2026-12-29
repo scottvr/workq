@@ -25,7 +25,9 @@ Claude Code can act as the lead: set up the repo, help you write tasks, start th
 
 > Act as the lead for this repo. Follow the prompt at the end of https://raw.githubusercontent.com/scottvr/workq/main/docs/LEAD.md. I know that workq is still being built. Ask me before you publish tasks, and leave merging to me. Run at most two workers at a time.
 
-[That page](docs/LEAD.md) says how to decide what to hand over, and how to keep your API keys out of it.
+Using something else? [This is what it needs to be able to do](docs/LEAD.md#with-another-agent), and we would like to hear how you set it up.
+
+[The same page](docs/LEAD.md) says how to decide what to hand over, and how to keep your API keys out of it.
 
 ## When something breaks
 

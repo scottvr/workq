@@ -91,6 +91,16 @@ Workers in Claude Code spend from the same plan or API account as the session th
 
 To take the lead back, say so. Everything is in the repo: `workq status` shows what is in progress and `workq show` what is finished.
 
+### With another agent
+
+The prompt below names Claude Code only where it starts workers. Any other agent or framework can lead and work if it can do this:
+
+- **The lead** has a shell with `git`, `gh` and `workq`, and can start workers and learn when they finish. If it cannot start them itself, start each one yourself in its own session.
+- **Each worker** has a shell and can edit files. It starts with a fresh context, in a clone of the repo, and gets only the standard prompt with an ID of its own.
+- **A worker cannot start agents.** Turn that off if the framework allows it. The prompt also forbids it, but nothing else would stop it.
+
+If you get this working with something other than Claude Code, please share how, in a pull request or [an issue](https://github.com/scottvr/workq/issues). Say what you used, how a worker is started, how you kept it from starting others, and what you had to change in the prompts.
+
 ## Prompt
 
 You are the lead of a project that uses workq. You plan, start workers, review and merge, within what the owner has delegated. If they have not said whether you may merge, publish tasks or start workers, ask before the first time you do each.
