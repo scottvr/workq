@@ -32,6 +32,10 @@ workq status
 
 The worker, which is not built yet, polls GitHub, picks an eligible task at random, and runs one attempt at a time. Status runs in a clone of the repo, like the claim commands, and joins the target branch's checkboxes, live claims, and submitted PRs. An add command is optional. Editing Markdown must always suffice.
 
+**Steps.** Boxes nested in another box are ordered steps of one task. One worker does them all under one claim, and delivers them in one pull request. This is for work whose parts build on each other, where a second worker would first have to learn what the first one knew. Steps go one level deep. The rules are in [docs/CLAIMS.md](docs/CLAIMS.md#tasks-and-steps).
+
+**Tasks that need others.** Every eligible task can be worked on by itself, in any order. One that depends on others lists them on a line that starts with `Needs:`, by the name in parentheses at the start of their text or by ID. It is waiting, a state of its own beside those above, and becomes eligible when all of them are finished on the target branch, whoever did them. The rules are in [docs/CLAIMS.md](docs/CLAIMS.md#tasks-that-need-other-tasks).
+
 **One command per job.** When a person has to take several steps to start or finish something in workq, those steps belong in a single command where possible. It checks what it needs before changing anything, and running it again after a failure finishes the job without repeating work.
 
 **A bare command shows the state.** A command that has actions, such as `workq prices` or `workq sprint`, shows how things stand when it is run without one. Only its actions change anything.
@@ -52,22 +56,23 @@ Give each task a stable ID carried in a trailing HTML comment. To support ordina
 
 ## Sprints
 
-A sprint is a batch of independent tasks that reaches the default branch as one pull request. The maintainer can review the finished batch as a whole, and unfinished work stays off the default branch.
+A sprint is a batch of tasks that reaches the default branch as one pull request. The maintainer can review the finished batch as a whole, and unfinished work stays off the default branch.
 
 - **The target branch** is where workers read `TASKS.md`, take their base commit, and send their pull requests. `.workq/config.json` on `work-queue` names it: `{"target": "sprint/first"}`. Without that file, the target is the default branch. A `target` of `null` offers no work.
 - **One at a time.** There is one target, so a new sprint opens only after the last one has closed: nothing is still claimed or submitted on it, and its pull request, if it has one, is merged or closed. If the maintainer closed it without merging, the next sprint starts without that work.
 - **Opening.** `workq sprint open NAME` creates `sprint/NAME` from the default branch, protects it the same way, and sets the target. A name is used once. Protection by rulesets is not copied: if one covers the default branch but not `sprint/NAME`, the command stops and says so. The maintainer then publishes the sprint's tasks to its `TASKS.md`.
-- **During.** A claim records its target, so an attempt finishes against the branch it started from even if the target changes. A proposed follow-up joins the sprint when its pull request is merged, if it can be worked on its own. Otherwise the maintainer holds it for a later sprint.
+- **During.** A claim records its target, so an attempt finishes against the branch it started from even if the target changes. A proposed follow-up joins the sprint when its pull request is merged. If it depends on tasks that are not finished, it has to list them.
 - **Closing.** `workq sprint close` sets the target to `null` so that nothing new is claimed, and lists what is still claimed or submitted. A paused task does not hold it up. Once nothing is left, it merges the sprint and the default branch on a separate branch, `sprint-close/NAME`, moves the finished tasks to `COMPLETED.md`, runs the repo's tests on the result, and opens the pull request to the default branch from there. The sprint branch is protected like the default branch, so the merge cannot be pushed to it. If the two conflict, the maintainer merges the default branch into the sprint through a pull request and runs the command again. Merging the final pull request is the maintainer's decision. The test command is given as `--test COMMAND` and is never read from the repo or the queue, because it runs on the maintainer's machine. Unchecked boxes stay in `TASKS.md` for the next sprint.
+- **Listing.** `workq sprint` shows the open sprint with how many of its tasks are in each state, a closing one with what it is waiting for, and past ones with their pull requests. Which sprints there were comes from the history of `.workq/config.json`, because a sprint with nothing to deliver has no pull request. A finished task counts toward the sprint it was claimed from.
 - **Editing tasks.** While a sprint is open, its tasks are edited only on its own branch. Changing or adding beside them on the default branch conflicts when the sprint is delivered. Ideas for later go in a separate section on the default branch, where workers will not claim them.
 
-Work that depends on the current sprint waits for the next one. Until the first sprint opens, everything targets the default branch.
+Work that depends on a task in the current sprint can be in the same sprint, if it lists that task as needed. Work that depends on the sprint as a whole waits for the next one. Until the first sprint opens, everything targets the default branch.
 
 ## Finished tasks
 
 Checked boxes would pile up in `TASKS.md`, which every worker reads. So they move to `COMPLETED.md`, grouped by sprint, each with its ID, pull request, worker and merge date. A checked box without an ID or a merged pull request stays and is reported. `workq sprint close` does this as part of the sprint's final pull request, and `workq tidy` does it through a pull request in a repo without an open sprint. Nothing else writes that file, so results never conflict over it. The format is in [docs/CLAIMS.md](docs/CLAIMS.md#finished-tasks).
 
-`workq show` lists finished tasks, and `workq show ID` shows one in full, including its earlier attempts. It combines `COMPLETED.md`, the claim records and GitHub.
+`workq show` lists finished tasks, and `workq show ID` shows one in full, including its earlier attempts. With `--reverse`, either list is in the opposite order. It combines `COMPLETED.md`, the claim records and GitHub.
 
 ## Submission and recovery
 
@@ -91,7 +96,7 @@ Reported costs are kept only on `work-queue`, never on the default branch or in 
 
 `TASKS.md` is the live list. These are the tasks in the order they can be published. A stage goes into `TASKS.md` when everything it needs has been merged, and individual tasks can go earlier if their own prerequisites are in. Use a fake backend for coordination and spend tests.
 
-**Built so far:** stages 1 and 2, and from stage 3 the Anthropic adapter, `submit`, `sprint`, `reject`, `tidy`, `show` and `COMPLETED.md`. **Not built:** the isolated checkout for a run, local policy, and the worker. `workq --help` lists the commands there are. Added along the way: `workq ledger`, `workq prices` and `workq check-backend`.
+**Built so far:** stages 1 and 2, and from stage 3 both API adapters, `submit`, `sprint`, `init`, `reject`, `tidy`, `show` and `COMPLETED.md`. **Not built:** the isolated checkout for a run, local policy, and the worker. `workq --help` lists the commands there are. Added along the way: `workq ledger`, `workq prices` and `workq check-backend`.
 
 **Stage 1: independent pieces.** Read tasks from Markdown. Read and change claim records. Reserve spending before it happens.
 
@@ -100,15 +105,15 @@ Reported costs are kept only on `work-queue`, never on the default branch or in 
 - Edit TASKS.md: check a box, add an ID comment, or insert a follow-up beneath a task, leaving every other byte unchanged. Needs the task reader.
 - `workq claim`, `renew`, `pause` and `release`, including the target branch described under Sprints. `claim` applies the selection rules in `docs/CLAIMS.md`, including duplicates, expired claims with an open PR, and records that lost their box. Needs the task reader and claims.
 - The backend interface and a fake backend. Every call goes through the ledger, and a call that cannot be bounded is declined. Needs the ledger.
-- `workq status`: which unchecked tasks are available, running, awaiting review, or paused, and why. Needs the claim commands.
+- `workq status`: which unchecked tasks are available, waiting, running, awaiting review, or paused, and why. Needs the claim commands.
 
 **Stage 3: one complete attempt.**
 
 - The first metered API adapter, for Anthropic, with calls bounded before they are sent. Needs the backend interface. Publish it as soon as that lands, so that accounting can be checked against real charges early. A second adapter, for OpenAI and anything that speaks its Chat Completions API, such as a gateway or a local server, follows once the first has handled real calls. [docs/BACKENDS.md](docs/BACKENDS.md) says how to use both.
 - Run a claimed task in an isolated checkout at the recorded base. Capture the deliverables and verification results, and keep provider credentials out of the agent's checkout and environment. Needs the backend interface.
 - `workq submit`: push, open the PR, and record it. Reconcile after a crash following PR creation, a PR closed without merging, and a stale worker returning after reassignment. Needs the claim commands and the TASKS.md editor.
-- `workq sprint open` and `workq sprint close`, as described under Sprints. Needs the claim commands.
-- `workq init`: set up a repo in one step, replacing the manual setup in `docs/quickstart/`. It adds the starter files, creates `work-queue`, and protects both branches. Needs the claim commands.
+- `workq sprint`, `workq sprint open` and `workq sprint close`, as described under Sprints. Needs the claim commands.
+- `workq init`: set up a repo in one step, replacing the manual setup in `docs/quickstart/`. It adds the starter files, creates `work-queue`, and protects both branches, after showing the plan and asking. The files are pushed straight to a default branch that is not protected yet, and go through a pull request otherwise. Existing files and existing protection are left alone. Needs the claim commands.
 - `workq reject PR --reason`: close a result without merging and release or pause its task. Needs the claim commands.
 - `COMPLETED.md` and `workq show`, as described under Finished tasks. Need the sprint commands and the claim commands.
 - Local policy: the owner's trusted repos, task publishers, backend, and caps, read from a file outside any repo. Needs the ledger.

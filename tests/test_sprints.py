@@ -1,5 +1,6 @@
 """Opening and closing sprints, against a local bare repo and a stand-in for `gh`."""
 import contextlib
+import io
 import json
 import os
 import shutil
@@ -52,15 +53,22 @@ else:
     assert args[0] == "api" and args[2] == "--method", args
     where = args[1].removeprefix("repos/{{owner}}/{{repo}}")
     if not where:
-        print(json.dumps({{"permissions": {{"admin": state["admin"]}}}}))
+        print(json.dumps({{"permissions": {{"admin": state["admin"]}}, "default_branch": "trunk"}}))
+    elif not state.get("plan_protects", True):
+        sys.exit("gh: Upgrade to GitHub Pro or make this repository public to enable this feature. "
+                 "(HTTP 403)")
     elif where.startswith("/rules/branches/"):
         branch = unquote(where.removeprefix("/rules/branches/").split("?")[0])
         print(json.dumps([{{"type": "deletion", "ruleset_id": number}}
-                          for number in state["rulesets"].get(branch, [])]))
+                          for number in state["rulesets"].get(branch, [])]
+                         + [{{"type": name, "ruleset_id": 1}}
+                            for name in state.get("rules", {{}}).get(branch, [])]))
     else:
         branch, _, rest = where.removeprefix("/branches/").partition("/protection")
         assert "/" not in branch, branch
         branch = unquote(branch)
+        if not (path.parent.parent / "remote.git/refs/heads" / branch).exists():
+            sys.exit("gh: Branch not found (HTTP 404)")
         if args[3] == "PUT":
             state["protection"][branch] = json.load(sys.stdin)
         elif args[3] == "POST":
@@ -536,6 +544,170 @@ class CloseTest(SprintTest):
         self.assertEqual(self.close()[0], 0)
         self.assertEqual(self.read_config(),
                          {"target": None, "later": [1], "closing": "sprint/first"})
+
+
+
+class ListTest(SprintTest):
+    opened_already = True
+
+    def show(self, *options, code=0):
+        """Return what `workq sprint` prints, as data with --json."""
+        result, out, err = self.workq("sprint", *options)
+        self.assertEqual(result, code, err)
+        return json.loads(out) if "--json" in options else out
+
+    def past(self, *options):
+        return [sprint["branch"] for sprint in self.show("--json", *options)["past"]]
+
+    def submitted(self, text, number, state):
+        claim = self.hold(text, target="sprint/first")
+        self.queue.submit(claim.task, claim.attempt, number)
+        self.pull(claim.branch, state, number)
+        return claim
+
+    def boxes(self, *boxes):
+        with mock.patch.dict(os.environ, {"MERGING": "1"}):
+            self.tasks(*boxes, branch="sprint/first")
+
+    def test_tasks_of_the_open_sprint_are_counted_by_state(self):
+        done, merged = (self.submitted(text, number, "MERGED")
+                        for text, number in (("Done.", 12), ("Also done.", 13)))
+        earlier = self.hold("Earlier.")  # finished before the sprint, on the default branch
+        self.queue.submit(earlier.task, earlier.attempt, 11)
+        self.pull(earlier.branch, "MERGED", 11)
+        self.hold("Running.", target="sprint/first")
+        self.submitted("In review.", 14, "OPEN")
+        paused = self.hold("Paused.", target="sprint/first")
+        self.queue.pause(paused.task, paused.attempt, "Stuck.")
+        self.boxes(f"- [x] Done. <!-- workq:{done.task} -->", "- [x] Also done.",
+                   f"- [x] Earlier. <!-- workq:{earlier.task} -->", "- [x] By hand.",
+                   "- [ ] Running.", "- [ ] In review.", "- [ ] Paused.", "- [ ] Free.",
+                   "- [ ] Free too.", "- [ ] Free three.")
+        out = self.show()
+        self.assertIn("open: sprint/first, opened ", out)
+        self.assertIn("3 available, 1 claimed, 1 awaiting review, 1 paused, 2 finished", out)
+        self.assertNotIn("past", out)
+        data = self.show("--json")
+        self.assertEqual(data["open"]["tasks"], {
+            "available": 3, "waiting": 0, "claimed": 1, "awaiting review": 1, "paused": 1,
+            "blocked": 0, "finished": 2})
+        self.assertEqual((data["target"], data["open"]["branch"], data["closing"], data["past"]),
+                         ("sprint/first", "sprint/first", None, []))
+        self.boxes("- [ ] Twin.", "- [ ] Twin.", "- [ ] (a) First. <!-- workq:wq-0000000f -->",
+                   "- [ ] Next.\n  Needs: a")
+        self.assertIn("1 available, 1 waiting, 0 claimed, 0 awaiting review, 0 paused, 2 blocked",
+                      self.show())
+
+    def test_a_closing_sprint_says_what_it_is_waiting_for(self):
+        claim = self.hold("One.", target="sprint/first")
+        self.assertEqual(self.close()[0], 3)
+        out = self.show()
+        self.assertIn("no sprint is open", out)
+        self.assertIn("closing: sprint/first", out)
+        self.assertIn(f"{claim.task}: claimed by bob until", out)
+        closing = self.show("--json")["closing"]
+        self.assertEqual(closing["waiting_for"]["claims"][0]["task"], claim.task)
+
+        self.queue.submit(claim.task, claim.attempt, 12)
+        self.pull(claim.branch, "OPEN", 12)
+        self.assertIn(f"{claim.task}: PR 12 by bob is not merged", self.show())
+
+        self.pull(claim.branch, "MERGED", 12)
+        self.merge("sprint/first", "work", "done\n")
+        self.assertIn("`workq sprint close` to be run again", self.show())
+        self.assertEqual(self.show("--json")["closing"]["waiting_for"],
+                         {"claims": [], "pull_request": None, "undelivered": True})
+
+        self.assertEqual(self.close()[0], 0)
+        number = self.github()["pulls"][-1]["number"]
+        self.assertIn(f"waiting for PR {number} to be merged or closed", self.show())
+        self.assertEqual(self.show("--json")["closing"]["waiting_for"]["pull_request"], number)
+
+        for state, text in (("CLOSED", "closed without merging"), ("MERGED", "merged 2026-03-04")):
+            with self.subTest(state):
+                self.pull("sprint-close/first", state, number)
+                out = self.show()
+                self.assertNotIn("closing", out)
+                self.assertRegex(out, rf"past:\n  sprint/first, .*: PR {number} {text}\n")
+                self.assertEqual(self.past(), ["sprint/first"])
+
+    def three_sprints(self):
+        self.pull("sprint-close/first", "CLOSED", 20)
+        self.pull("sprint-close/first", "MERGED", 21)
+        self.config('{"target": null, "closing": "sprint/first"}')
+        for name in ("second", "third"):
+            self.assertEqual(self.open(name)[0], 0)
+            self.assertEqual(self.close()[0], 0)
+        self.assertEqual(self.open("fourth")[0], 0)
+
+    def test_past_sprints_are_listed_in_either_order(self):
+        self.three_sprints()  # within a second or so, so the dates do not tell their order
+        latest_first = ["sprint/third", "sprint/second", "sprint/first"]
+        self.assertEqual(self.past(), latest_first)
+        self.assertEqual(self.past("--reverse"), latest_first[::-1])
+        for options, expected in (((), latest_first), (("--reverse",), latest_first[::-1])):
+            out = self.show(*options)
+            self.assertTrue(out.startswith("open: sprint/fourth"))
+            lines = out.split("past:\n")[1].splitlines()
+            self.assertEqual([line.split(",")[0].strip() for line in lines], expected)
+        self.assertIn("PR 20 closed without merging, PR 21 merged 2026-03-04", out)
+        self.assertIn("no pull request", out)
+        self.assertEqual(self.show("--json")["past"][-1]["pull_requests"], [
+            {"number": 20, "state": "closed", "merged_at": "2026-03-04T05:06:07Z"},
+            {"number": 21, "state": "merged", "merged_at": "2026-03-04T05:06:07Z"}])
+
+    def test_unreadable_versions_of_the_config_are_passed_over(self):
+        self.config("{")
+        self.config("[]")
+        self.config('{"target": "trunk"}')
+        self.assertEqual(self.past(), ["sprint/first"])
+
+    def test_it_changes_nothing(self):
+        self.three_sprints()
+        self.hold("One.", target="sprint/fourth")
+
+        def state():
+            return (git(self.remote, "for-each-ref"), self.github(),
+                    git(self.repo, "for-each-ref", "refs/heads"),
+                    git(self.repo, "status", "--porcelain=v2", "--branch"),
+                    git(self.repo, "worktree", "list"))
+        before = state()
+        for options in ((), ("--json",), ("--reverse",)):
+            self.show(*options)
+        self.assertEqual(state(), before)
+
+    def test_it_shows_what_it_can_without_github(self):
+        self.three_sprints()
+        self.hold("One.", target="sprint/fourth")
+        link_script(self.bin / "gh", "#!/bin/sh\necho offline >&2\nexit 1\n")
+        out = self.show(code=1)
+        self.assertIn("1 claimed", out)
+        self.assertIn("sprint/third", out)
+        self.assertIn("pull request unknown", out)
+        self.config('{"target": null, "closing": "sprint/fourth"}')
+        self.assertIn("what it is waiting for is unknown", self.show(code=1))
+        data = self.show("--json", code=1)
+        self.assertIn("offline", data["github_error"])
+        self.assertIsNone(data["closing"]["waiting_for"])
+
+    def test_the_options_do_not_go_with_an_action(self):
+        tip = self.tip()
+        for option in ("--json", "--reverse"):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                self.workq("sprint", option, "open", "second")
+        self.assertEqual(self.tip(), tip)
+
+
+class NoSprintTest(SprintTest):
+    def test_it_says_so_if_there_has_never_been_one(self):
+        for config in (None, '{"target": "trunk"}', '{"target": null}'):
+            with self.subTest(config):
+                if config:
+                    self.config(config)
+                code, out, err = self.workq("sprint")
+                self.assertEqual((code, out, err), (0, "there has never been a sprint\n", ""))
+                data = json.loads(self.workq("sprint", "--json")[1])
+                self.assertEqual((data["open"], data["closing"], data["past"]), (None, None, []))
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 The exact format and rules for claims, for anyone writing a worker or acting as one by hand. The reasoning is in the [v0 brief](https://github.com/scottvr/workq/blob/main/workq-v0.md).
 
-`TASKS.md` on the [target branch](#the-target-branch), normally the default branch, says what the project wants and what it has accepted. The `work-queue` branch says who is working on what. It holds one JSON file per task that has ever been claimed, at `.workq/claims/<task>.json`.
+`TASKS.md` on the [target branch](#the-target-branch), which is the default branch unless a sprint is open, says what the project wants and what it has accepted. The `work-queue` branch says who is working on what. It holds one JSON file per task that has ever been claimed, at `.workq/claims/<task>.json`.
 
 ## The record
 
@@ -26,8 +26,8 @@ The exact format and rules for claims, for anyone writing a worker or acting as 
 
 Write it as JSON with two-space indentation, the fields in this order, and a final newline.
 
-- **task**: `wq-` and 8 random hex digits. Kept for the life of the task. In `TASKS.md` it appears as `<!-- workq:wq-3f9a1c2e -->`, normally at the end of the task. It counts anywhere in the task outside code.
-- **heading**, **text**, **base**: the locator. `heading` is the list of headings above the box, outermost first, leaving out level-1 (`#`) headings. `text` is the whole list item, including any indented paragraphs and plain bullets beneath it, without its box or ID comment, with each run of whitespace, including line breaks, as one space. A box nested under another is a task of its own and is left out of the outer task's text.
+- **task**: `wq-` and 8 random hex digits. Kept for the life of the task. In `TASKS.md` it appears as `<!-- workq:wq-3f9a1c2e -->`, normally at the end of the task's own text. It counts anywhere in the task outside code and outside its [steps](#tasks-and-steps).
+- **heading**, **text**, **base**: the locator. `heading` is the list of headings above the box, outermost first, leaving out level-1 (`#`) headings. `text` is the whole list item, including any indented paragraphs and plain bullets beneath it, without its box or ID comment, with each run of whitespace, including line breaks, as one space. [Steps](#tasks-and-steps) are part of it, each where it stands, with its bullet or number and its box always written `[ ]`, even when it is checked.
 - **attempt**: `at-` and 8 random hex digits, new for every claim. The result branch is `workq/<task>/<attempt>`.
 - **expires_at**: when the lease runs out unless renewed, in UTC. It shows that the worker is alive. The default lease is 60 minutes. Never later than `deadline`.
 - **deadline**: when the attempt can no longer renew, in UTC. It limits a worker that is alive but not finishing. Set once, when the task is claimed, by default 4 hours later. Records written before this field existed lack it. They have no deadline, and none is added until the task is claimed again.
@@ -45,6 +45,67 @@ Generate the hex digits with `openssl rand -hex 4`, or `secrets.token_hex(4)` in
 | `submitted` | a PR awaits review | nobody |
 | `paused` | an attempt failed or ran out of budget | nobody until the maintainer releases it |
 | `released` | the task is free again | anyone |
+
+## Tasks and steps
+
+A task is a box with no other box around it. Boxes nested in it are its steps, and one worker does all of them. This is two tasks, and the first has three steps:
+
+```markdown
+## Import
+
+- [ ] Support CSV input. `import data.csv` gives the same records as the JSON fixture.
+  - [ ] Read the format, with quoted fields and CRLF line endings.
+  - [ ] Add the `import` command, using the reader.
+  - [ ] Document the command.
+
+- [ ] Speed up startup. `--help` answers in under 100 ms.
+```
+
+**What counts as nested.** Nesting is Markdown list nesting, as GitHub displays it.
+
+- A box needs a list marker: `-`, `*`, `+` or a number. Without one, GitHub shows plain text, and it is not a task or a step.
+- A box is nested if it is indented at least to where its parent's text starts: two spaces under `- `, three under `1. `. One space makes a sibling. Four or more spaces past that point make it part of the parent's text and not a box. The way to write steps is with `-` and two spaces.
+- Headings and plain bullets do not count as parents. A box under a plain bullet is a task, unless there is a box further out. Then it is a step of that one.
+- Steps go one level deep. A box nested in a step is not supported, because it is unclear whether it is a part of the step or has to come before it.
+- Leave a blank line between tasks, including after the last step of one, because different workers change them. Between steps it is optional, because only one worker does.
+- There is no limit on the number of steps.
+
+**How a task with steps is worked on.**
+
+- One claim, attempt, branch and pull request cover the whole task. Only the outer box gets an ID.
+- Steps are done from top to bottom. The worker checks a step's box when it is done, commits and pushes, and then starts the next. A step that is already checked is skipped.
+- The outer box is checked last, when every step is. `workq submit` refuses before that. A worker that cannot finish pauses the task, as for any other.
+- The record's `text` covers the steps, so rewording, adding, removing or reordering them changes the task. Checking one does not. The text of the first task above is ``Support CSV input. `import data.csv` gives the same records as the JSON fixture. - [ ] Read the format, with quoted fields and CRLF line endings. - [ ] Add the `import` command, using the reader. - [ ] Document the command.``
+- A follow-up goes beneath the whole task, after its last step.
+
+`workq status` shows how many steps are finished on the result branch.
+
+## Tasks that need other tasks
+
+A task can have a name, and can list the tasks it needs:
+
+```markdown
+- [ ] (reader) Read the CSV format.
+
+- [ ] (fixtures) Add sample files.
+
+- [ ] Add the import command.
+  Needs: reader, fixtures
+```
+
+Different workers can do the first two at the same time, unlike steps, which one worker does in order. The third is eligible when both are finished, whoever did them. Until then it waits.
+
+- **A name** is in parentheses at the very start of the task's text, and made of letters, digits and hyphens. Capitals matter. Only a task that others need has to have one. A name that nobody needs has no effect.
+- **`Needs:`** starts a line of its own in the task, after any indentation, with a capital N. After it come names or IDs, separated by commas, all on that line. A task can have several such lines, and needs everything on them. It does not count behind the box itself or behind a bullet, or in code or a comment.
+- **An ID** such as `wq-3f9a1c2e` works in place of a name. It is the one in the box's comment or, if the box has none yet, in its record.
+- **In a task with [steps](#tasks-and-steps)**, only the task itself can have a name. A `Needs:` line in a step counts for the whole task, because one claim covers all of it.
+- Both are part of the task's `text`, so changing either changes the task.
+
+A needed task is **finished** when its box and those of all its steps are checked on the target branch, or it is in [`COMPLETED.md`](#finished-tasks) there. A pull request in review is not enough, because the new attempt starts from the target branch and must find the work in it. If the pull request is rejected, the task goes on waiting until another one is merged.
+
+A name means the task in `TASKS.md` that has it, finished or not. If none does, it means the latest entry in `COMPLETED.md` that has it. So a name can be used again once the earlier task has moved there.
+
+Needs matter only when a task is claimed. Whoever holds a task keeps it, and may renew and submit it, whatever happens to the tasks it needed.
 
 ## The target branch
 
@@ -87,21 +148,28 @@ A worker holds one task at a time. Before choosing, look for a record that is `c
 
 `workq claim` applies these rules. Read `TASKS.md` from the latest target branch, never from a pull request. Find every eligible box, then pick one at random, so that workers starting together rarely want the same one. By hand, number the eligible boxes from 1 and run `python3 -c "import secrets; print(secrets.randbelow(COUNT) + 1)"` with their count. Do not choose by preference. If your push is rejected and your task is still free, claim the same one again.
 
-Every unchecked box must be workable on its own, in any order. The maintainer publishes a task only when everything it needs has been merged. A box is any list item GitHub would show with a checkbox. Ignore boxes inside code, HTML comments and block quotes.
+Every eligible task can be worked on by itself, in any order. A task that depends on another says so, as described under [Tasks that need other tasks](#tasks-that-need-other-tasks), and is not eligible until that one is finished. A box is any list item GitHub would show with a checkbox. The boxes to choose from are those of tasks, never [steps](#tasks-and-steps). Ignore boxes inside code, HTML comments and block quotes.
 
 1. A checked box is finished.
 2. Find the box's record by its ID comment. If the box has no ID comment, find the record whose `heading` and `text` match exactly.
-3. No record, or `released`: eligible. Reuse the ID if there is one.
+3. No record, or `released`: eligible, unless step 6 says otherwise. Reuse the ID if there is one.
 4. `submitted`, `paused`, or `claimed` with time left: not eligible.
-5. `claimed` and expired: look for a pull request from any `workq/<task>/` branch. An open one reserves the task. Otherwise it is eligible as a new attempt under the same ID.
+5. `claimed` and expired: look for a pull request from any `workq/<task>/` branch. An open one reserves the task. Otherwise it is eligible as a new attempt under the same ID, unless step 6 says otherwise.
+6. Look for `Needs:` lines in the task. Look up each name or ID on them, in `TASKS.md` and then in `COMPLETED.md`, both from the same commit of the target branch. If any of those tasks is not finished, this one is waiting: not eligible.
 
 Some situations need the maintainer. Report them and do not guess:
 
 - **Two untagged boxes with the same heading and text.** Neither is eligible.
 - **Several records matching one untagged box.** The box is not eligible.
 - **Several boxes for one record.** Boxes that carry the same ID are not eligible. Nor is an untagged box whose matching record belongs to a box that carries its ID.
+- **A checked box with an unchecked step.** The task is not finished, and cannot be claimed either.
+- **A step that carries an ID, or has a claim record of its own.** The task is not eligible. A record is the step's own if its `heading` and `text` match the step as if it were a task, unless its ID is on another box or in `COMPLETED.md`.
+- **A box nested in a step.** The task is not eligible.
+- **Text in a task that looks like a box but is indented too far to be one.** The task is not eligible, because a step may be missing. This does not apply to fenced code blocks, so put examples in those.
+- **A task that needs something unclear.** It needs a name or ID that no task has, or that several boxes in `TASKS.md` share, checked or not, or its `Needs:` line is not a list of names and IDs. The task is not eligible. The boxes that share the name are not affected.
+- **Tasks that need each other in a circle**, or a task that needs itself. None of those in the circle is eligible.
 - **A record that cannot be read.** Claim nothing until it is fixed.
-- **A record that has lost its box.** It is `claimed`, `submitted` or `paused`, no box on its own target or the current one carries its ID or matches its locator, its pull request has not been merged, and its ID is not in [`COMPLETED.md`](#finished-tasks) on the current target (or on the default branch, if the target is `null`). Someone probably edited the task. Until that is settled, claim only boxes that have an ID or an existing matching record.
+- **A record that has lost its box.** It is `claimed`, `submitted` or `paused`, no box on its own target or the current one carries its ID or matches its locator, it is not a step's own record as above, its pull request has not been merged, and its ID is not in [`COMPLETED.md`](#finished-tasks) on the current target (or on the default branch, if the target is `null`). Someone probably edited the task. Until that is settled, claim only boxes that have an ID or an existing matching record.
 
 ## Finishing
 
@@ -117,16 +185,16 @@ Checked boxes move from `TASKS.md` to `COMPLETED.md`, so that workers do not hav
 
 A box moves if it is checked, carries an ID, and its record's latest attempt has a merged pull request. Any other checked box stays in `TASKS.md` and is reported, as is one that:
 
-- has a task nested in it that stays
+- has an unchecked step
 - shares its ID with another box
 - has an ID that is already in `COMPLETED.md`
 - cannot be removed without changing how another task reads
 
-A finished task nested in another gets an entry of its own. Everything else in `TASKS.md` stays as it was, except that where the blank lines above and below a moved box meet, only the longer run is kept.
+A task and its steps move together, as one entry. Everything else in `TASKS.md` stays as it was, except that where the blank lines above and below a moved box meet, only the one next to each neighbor is kept. A gap therefore never grows past two blank lines, and one can be left at the start or end of the file.
+
+So a result in review that checks the box above or below still merges cleanly, as long as a blank line separates the boxes. The exception is a box that already had two or more blank lines above it, perhaps because the one before it moved earlier. Git cannot tell which of them stayed, and a result that checks the box below conflicts. Settle that by keeping the moved box out of `TASKS.md`.
 
 The record on `work-queue` stays. The task is finished whether its box is in `TASKS.md` or `COMPLETED.md`.
-
-A `workq tidy` pull request can conflict with a result whose box is right beside one that moved, because Git sees one change. Merge the results in review first, or settle the conflict by keeping the moved box out of `TASKS.md`.
 
 An entry in `COMPLETED.md` looks like this:
 
@@ -143,4 +211,4 @@ Section: Parser / Files
 - The level-2 heading is the target the task was claimed from: a sprint, or the default branch. New entries go at the end of the file, under a new heading unless the last one is the same, so a target can appear more than once.
 - The level-3 heading has the task ID, the number of the merged pull request, the UTC date it was merged, and the worker ID. The worker ID is everything after the date's comma, and may contain commas itself.
 - `Section:` lists the headings the task was under, as in a record's `heading`, joined by ` / `. It is left out if there were none.
-- The box is the whole list item as it was in `TASKS.md`, with every paragraph and its ID comment, less its own indentation. Read as `TASKS.md` is, it gives the same text and ID.
+- The box is the whole list item as it was in `TASKS.md`, with every paragraph, its steps and its ID comment, less its own indentation. Read as `TASKS.md` is, it gives the same text and ID.

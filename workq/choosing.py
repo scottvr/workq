@@ -7,7 +7,8 @@ from workq.claims import (DEFAULT_DEADLINE, DEFAULT_LEASE, TIME_FORMAT, Deadline
                           NotAvailable, NotOwner, Queue)
 from workq.completed import COMPLETED
 from workq.github import GitHubError, PullRequests
-from workq.tasks import Task, parse_tasks
+from workq.needs import check_needs
+from workq.tasks import Task, matching, parse_tasks
 
 
 @dataclass
@@ -26,6 +27,7 @@ class Survey:
     tasks: list[Task] = field(default_factory=list)  # every box, checked or not
     records: dict = field(default_factory=dict)  # by the line of its box, each record in use
     unclear: set[int] = field(default_factory=set)  # lines of the boxes among the problems
+    waiting: set[int] = field(default_factory=set)  # lines of the boxes that wait for others
 
 
 def survey(queue, snapshot, pulls, now=None):
@@ -37,11 +39,17 @@ def survey(queue, snapshot, pulls, now=None):
     tasks = parse_tasks(source)
     result = Survey(target, base, tasks=tasks)
     boxes = Counter(_identity(task) for task in tasks)
+    boxes.update(step.id for task in tasks for step in task.steps if step.id)
     tagged = {task.id for task in tasks if task.id}
     new = []  # untagged tasks without a record
+    waiting, unmet = check_needs(
+        tasks, snapshot, lambda: parse_tasks(queue.read_file(base, COMPLETED) or ""))
+    owned = _step_records(queue, snapshot, target, tasks)
 
     for task in tasks:
         if task.checked:
+            if task.unchecked():
+                result.problems.append(f"line {task.line}: {task.problems()[0]}")
             continue
         problem = reason = claim = None
         try:
@@ -53,17 +61,22 @@ def survey(queue, snapshot, pulls, now=None):
                        "several untagged boxes have this heading and text")
         elif claim and not task.id and claim.task in tagged:
             problem = f"its record is {claim.task}, which is the ID of another box"
+        problem = "; ".join(filter(None, [problem, *task.problems(), *owned.get(task.line, ())]))
         if claim and (task.id or claim.task not in tagged):
             result.records[task.line] = claim
+        if not problem and claim and claim.state != "released":
+            reason = _held(claim, pulls, now)
+        if not reason:  # what a task needs does not matter while somebody has it
+            problem = problem or unmet.get(task.line)
         if problem:
             reason = problem
             result.unclear.add(task.line)
             result.problems.append(f"line {task.line}: {problem}")
-        elif claim is None:
-            if not task.id:
-                new.append(task)
-        elif claim.state != "released":
-            reason = _held(claim, pulls, now)
+        elif not reason and task.line in waiting:
+            reason = waiting[task.line]
+            result.waiting.add(task.line)
+        elif claim is None and not task.id:
+            new.append(task)
         if reason:
             result.refused.append((task, reason))
         else:
@@ -140,6 +153,32 @@ def _resume(queue, snapshot, worker, lease, now):
     return (held[0] if held else None), False
 
 
+def _step_records(queue, snapshot, target, tasks):
+    """Return what to report of steps that have a claim record, by the line of their task.
+
+    Somebody claimed such a step as a task, perhaps before it was nested. A step may also read the
+    same as an earlier task, whose ID is on another box or in COMPLETED.md.
+    """
+    found = [(task, step, claim) for task in tasks if not task.checked for step in task.steps
+             for claim in snapshot.claims.values()
+             if not step.id and (list(claim.heading), claim.text) == (task.heading, step.text)]
+    if not found:
+        return {}
+    others = {task.id for task in tasks} | _moved(queue, target)
+    reports = {}
+    for task, step, claim in found:
+        if claim.task not in others:
+            reports.setdefault(task.line, []).append(
+                f"its step on line {step.line} has a claim record of its own, {claim.task}")
+    return reports
+
+
+def _moved(queue, branch):
+    """Return the IDs of the tasks in COMPLETED.md on `branch`."""
+    completed = queue.read_file(queue.fetch_branch(branch), COMPLETED)
+    return {task.id for task in parse_tasks(completed or "")}
+
+
 def _identity(task):
     return task.id or (tuple(task.heading), task.text)
 
@@ -175,17 +214,18 @@ def without_box(queue, snapshot, target, tasks):
     """Sort the unreleased records that match none of `tasks`, the boxes of `target`.
 
     Returns those with a box on their own target, each as a pair with that box, and then those
-    without one. Tasks that were moved to COMPLETED.md are left out, but not every merged result.
+    without one. A record of a step is in neither, because `survey` reports it. Tasks that were
+    moved to COMPLETED.md are left out, but not every merged result.
     """
     lost = [claim for claim in snapshot.claims.values()
-            if claim.state != "released" and not _box(claim, tasks)]
+            if claim.state != "released" and not _box(claim, tasks)
+            and not any(_is_for_step(claim, task) for task in tasks if not task.checked)]
     elsewhere = []
     if not lost:
         return elsewhere, lost
     # An attempt keeps its target, so its box may be on a branch that no longer takes new work.
     default = queue.default_branch()
-    completed = queue.read_file(queue.fetch_branch(target or default), COMPLETED)
-    moved = {task.id for task in parse_tasks(completed or "")}
+    moved = _moved(queue, target or default)
     lost = [claim for claim in lost if claim.task not in moved]
     for branch in sorted({claim.target or default for claim in lost} - {target}):
         if queue.has_branch(branch):
@@ -200,6 +240,10 @@ def without_box(queue, snapshot, target, tasks):
 
 def _box(claim, tasks):
     """Return the first box that `claim` is the record of, or None."""
-    return next((task for task in tasks if (
-        task.id == claim.task if task.id else
-        (tuple(task.heading), task.text) == (claim.heading, claim.text))), None)
+    return next(iter(matching(tasks, claim.task, claim.heading, claim.text)), None)
+
+
+def _is_for_step(claim, task):
+    return any(step.id == claim.task if step.id else
+               (task.heading, step.text) == (list(claim.heading), claim.text)
+               for step in task.steps)

@@ -49,7 +49,8 @@ class Finished:
 
 @dataclass
 class Listing:
-    tasks: list[Finished] = field(default_factory=list)  # latest first, then any without a date
+    # Latest first unless reversed. Those without a date are at the end either way.
+    tasks: list[Finished] = field(default_factory=list)
     github_error: str | None = None  # why pull requests could not be checked
 
     def to_data(self):
@@ -90,7 +91,8 @@ class Details:
     box: Box | None
     reason: str | None = None  # why an unfinished task is in its state
     finished: Finished | None = None
-    attempts: list[Attempt] = field(default_factory=list)  # oldest first
+    # Oldest first unless reversed. Those without a record are at the end either way.
+    attempts: list[Attempt] = field(default_factory=list)
     unreadable: int = 0  # versions of its record that could not be read
     github_error: str | None = None
 
@@ -98,13 +100,15 @@ class Details:
         done = self.finished
         return {"task": self.id, "state": self.state, "reason": self.reason,
                 "heading": self.heading, "text": self.text, "box": _box_data(self.box),
+                "steps": [{"text": step.text, "checked": step.checked}
+                          for step in (self.box.task.steps if self.box else ())],
                 "pr": done and done.pr, "worker": done and done.worker,
                 "merged_at": done and _time(done.merged_at),
                 "attempts": [attempt.to_data() for attempt in self.attempts],
                 "unreadable_records": self.unreadable, "github_error": self.github_error}
 
 
-def list_finished(queue, pulls):
+def list_finished(queue, pulls, *, reverse=False):
     """Return a Listing of every finished task. This changes no branch, record or pull request."""
     look = _Look(queue, pulls)
     found, seen = [], set()
@@ -120,11 +124,11 @@ def list_finished(queue, pulls):
         found += [look.finished(task_id, None) for task_id in look.snapshot.claims
                   if task_id not in boxed and look.merged(task_id)]
     dated = sorted((task for task in found if task.merged_at),
-                   key=lambda task: (task.merged_at, task.pr), reverse=True)
+                   key=lambda task: (task.merged_at, task.pr), reverse=not reverse)
     return Listing(dated + [task for task in found if not task.merged_at], look.github_error)
 
 
-def show_task(queue, pulls, task_id):
+def show_task(queue, pulls, task_id, *, reverse=False):
     """Return the Details of one task. This changes no branch, record or pull request."""
     look = _Look(queue, pulls)
     boxes = [box for box in look.boxes if look.id_of(box) == task_id]
@@ -137,6 +141,9 @@ def show_task(queue, pulls, task_id):
     # A record that was deleted, or a pull request by itself, can be all that is left.
     last = claim or next((attempt.claim for attempt in reversed(attempts) if attempt.claim), None)
     source = box.task if box else last
+    if reverse:
+        dated = [attempt for attempt in attempts if attempt.claimed_at]
+        attempts = dated[::-1] + [attempt for attempt in attempts if not attempt.claimed_at]
     details = Details(task_id, FINISHED, look.heading(task_id, box),
                       source.text if source else "", box, attempts=attempts,
                       unreadable=unreadable, github_error=look.github_error)

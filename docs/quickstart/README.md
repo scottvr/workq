@@ -27,50 +27,76 @@ workq --help
 
 Or use `pip install git+https://github.com/scottvr/workq` in a virtual environment, and start your agent from a shell where it is active, so that workers find the `workq` command.
 
-To update, run `uv tool install --reinstall git+https://github.com/scottvr/workq`. Then copy `CLAIMS.md` and `BOOTSTRAP.md` into your repo again (step 1), because they change along with the commands. Update between tasks, not while a worker is running.
+To update, run `uv tool install --reinstall git+https://github.com/scottvr/workq`. Then run `workq init` in your repo again. It changes no file that is already there, but it says which of them differ from the new version. `CLAIMS.md` and `BOOTSTRAP.md` change along with the commands, so replace those with the new ones from [docs](https://github.com/scottvr/workq/tree/main/docs), through a pull request. Update between tasks, not while a worker is running.
 
-## 1. Write some tasks
+## 1. Set up the repo
 
-Copy [TASKS.md](TASKS.md) from this directory to the root of your repo and replace the example. Workers pick at random and there is no way to say that one task waits for another, so publish a task only when everything it needs is already on the default branch.
-
-For the by-hand workflow, also copy [CLAIMS.md](../CLAIMS.md) and [BOOTSTRAP.md](../BOOTSTRAP.md) into your repo's `docs/`, and add `/.workers/` to `.gitignore`. If you use Claude Code, copy [workq-worker.md](workq-worker.md) to `.claude/agents/` as well. Step 4 explains what it is for.
-
-Commit and push all of it to your default branch.
-
-## 2. Create the queue
-
-Claims live on a branch that shares no history with your code. Run this in your repo once:
+In a clone of your repo, run:
 
 ```sh
-commit=$(git commit-tree "$(git mktree </dev/null)" -m "Start work queue")
-git push origin "${commit}:refs/heads/work-queue"
+workq init
 ```
 
-## 3. Protect both branches
+It checks everything first, shows what it will do, and asks before it does it. Add `--yes` to skip the question. If something fails, fix the cause and run it again: it does only what is still missing. A new repo without any commits is fine too. It does the following:
 
-Anyone who can push claims can also push to your default branch, which is where workers get their instructions. Require pull requests there. Change `main` if yours has another name:
+- **Adds the starter files** to your default branch: `TASKS.md`, `docs/CLAIMS.md` and `docs/BOOTSTRAP.md`, which workers read, and `.claude/agents/workq-worker.md`, which [step 3](#3-start-a-worker) explains. It also adds a line for `/.workers/` to `.gitignore`. A file that you already have stays as it is.
+- **Creates `work-queue`**, the branch that holds claims. It shares no history with your code.
+- **Protects your default branch.** Anyone who can push claims can also push there, and that is where workers get their instructions. So it requires a pull request for every change, and blocks force pushes and deletion.
+- **Protects `work-queue`** against force pushes and deletion.
 
-```sh
-gh api -X PUT 'repos/{owner}/{repo}/branches/main/protection' --input - <<'JSON'
-{"required_pull_request_reviews": {"required_approving_review_count": 0},
- "enforce_admins": true, "required_status_checks": null, "restrictions": null}
-JSON
+If your default branch is protected already, the files go into a pull request, and you finish by merging it. Protection that you have set up yourself is never changed.
+
+If the files went straight to your default branch, run `git pull` to get them.
+
+The protection applies to you too, so from now on you change the default branch through pull requests that you merge yourself. It does not control who may merge. Raise the number of required approvals on GitHub if your contributors should not merge their own work.
+
+GitHub may not offer branch protection for a private repo on a free plan. `workq init` says so and does the rest. workq works without it, but then nothing stops a mistaken push to either branch. If you upgrade the plan or make the repo public later, run it again.
+
+## 2. Write some tasks
+
+Replace the example in `TASKS.md` with your own tasks, and merge that into your default branch. Workers pick at random among the tasks that can be worked on now.
+
+If a task depends on others, give those a name in parentheses, and list the names on a line that starts with `Needs:`:
+
+```markdown
+- [ ] (reader) Read the CSV format.
+
+- [ ] (fixtures) Add sample files.
+
+- [ ] Add the import command.
+  Needs: reader, fixtures
 ```
 
-This applies to you too, so from now on you publish tasks through a pull request you merge yourself. It does not control who may merge. Raise the approval count if your contributors should not merge their own work.
+Two workers can do the first two at the same time. The third waits until you have merged both. `workq status` shows what each waiting task waits for, and tells you about a name that no task has, one that several tasks share, and tasks that need each other in a circle. Nobody can claim those until you fix them. The exact rules are in [CLAIMS.md](../CLAIMS.md#tasks-that-need-other-tasks).
 
-Then block force pushes and deletion on the queue, which protection does by default:
+### How to split up work
 
-```sh
-gh api -X PUT 'repos/{owner}/{repo}/branches/work-queue/protection' --input - <<'JSON'
-{"required_pull_request_reviews": null,
- "enforce_admins": true, "required_status_checks": null, "restrictions": null}
-JSON
+Boxes nested in another box are the steps of one task. One worker does all of them, from top to bottom, and delivers them in one pull request:
+
+```markdown
+## Import
+
+- [ ] Support CSV input. `import data.csv` gives the same records as the JSON fixture.
+  - [ ] Read the format, with quoted fields and CRLF line endings.
+  - [ ] Add the `import` command, using the reader.
+  - [ ] Document the command.
+
+- [ ] Speed up startup. `--help` answers in under 100 ms.
 ```
 
-GitHub may not offer branch protection for a private repo on a free plan. workq works without it, but then nothing stops a mistaken push to either branch.
+This is two tasks, which two workers can do at the same time. The first has three steps.
 
-## 4. Start a worker
+Indent steps by two spaces and start them with `-`. Leave a blank line between tasks, including after the last step of one. Steps cannot have steps of their own. [CLAIMS.md](../CLAIMS.md#tasks-and-steps) has the exact rules. `workq status` lists steps that nobody can work on as written, such as one nested in another.
+
+How to divide the work is your choice:
+
+- **Separate tasks are faster**, because several workers can do them at once. Each must make sense by itself, since its worker knows nothing of the others.
+- **Steps keep the context with one worker.** Use them when each part builds on the one before. They take longer than separate tasks would, and you review them together.
+- **Small tasks lose less when a worker disappears.** The next worker starts the task again. Workers push after every step, so what was done can still be read on the old branch, but a long task has more to lose.
+- **A sprint lets you review related work as a whole.** Its tasks are still done separately, by any number of workers, and reach your default branch as one pull request. Start one with `workq sprint open NAME`.
+- **Each contributor has their own caps.** A task that costs more than a contributor is willing to spend will not be finished by them, so think of the smallest budget among you.
+
+## 3. Start a worker
 
 A worker should not be able to start other agents. It reads your repo's documents, and one that mistakes setup instructions like these for its own could start more workers, each spending money to look for tasks.
 
@@ -92,13 +118,13 @@ Workers run many shell commands, so your agent may ask you to approve them. Each
 
 ### On your own, with several agents
 
-Start as many workers as you have independent tasks and can afford, each with its own ID, such as `sam-1` and `sam-2`. They can share a machine and a GitHub account. Start with one, and add a second when the first has delivered.
+Start as many workers as you have available tasks and can afford, each with its own ID, such as `sam-1` and `sam-2`. They can share a machine and a GitHub account. Start with one, and add a second when the first has delivered.
 
 `workq status` shows who has which task and when their work last changed. `workq show` lists what is finished. If a worker dies, start another: the task becomes available when the claim runs out, an hour after it was last renewed unless you chose otherwise. A new worker with the same ID resumes the old one's task instead.
 
 The agent in your main session can also help you lead: ask it to draft tasks, launch the workers and review their pull requests. How much of that to hand over is up to you.
 
-## 5. Review
+## 4. Review
 
 Merge a pull request to accept the work. That checks its box and publishes any follow-up task it proposes, so read changes to `TASKS.md` as carefully as the code.
 

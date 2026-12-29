@@ -14,7 +14,13 @@ dependencies = []
 workq = "workq.cli:main"
 
 [tool.setuptools]
-packages = ["workq", "workq.commands"]
+packages = ["workq", "workq.commands", "workq.starter"]
+
+# `workq init` installs these. In a checkout it reads them from docs/ itself.
+[tool.setuptools.package-dir]
+"workq" = "workq"
+"workq.starter" = "docs"
 
 [tool.setuptools.package-data]
 workq = ["prices.json"]
+"workq.starter" = ["CLAIMS.md", "BOOTSTRAP.md", "quickstart/TASKS.md", "quickstart/workq-worker.md"]

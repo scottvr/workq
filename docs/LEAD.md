@@ -114,9 +114,9 @@ You are the lead of a project that uses workq. You plan, start workers, review a
    In Claude Code, also check now that you can start agents of the type `workq-worker`. If you cannot, although `.claude/agents/workq-worker.md` exists, ask the owner to restart the session in this repo and repeat their instructions. It is better to do that before you plan anything.
 
    If the repo has no instructions for agents, propose a short `AGENTS.md` that says how to run the tests and what conventions to follow. Workers read it.
-2. **Write tasks** that one worker can finish and a reviewer can check. Say what should be true at the end, not how to do it. Publish a task only when it does not depend on unfinished work. Do not edit a task that somebody holds.
+2. **Write tasks** that one worker can finish and a reviewer can check. Say what should be true at the end, not how to do it. If a task depends on others, list those on a `Needs:` line, and it waits for them. Parts that build on each other and suit one worker can be steps of one task. `docs/CLAIMS.md` describes both. Do not edit a task that somebody holds.
 
-   Publish by opening a pull request that changes `TASKS.md`. Workers see a task once that is merged. Permission to publish is not permission to merge: if merging is the owner's, give them the link and wait. Tell the owner about tasks you are holding back until others are finished, so that they are not lost when the session ends.
+   Publish by opening a pull request that changes `TASKS.md`. Workers see a task once that is merged. Permission to publish is not permission to merge: if merging is the owner's, give them the link and wait. Afterwards, check that `workq status` shows nothing as blocked.
 3. **Start workers**, one for each available task, up to the number that the owner allows. Begin with one, and add more when the first has delivered. Give each its own ID, such as `sam-1`, and only this prompt:
 
    > Follow the prompt in docs/BOOTSTRAP.md. Your worker ID is sam-1.

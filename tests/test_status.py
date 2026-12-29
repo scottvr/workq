@@ -64,6 +64,34 @@ class TaskStateTest(StatusTest):
         self.assertEqual((status.problems, status.elsewhere), ([], []))
         self.assertLessEqual(len(self.gh_calls()), 1)
 
+    def test_finished_steps_are_counted_on_the_result_branch(self):
+        box = "- [ ] {}\n  - [x] First.\n  - [{}] Second.\n  - [ ] Third."
+        names = ("Running.", "Paused.", "Unpushed.", "Edited.", "Released.", "New.")
+        self.tasks(*(box.format(name, " ") for name in names), "- [ ] Plain.")
+        for name in names[:-1]:
+            claim = self.hold(f"{name} - [ ] First. - [ ] Second. - [ ] Third.")
+            if name == "Edited.":
+                self.tasks("- [ ] Edited.", branch=claim.branch)
+            elif name != "Unpushed.":
+                self.tasks(box.format(name, "x"), branch=claim.branch)
+            if name in ("Paused.", "Released."):
+                self.write(claim, state=name[:-1].lower(), reason="Why.")
+        _, *shown = self.show().split("\n\n")
+        lines = [[line.strip() for line in entry.splitlines() if "steps:" in line]
+                 for entry in shown]
+        self.assertEqual(lines, [
+            ["steps: 2 of 3 finished on the result branch"],
+            ["steps: 2 of 3 finished on the result branch"],
+            ["steps: 1 of 3 finished"],
+            ["steps: unknown of 3 finished on the result branch"],
+            ["steps: 1 of 3 finished"], ["steps: 1 of 3 finished"], []])
+        self.assertTrue(shown[0].startswith("claimed: Running. (line 3, "), shown[0])
+        data = json.loads(self.workq("status", "--json")[1])["tasks"]
+        self.assertEqual([(task["steps_done"], task["steps"]) for task in data],
+                         [(2, 3), (2, 3), (1, 3), (None, 3), (1, 3), (1, 3), (0, 0)])
+        self.assertEqual([task["steps_on_branch"] for task in data],
+                         [True, True, False, True, False, False, False])
+
     def test_an_expired_claim_with_an_open_pull_request_awaits_review(self):
         self.tasks("- [ ] Expired.")
         claim = self.hold("Expired.", expired=True)
@@ -71,6 +99,31 @@ class TaskStateTest(StatusTest):
         [entry] = self.status().tasks
         self.assertEqual(entry.state, "awaiting review")
         self.assertIn("PR 3 is open", entry.reason)
+
+    def test_a_pull_request_that_was_never_recorded_is_shown(self):
+        self.tasks("- [ ] Running.", "- [ ] Expired.", "- [ ] Recorded.", "- [ ] Not submitted.")
+        running = self.hold("Running.")
+        expired = self.hold("Expired.", expired=True)
+        recorded = self.write(self.hold("Recorded."), state="submitted", pr=5)
+        self.hold("Not submitted.")
+        self.pulls((3, running.branch, "open"), (4, expired.branch, "open"),
+                   (5, recorded.branch, "open"))
+        status = self.status()
+        self.assertEqual(self.states(status.tasks), {
+            "Running.": "claimed", "Expired.": "awaiting review", "Recorded.": "awaiting review",
+            "Not submitted.": "claimed"})
+        self.assertEqual(status.problems, [])
+
+        hint = "is open but not recorded: running `workq submit` again will record it"
+        _, *shown = self.show().split("\n\n")
+        self.assertEqual([hint in entry for entry in shown], [True, True, False, False])
+        self.assertIn(f"PR 3 {hint}", shown[0])
+        self.assertIn(f"PR 4 {hint}", shown[1])
+
+        _, out, _ = self.workq("status", "--json")
+        held = [task["claim"] for task in json.loads(out)["tasks"]]
+        self.assertEqual([claim["unrecorded_pr"] for claim in held], [3, 4, None, None])
+        self.assertEqual([claim["pr"] for claim in held], [None, None, 5, None])
 
     def test_a_busy_worker_can_be_told_from_a_stuck_one(self):
         self.tasks("- [ ] Busy.", "- [ ] Stuck.")
@@ -158,6 +211,10 @@ class MaintainerTest(StatusTest):
         self.assertEqual(self.states(status.tasks), {"Task.": "claimed"})
         [problem] = status.problems
         self.assertIn("PR 8", problem)
+        # Submitting again would record only the pull request of the latest attempt.
+        self.assertEqual(status.tasks[0].unrecorded_pr, 9)
+        self.pulls((8, f"workq/{claim.task}/at-00000001", "open"))
+        self.assertIsNone(self.status().tasks[0].unrecorded_pr)
 
     def test_without_github_the_rest_is_shown_and_the_command_fails(self):
         self.tasks("- [ ] New.", "- [ ] Submitted.", "- [ ] Expired.")
@@ -243,13 +300,8 @@ class CommandTest(StatusTest):
 
     def test_it_changes_nothing(self):
         self.tasks("- [ ] Running.", "- [ ] Expired.", "- [ ] New.")
-        running = self.hold("Running.")
-        self.push_result(running, LONG_AGO)
+        self.push_result(self.hold("Running."), LONG_AGO)
         self.hold("Expired.", expired=True)
-        # Any fetch of a branch also moves its tracking ref, so start with those up to date.
-        git(self.repo, "fetch", "--quiet", "origin")
-        # A tracking ref for the result would hide one written by the command.
-        git(self.repo, "update-ref", "-d", f"refs/remotes/origin/{running.branch}")
 
         def everything():
             return (git(self.remote, "for-each-ref"), git(self.repo, "for-each-ref", "refs/heads"),

@@ -14,6 +14,7 @@ import re
 import secrets
 import subprocess
 import tempfile
+import uuid
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timedelta, timezone
 
@@ -27,6 +28,8 @@ TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 # Passed instead of an attempt ID by the maintainer, who may change any record.
 MAINTAINER = object()
 
+# These only save later fetches from downloading everything again. Other commands in the clone move
+# them too, so what a fetch found is never read from them.
 _FETCHED_REF = "refs/workq/work-queue"
 _TARGET_REF = "refs/workq/target"
 _TASK_ID = re.compile(r"wq-[0-9a-f]{8}")
@@ -166,7 +169,7 @@ class Queue:
 
     def load(self):
         """Fetch the queue branch and return its records."""
-        tip = self._fetch()
+        tip = self._fetch(self.branch, _FETCHED_REF)
         claims = {}
         for path, content in self._records(tip):
             try:
@@ -225,9 +228,7 @@ class Queue:
 
     def fetch_branch(self, branch):
         """Fetch `branch` and return its latest commit."""
-        self._git("fetch", "--quiet", "--no-tags", self.remote,
-                  f"+refs/heads/{branch}:{_TARGET_REF}")
-        return self._git("rev-parse", "--verify", f"{_TARGET_REF}^{{commit}}").strip()
+        return self._fetch(branch, _TARGET_REF)
 
     def push_branch(self, commit, branch):
         """Create `branch` at `commit`, or move it forward to it."""
@@ -251,24 +252,43 @@ class Queue:
         Each is a pair of when it was written, by the clock of whoever wrote it, and the Claim, or
         None for the Claim if that version cannot be read.
         """
-        path = _path(task)
-        log = self._git("log", "--reverse", "--no-show-signature", "--diff-filter=AM",
-                        "--format=%H %ct", snapshot.tip, "--", path)
-        commits = [line.split() for line in log.splitlines()]
         versions = []
-        contents = self._blobs([f"{commit}:{path}" for commit, _ in commits])
-        for (_, seconds), content in zip(commits, contents):
+        for time, content in self._versions(snapshot.tip, _path(task)):
             try:
                 claim = Claim.from_json(content.decode())
             except ValueError:
                 claim = None
-            versions.append((datetime.fromtimestamp(int(seconds), timezone.utc), claim))
+            versions.append((time, claim))
         return versions
 
-    def results_changed_at(self, claims):
-        """Return when each result branch last gained a commit, by attempt.
+    def config_history(self, snapshot):
+        """Return every version of the config file, oldest first, as `history` does for a record.
 
-        That is the date of its latest commit. An attempt is left out if its branch is not on the
+        Each is a pair of when it was written and its contents. Unreadable ones are left out.
+        """
+        versions = []
+        for time, content in self._versions(snapshot.tip, CONFIG):
+            try:
+                config = json.loads(content.decode())
+            except ValueError:
+                continue
+            if isinstance(config, dict):
+                versions.append((time, config))
+        return versions
+
+    def _versions(self, tip, path):
+        """Return the time and bytes of each version of the file at `path`, oldest first."""
+        log = self._git("log", "--reverse", "--no-show-signature", "--diff-filter=AM",
+                        "--format=%H %ct", tip, "--", path)
+        commits = [line.split() for line in log.splitlines()]
+        contents = self._blobs([f"{commit}:{path}" for commit, _ in commits])
+        return [(datetime.fromtimestamp(int(seconds), timezone.utc), content)
+                for (_, seconds), content in zip(commits, contents)]
+
+    def results(self, claims):
+        """Return the latest commit of each result branch, by attempt.
+
+        An attempt is left out if its branch is not on the
         remote or has nothing beyond the base. The commits are fetched, but no ref is written.
         """
         wanted = {f"refs/heads/{claim.branch}": claim for claim in claims}
@@ -284,7 +304,11 @@ class Queue:
         # An empty refmap keeps Git from updating the clone's remote-tracking branches as well.
         self._git("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=",
                   self.remote, *tips)
-        return {wanted[ref].attempt: self._commit_time(commit) for ref, commit in tips.items()}
+        return {wanted[ref].attempt: commit for ref, commit in tips.items()}
+
+    def committed_at(self, commit):
+        """Return the date of a commit that the clone has."""
+        return self._commit_time(commit)
 
     def claim(self, snapshot, heading, text, base, worker, *, task=None, lease=DEFAULT_LEASE,
               deadline=DEFAULT_DEADLINE, take_expired=False, target=None, now=None):
@@ -396,7 +420,7 @@ class Queue:
         # server, so what happened is read from the branch and not from the error.
         pushed = self._run("push", "--quiet", self.remote, f"{commit}:refs/heads/{self.branch}")
         if pushed.returncode != 0:
-            tip = self._fetch()
+            tip = self._fetch(self.branch, _FETCHED_REF)
             if not self._contains(tip, commit):
                 if tip != snapshot.tip:
                     raise LostRace(f"the queue changed before {changed} could be updated")
@@ -430,7 +454,8 @@ class Queue:
     def commit(self, start, files, message, parents=None):
         """Make a commit of `start` with `files` changed, a dict of contents by path. Return its ID.
 
-        Its parent is `start` unless others are given. No branch is moved.
+        Its parent is `start` unless others are given. With none, `start` may be a tree. No branch
+        is moved.
         """
         with tempfile.TemporaryDirectory(prefix="workq-") as directory:
             env = {"GIT_INDEX_FILE": os.path.join(directory, "index")}
@@ -439,8 +464,13 @@ class Queue:
                 blob = self._git("hash-object", "-w", "--stdin", stdin=content).strip()
                 self._git("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}", env=env)
             tree = self._git("write-tree", env=env).strip()
-        options = [option for parent in parents or [start] for option in ("-p", parent)]
+        parents = [start] if parents is None else parents
+        options = [option for parent in parents for option in ("-p", parent)]
         return self._git("commit-tree", tree, *options, stdin=message + "\n").strip()
+
+    def commit_root(self, files, message):
+        """Make a commit of only `files`, with no history. Return its ID. No branch is moved."""
+        return self.commit(self._git("mktree").strip(), files, message, [])
 
     def same_files(self, one, other):
         """Whether two commits hold the same files."""
@@ -452,10 +482,24 @@ class Queue:
         seconds = self._git("log", "-1", "--no-show-signature", "--format=%ct", *args)
         return datetime.fromtimestamp(int(seconds), timezone.utc)
 
-    def _fetch(self):
-        self._git("fetch", "--quiet", "--no-tags", self.remote,
-                  f"+refs/heads/{self.branch}:{_FETCHED_REF}")
-        return self._git("rev-parse", "--verify", f"{_FETCHED_REF}^{{commit}}").strip()
+    def _fetch(self, branch, kept):
+        """Fetch `branch` and return its latest commit, whatever other commands do in the clone.
+
+        The commit goes to a ref that only this call uses, so nobody else can lock or move it. An
+        empty refmap keeps Git from updating the remote-tracking branch, which others may lock.
+        """
+        own = f"refs/workq/fetch/{uuid.uuid4().hex}"
+        self._git("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=",
+                  self.remote, f"+refs/heads/{branch}:{own}")
+        refs = self._git("for-each-ref", "--format=%(refname) %(objectname)", own, kept)
+        commits = dict(line.split() for line in refs.splitlines())
+        # Either of these can fail if another command holds a lock, and neither matters: the other
+        # command's commit will do for `kept`, and a ref left behind is never read. They are apart
+        # because Git locks more of the clone to delete a ref than to move one.
+        if commits.get(kept) != commits[own]:
+            self._run("update-ref", kept, commits[own])
+        self._run("update-ref", "-d", own)
+        return commits[own]
 
     def _is_branch(self, name):
         return self._run("check-ref-format", f"refs/heads/{name}").returncode == 0

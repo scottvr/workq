@@ -1,7 +1,8 @@
-"""Open and close sprints, as described under "Sprints" in `workq-v0.md`.
+"""Open, close and list sprints, as described under "Sprints" in `workq-v0.md`.
 
-Both are lists of steps whose results can be seen on the remote. Each run looks at the remote, skips
-what is already there and does the rest, so running a command again finishes an interrupted one.
+Opening and closing are lists of steps whose results can be seen on the remote. Each run looks at
+the remote, skips what is already there and does the rest, so running a command again finishes an
+interrupted one. Listing changes nothing.
 Nothing in the clone's working tree, index or branches is touched.
 """
 import contextlib
@@ -10,12 +11,18 @@ import re
 import subprocess
 import tempfile
 from dataclasses import dataclass, field
+from datetime import datetime
 
-from workq.claims import CONFIG, ClaimsError, LostRace
-from workq.completed import MOVED, move_finished, report_kept
+from workq.claims import CONFIG, TIME_FORMAT, ClaimsError, LostRace, NotAvailable
+from workq.completed import MOVED, TASKS, move_finished, report_kept
+from workq.github import GitHubError
+from workq.status import (AVAILABLE, BLOCKED, CLAIMED, IN_REVIEW, PAUSED, WAITING,
+                          read_status)
+from workq.tasks import parse_tasks, shorten
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _PREFIX = "sprint/"
+_SIDE_PREFIX = "sprint-close/"
 
 
 class SprintError(ClaimsError):
@@ -30,6 +37,58 @@ class Closing:
     unfinished: list = field(default_factory=list)  # claims that still have to finish
     pr: int | None = None  # the pull request, or None if there is nothing to deliver
     merged: bool = False
+
+
+@dataclass
+class Waiting:
+    """What still keeps a closing sprint from being closed. It is closed if this is all empty."""
+
+    unfinished: list = field(default_factory=list)  # claims that still have to finish
+    pr: int | None = None  # its open pull request
+    undelivered: bool = False  # it has work that the default branch lacks, and no pull request
+    rejected: int | None = None  # its pull request if that was closed, which is not waited for
+
+    def __bool__(self):
+        return bool(self.unfinished or self.pr or self.undelivered)
+
+
+@dataclass
+class Sprint:
+    branch: str
+    opened_at: datetime  # when it first became the target
+    pulls: list = field(default_factory=list)  # the Result of each pull request that delivers it
+    tasks: dict | None = None  # how many tasks are in each state, for the open sprint
+    waiting: Waiting | None = None  # for a closing sprint, or None if GitHub could not be asked
+
+    def to_data(self):
+        return {"branch": self.branch, "opened_at": _time(self.opened_at),
+                "pull_requests": [{"number": pull.number, "state": pull.state,
+                                   "merged_at": _time(pull.merged_at)} for pull in self.pulls]}
+
+
+@dataclass
+class Sprints:
+    target: str | None  # where new work goes, or None if none is offered
+    open: Sprint | None = None
+    closing: Sprint | None = None
+    past: list = field(default_factory=list)  # latest first, unless asked otherwise
+    github_error: str | None = None  # why pull requests could not all be checked
+
+    def to_data(self):
+        """Return the same facts as plain JSON values."""
+        opened = self.open and {**self.open.to_data(), "tasks": self.open.tasks}
+        closing = self.closing and {**self.closing.to_data(), "waiting_for": None}
+        if closing and self.closing.waiting:
+            waiting = self.closing.waiting
+            closing["waiting_for"] = {
+                "claims": [{"task": claim.task, "state": claim.state, "worker": claim.worker,
+                            "attempt": claim.attempt, "pr": claim.pr,
+                            "expires_at": _time(claim.expires_at)}
+                           for claim in waiting.unfinished],
+                "pull_request": waiting.pr, "undelivered": waiting.undelivered}
+        return {"target": self.target, "open": opened, "closing": closing,
+                "past": [sprint.to_data() for sprint in self.past],
+                "github_error": self.github_error}
 
 
 def open_sprint(queue, pulls, github, name, note=lambda message: None):
@@ -144,12 +203,74 @@ def close_sprint(queue, pulls, test, note=lambda message: None):
     return Closing(branch, pr=pulls.create(side, default, f"Deliver {branch}", body))
 
 
+def list_sprints(queue, pulls, *, reverse=False):
+    """Return the Sprints there have been. This changes no branch, record or pull request.
+
+    Which there were, and in which order, comes from the history of the config, because one with
+    nothing to deliver has no pull request.
+    """
+    snapshot = queue.load()
+    config = queue.config(snapshot) or {"target": queue.default_branch()}
+    target, closing = config["target"], config.get("closing")
+    found = Sprints(target)
+    sprints = {}  # by branch, oldest first
+    for time, version in queue.config_history(snapshot):
+        for branch in (version.get("closing"), version.get("target")):
+            if isinstance(branch, str) and branch.startswith(_PREFIX):
+                sprints.setdefault(branch, Sprint(branch, time))
+    try:
+        for pull in sorted(pulls.results(), key=lambda pull: pull.number):
+            branch = _PREFIX + pull.branch.removeprefix(_SIDE_PREFIX)
+            if pull.branch.startswith(_SIDE_PREFIX) and branch in sprints:
+                sprints[branch].pulls.append(pull)
+    except GitHubError as error:
+        found.github_error = str(error)
+
+    if target in sprints:
+        found.open = sprints.pop(target)
+        found.open.tasks, error = _count_tasks(queue, pulls, snapshot, target)
+        found.github_error = found.github_error or error
+    if closing in sprints:
+        try:
+            waiting = _waiting(queue, pulls, snapshot, closing, queue.default_branch())
+        except GitHubError as error:
+            waiting, found.github_error = None, found.github_error or str(error)
+        if waiting is None or waiting:
+            found.closing = sprints.pop(closing)
+            found.closing.waiting = waiting
+    found.past = list(sprints.values())
+    if not reverse:
+        found.past.reverse()
+    return found
+
+
+def _count_tasks(queue, pulls, snapshot, branch):
+    """Return how many tasks of the open sprint are in each state, and any error from GitHub.
+
+    The unchecked ones are counted as `workq status` shows them. A checked one counts if it was
+    claimed from the sprint, because the branch starts with those finished before it.
+    """
+    status = read_status(queue, pulls, snapshot=snapshot)
+    counts = dict.fromkeys((AVAILABLE, WAITING, CLAIMED, IN_REVIEW, PAUSED, BLOCKED,
+                            "finished"), 0)
+    for entry in status.tasks:
+        counts[entry.state] += 1
+    for task in parse_tasks(queue.read_file(status.base, TASKS)):
+        if task.checked:
+            try:
+                claim = snapshot.find(task.heading, task.text, task.id)
+            except NotAvailable:
+                continue
+            counts["finished"] += bool(claim and claim.target == branch)
+    return counts, status.github_error
+
+
 def _side(branch):
     """The branch that delivers a sprint: the sprint merged with the default branch.
 
     The sprint branch is protected like the default branch, so the merge cannot be pushed to it.
     """
-    return f"sprint-close/{branch.removeprefix(_PREFIX)}"
+    return _SIDE_PREFIX + branch.removeprefix(_PREFIX)
 
 
 def _before_move(repo, commit):
@@ -171,18 +292,32 @@ def check_no_sprint(queue, pulls, snapshot, default, note=lambda message: None):
 
 def _check_closed(queue, pulls, snapshot, last, default, note):
     """Raise unless the last sprint has closed, so that the default branch has what it did."""
-    if _unfinished(snapshot, last, pulls):
+    waiting = _waiting(queue, pulls, snapshot, last, default)
+    if waiting.unfinished:
         raise SprintError(f"{last} still has unfinished claims; run `workq sprint close` again")
-    delivery = {pull.state: pull.number for pull in pulls.from_branch(_side(last))}
-    if "open" in delivery:
-        raise SprintError(f"{last} is not closed until PR {delivery['open']} is merged or closed")
-    if "merged" in delivery or not queue.has_branch(last):
-        return
-    if delivery:
-        note(f"PR {delivery['closed']} was closed without merging, so {default} lacks the work of "
-             f"{last}")
-    elif not _contains(queue.repo, queue.fetch_branch(default), queue.fetch_branch(last)):
+    if waiting.pr:
+        raise SprintError(f"{last} is not closed until PR {waiting.pr} is merged or closed")
+    if waiting.undelivered:
         raise SprintError(f"{last} has not been delivered; run `workq sprint close` again")
+    if waiting.rejected:
+        note(f"PR {waiting.rejected} was closed without merging, so {default} lacks the work of "
+             f"{last}")
+
+
+def _waiting(queue, pulls, snapshot, branch, default):
+    """Return the Waiting of a sprint that takes no new claims."""
+    waiting = Waiting(_unfinished(snapshot, branch, pulls))
+    delivery = {pull.state: pull.number for pull in pulls.from_branch(_side(branch))}
+    if "open" in delivery:
+        waiting.pr = delivery["open"]
+    elif "merged" in delivery or not queue.has_branch(branch):
+        pass
+    elif delivery:
+        waiting.rejected = delivery["closed"]
+    else:
+        waiting.undelivered = not _contains(queue.repo, queue.fetch_branch(default),
+                                            queue.fetch_branch(branch))
+    return waiting
 
 
 def _unfinished(snapshot, branch, pulls):
@@ -248,12 +383,16 @@ def _merge(directory, commit, name, message, branch, default):
 
 def _describe(snapshot, branch, default, test, pulls, moved):
     lines = [f"The work of `{branch}`, merged with `{default}`.", ""]
-    lines += [f"- {claim.task}{f' (#{claim.pr})' if claim.pr else ''}: {claim.text[:100]}"
+    lines += [f"- {claim.task}{f' (#{claim.pr})' if claim.pr else ''}: {shorten(claim.text, 100)}"
               for claim in snapshot.claims.values()
               if claim.target == branch and pulls.merged(claim)]
     if moved:
         lines += ["", f"{len(moved)} finished tasks move to `COMPLETED.md`."]
     return "\n".join([*lines, "", f"`{test}` passed on the result.", ""])
+
+
+def _time(value):
+    return value and value.strftime(TIME_FORMAT)
 
 
 def _contains(repo, tip, commit):

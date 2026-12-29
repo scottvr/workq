@@ -132,6 +132,33 @@ class SubmitTest(SubmittingTest):
                                        "It parses.\n\nAll tests pass.\n")
         self.assertEqual(git(self.repo, "diff", "--name-only", "HEAD~"), "TASKS.md")
 
+    def test_every_step_must_be_checked_first(self):
+        steps = "  - [{}] Read it.\n  - [{}] Write it."
+        self.start(text="Parse files. - [ ] Read it. - [ ] Write it.",
+                   box="- [ ] Parse files. <!-- workq:wq-0000000a -->\n" + steps.format(" ", " "))
+        path = self.repo / "TASKS.md"
+        start = path.read_text()
+        self.assert_refused("line 4, 'Read it.'; line 5, 'Write it.'")
+        path.write_text(start.replace(steps.format(" ", " "), steps.format("x", " ")))
+        git(self.repo, "commit", "--quiet", "-a", "-m", "Read it")
+        self.assert_refused("unchecked steps: line 5, 'Write it.'")
+        path.write_text(start.replace(steps.format(" ", " "), steps.format("x", "x")))
+        self.assert_refused("unchecked steps: line 5, 'Write it.'")  # it is not committed
+        git(self.repo, "commit", "--quiet", "-a", "-m", "Write it")
+
+        self.assertEqual(self.submit()[0], 0)
+        self.assertEqual(git(self.remote, "show", f"{self.claim.branch}:TASKS.md") + "\n",
+                         start.replace("[ ] Parse", "[x] Parse").replace(
+                             steps.format(" ", " "), steps.format("x", "x")))
+        self.assertEqual(self.commits()[0], "Check off wq-0000000a")
+        self.assertEqual(self.on_github()[0]["title"], "Parse files")
+
+    def test_a_step_that_changed_on_the_target(self):
+        box = "- [{}] Parse files. <!-- workq:wq-0000000a -->\n  - [x] {}"
+        self.start(text="Parse files. - [ ] Read it.", box=box.format(" ", "Read it."))
+        self.tasks(box.format(" ", "Read them."))
+        self.assert_refused("has changed in TASKS.md on trunk")
+
     def test_the_description_can_come_from_a_file_and_already_have_the_ids(self):
         claim = self.start()
         text = f"Done.\n\nTask: {claim.task}\nAttempt: {claim.attempt}\n"

@@ -14,6 +14,10 @@ class GitHubError(Exception):
     """GitHub could not be asked, or refused."""
 
 
+class NotOffered(GitHubError):
+    """The plan of the repo does not have what was asked for, such as branch protection."""
+
+
 @dataclass(frozen=True)
 class PullRequest:
     number: int
@@ -173,16 +177,34 @@ class Repo:
     def is_admin(self):
         return bool(self._api("").get("permissions", {}).get("admin"))
 
+    def default_branch(self):
+        """Return the name of the default branch, which an empty repo has before the branch exists.
+        """
+        name = self._api("").get("default_branch")
+        if not isinstance(name, str) or not name:
+            raise GitHubError("GitHub does not say what the default branch is")
+        return name
+
     def protection(self, branch):
         """Return the protection of `branch` as `protect` takes it, or None if it has none.
 
         Raises GitHubError if it has a setting this module does not know how to copy.
         """
         try:
-            return _settings(self._api(f"/branches/{quote(branch, safe='')}/protection"))
+            report = self.protection_report(branch)
+        except NotOffered:
+            return None
+        return None if report is None else _settings(report)
+
+    def protection_report(self, branch):
+        """Return the protection of `branch` as GitHub reports it, or None if it has none.
+
+        A branch that does not exist has none. Raises NotOffered if no branch here can have any.
+        """
+        try:
+            return self._api(f"/branches/{quote(branch, safe='')}/protection")
         except GitHubError as error:
-            # On a private repo whose plan has no branch protection, no branch is protected.
-            if "Branch not protected" in str(error) or "Upgrade to GitHub" in str(error):
+            if "Branch not protected" in str(error) or "Branch not found" in str(error):
                 return None
             raise
 
@@ -198,16 +220,31 @@ class Repo:
 
     def rulesets(self, branch):
         """Return the IDs of the rulesets that apply to a branch of this name, existing or not."""
-        path = f"/rules/branches/{quote(branch, safe='')}?per_page=100"
-        return {rule["ruleset_id"] for rule in self._api(path, kind=list)}
+        return {rule["ruleset_id"] for rule in self.rules(branch)}
+
+    def rules(self, branch):
+        """Return the ruleset rules that apply to a branch of this name, existing or not.
+
+        There are none on a repo whose plan has no rulesets.
+        """
+        try:
+            return self._api(f"/rules/branches/{quote(branch, safe='')}?per_page=100", kind=list)
+        except NotOffered:
+            return []
 
     def _api(self, path, method="GET", body=None, kind=dict):
         command = ["gh", "api", f"repos/{{owner}}/{{repo}}{path}", "--method", method]
         if body is not None:
             command += ["--input", "-"]
         # GH_REPO fills in the placeholders.
-        output = _run(*command, input="" if body is None else json.dumps(body),
-                      env={**os.environ, "GH_REPO": _url(self.repo, self.remote)})
+        try:
+            output = _run(*command, input="" if body is None else json.dumps(body),
+                          env={**os.environ, "GH_REPO": _url(self.repo, self.remote)})
+        except GitHubError as error:
+            # The answer for a private repo on a plan that lacks a feature.
+            if "Upgrade to GitHub" in str(error):
+                raise NotOffered(str(error)) from error
+            raise
         try:
             data = json.loads(output)
         except ValueError as error:
@@ -221,6 +258,17 @@ _SWITCHES = ("required_linear_history", "allow_force_pushes", "allow_deletions",
              "required_conversation_resolution", "lock_branch", "allow_fork_syncing")
 _REVIEW_SETTINGS = ("dismiss_stale_reviews", "require_code_owner_reviews",
                     "require_last_push_approval", "required_approving_review_count")
+
+
+def standard_protection(pull_requests):
+    """Settings for `Repo.protect` that block force pushes and deletion, for admins too.
+
+    With `pull_requests`, they also require one for each change, without requiring an approval.
+    """
+    reviews = {**dict.fromkeys(_REVIEW_SETTINGS, False), "required_approving_review_count": 0}
+    return {"required_status_checks": None, "restrictions": None,
+            "required_pull_request_reviews": reviews if pull_requests else None,
+            **dict.fromkeys(("required_signatures", *_SWITCHES), False), "enforce_admins": True}
 
 
 def _settings(data):

@@ -41,19 +41,7 @@ Your operator asked you to install workq and set up the repo you are in. That me
 2. **Install the command** with `uv tool install git+https://github.com/scottvr/workq`, or with `pip install git+https://github.com/scottvr/workq` in a virtual environment outside the repo. Check that `workq --help` works in a new shell, because workers need the command too. If it is not found, `uv tool update-shell` puts it on the path. With a virtual environment, the operator has to activate it before starting their agent.
 3. **Set up the repo.** Run `workq init`. From an agent it only prints what it would do. Show that to the operator, and run `workq init --yes` when they agree.
 
-   If `workq --help` does not list `init`, this version does not have it yet, so do its work yourself. Tell the operator first what you will add and change, and wait for a yes. Keep any of these files that the repo already has.
-
-   | Add to their repo | From `https://raw.githubusercontent.com/scottvr/workq/main/` |
-   |---|---|
-   | `TASKS.md` | `docs/quickstart/TASKS.md`, without its last heading and the example box below that, which a worker would take for a real task |
-   | `docs/CLAIMS.md` | `docs/CLAIMS.md` |
-   | `docs/BOOTSTRAP.md` | `docs/BOOTSTRAP.md` |
-   | `.claude/agents/workq-worker.md` | `docs/quickstart/workq-worker.md` |
-   | a line `/.workers/` in `.gitignore` | |
-
-   Commit these and push them to the default branch, through a pull request if it is protected. Then follow "Create the queue" and "Protect both branches" in the [quick start](https://github.com/scottvr/workq/blob/main/docs/quickstart/README.md), and nothing else there.
-
-   If GitHub refuses to protect the branches because of the repo's plan, carry on without. workq works, but nothing stops a mistaken push. Tell the operator.
+   It keeps files and branch protection that the repo already has, and if it fails, you can run it again. If the default branch is protected, it opens a pull request that the operator has to merge. Pass on any notes it prints, such as that GitHub does not offer branch protection on their plan. workq works without it.
 4. **Stop here and report.** Say what you installed, added and changed, and what did not work. Do not write tasks or start workers yet. Ask the operator to open a new session in this repo and paste the second prompt under [Get started](#get-started), and show it to them.
 
 ## When something breaks

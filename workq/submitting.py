@@ -10,7 +10,7 @@ import subprocess
 from workq.claims import ClaimsError, GitError, Queue, retrying
 from workq.completed import TASKS
 from workq.github import PullRequests
-from workq.tasks import add_id, check_box, parse_tasks
+from workq.tasks import add_id, check_box, matching, parse_tasks, shorten
 
 _TITLE_LIMIT = 100
 
@@ -75,8 +75,7 @@ def _check_target(queue, claim, target):
     """Refuse unless the task still stands, unchecked and word for word, on its target branch."""
     _, source = queue.read_branch(target, TASKS)
     locator = (claim.heading, claim.text)
-    matches = [task for task in parse_tasks(source) if (
-        task.id == claim.task if task.id else (tuple(task.heading), task.text) == locator)]
+    matches = matching(parse_tasks(source), claim.task, *locator)
     where = f"{TASKS} on {target}"
     if len(matches) != 1:
         raise NotReady(f"{len(matches)} boxes in {where} match {claim.task}, not exactly one: "
@@ -152,14 +151,14 @@ def _finished(content, claim):
     try:
         return add_id(check_box(content.decode(), *locator), *locator).encode()
     except ValueError as error:
-        raise NotReady(f"cannot check the box in this checkout's {TASKS}: {error}") from error
+        raise NotReady(f"cannot check the box in the {TASKS} committed here: {error}") from error
 
 
 def _title(text):
     """Return the first sentence of a task, which is what it is called."""
+    text = shorten(text, len(text))
     sentence = re.match(r".+?[.!?](?=\s|$)", text)
-    title = (sentence.group() if sentence else text).removesuffix(".")
-    return title if len(title) <= _TITLE_LIMIT else title[:_TITLE_LIMIT - 3] + "..."
+    return shorten((sentence.group() if sentence else text).removesuffix("."), _TITLE_LIMIT)
 
 
 def _body(claim, description):

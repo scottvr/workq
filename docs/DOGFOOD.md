@@ -8,7 +8,7 @@ This tests whether the protocol makes sense to agents that have only the documen
 
 ## Running it
 
-Set up once by following the [quick start](quickstart/README.md) from step 2. Any place it is wrong or unclear is a finding too.
+Set up once by following the [quick start](quickstart/README.md). Any place it is wrong or unclear is a finding too.
 
 Start two workers at the same moment, each with a fresh context and nothing except this:
 
@@ -97,6 +97,16 @@ Five more tasks were delivered with no interventions. Workers joined while other
 - **There is no way to say "this one next".** The first outside tester needed a task ahead of the others. The launching agent claimed it in `sim-b`'s name, because a worker always resumes a task it holds.
 - **Several workers overload one machine.** Overlapping test runs pushed the load past 50 on 4 cores. Workers are now asked to use at most half the CPUs, and that is not enough by itself.
 - **An outside tester found the front door missing.** There was no README and no way to install workq in the docs. `docs/LEAD.md` came from the same day: how to let an agent lead without showing it an API key.
+
+### Runs 14 to 16, 2026-12-29: finishing the first sprint
+
+`sim-a`, `sim-b` and `sim-c` delivered `workq init`, `--reverse`, ordered steps, dependencies between tasks and the tidy fix into `sprint/first` (#42, #44, #49, #50, #51), without interventions.
+
+- **The first live OpenAI call worked.** It recorded 12 tokens in, 4 out and $0.0000032, which is what the published prices give. Before that, three calls failed because macOS had cut the API key to 128 characters while storing it. `LEAD.md` had recommended that way of storing it, and no longer does.
+- **Two commands in one clone can collide.** Of two `workq show` commands started together, one failed because it could not lock a ref. Published as a task.
+- **A lost race names a task that nobody knows.** The message gave the ID that `workq claim` had just made up for an untagged box, so `sim-a` could not tell which task it had lost.
+- **`workq submit` does not notice a conflict.** The target moved while `sim-a` was testing, and its pull request opened with conflicts. It noticed and settled them, but nothing told it to look.
+- **The lead's checkout and the target can be different branches.** During a sprint, a worker that starts on `main` finds an older `TASKS.md` than the one it must work from. `sim-a` used the claim's `base` and `target`. `BOOTSTRAP.md` does not mention this.
 
 ## Interventions
 
