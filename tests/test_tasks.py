@@ -1,8 +1,9 @@
 import textwrap
 import unittest
 from dataclasses import replace
+from pathlib import Path
 
-from workq.tasks import EditRefused, Task, add_id, check_box, insert_follow_up, parse_tasks
+from workq.tasks import EditRefused, Step, Task, add_id, check_box, insert_follow_up, parse_tasks
 
 ID = "wq-3f9a1c2e"
 COMMENT = f" <!-- workq:{ID} -->"
@@ -171,18 +172,6 @@ class TasksTest(unittest.TestCase):
             """
         self.assertEqual([task.line for task in parse(source)], [1, 3, 5])
 
-    def test_nested_box_is_its_own_task(self):
-        source = """\
-            - [ ] outer
-              - [x] inner
-                detail
-
-              more outer
-            - group
-              - [ ] in a plain bullet
-            """
-        self.assertEqual(texts(source), ["outer more outer", "inner detail", "in a plain bullet"])
-
     def test_wrapped_text_may_start_with_a_number(self):
         source = """\
             - [ ] Support files from
@@ -215,6 +204,117 @@ class TasksTest(unittest.TestCase):
         self.assertEqual(parse(source)[-1].heading, [])
 
 
+EXAMPLE = """\
+## Import
+
+- [ ] Support CSV input. `import data.csv` gives the same records as the JSON fixture.
+  - [ ] Read the format, with quoted fields and CRLF line endings.
+  - [ ] Add the `import` command, using the reader.
+  - [ ] Document the command.
+
+- [ ] Speed up startup. `--help` answers in under 100 ms.
+"""
+
+
+class StepsTest(unittest.TestCase):
+    def test_the_five_boxes_of_the_example_are_two_tasks(self):
+        first, second = parse_tasks(EXAMPLE)
+        steps = ["Read the format, with quoted fields and CRLF line endings.",
+                 "Add the `import` command, using the reader.", "Document the command."]
+        own = "Support CSV input. `import data.csv` gives the same records as the JSON fixture."
+        self.assertEqual([(step.text, step.checked, step.line) for step in first.steps],
+                         [(text, False, line) for line, text in enumerate(steps, start=4)])
+        self.assertEqual(first.own_text, own)
+        self.assertEqual(first.text, " - [ ] ".join([own, *steps]))
+        self.assertEqual(second, Task(
+            ["Import"], "Speed up startup. `--help` answers in under 100 ms.", False, None, 8))
+        self.assertEqual(first.problems() + second.problems(), [])
+
+    def test_the_documentation_has_the_example_and_its_text(self):
+        docs = Path(__file__).parent.parent / "docs"
+        for name in ("CLAIMS.md", "quickstart/README.md"):
+            self.assertIn(EXAMPLE, (docs / name).read_text(encoding="utf-8"), name)
+        self.assertIn(f"``{parse_tasks(EXAMPLE)[0].text}``",
+                      (docs / "CLAIMS.md").read_text(encoding="utf-8"))
+
+    def test_the_text_covers_steps_where_they_stand_but_not_their_state(self):
+        source = """\
+            - [ ] outer
+              * [x] one
+                detail
+
+              more
+              1. [ ] two
+            """
+        [task] = parse(source)
+        self.assertEqual(task.text, "outer * [ ] one detail more 1. [ ] two")
+        self.assertEqual(task.own_text, "outer more")
+        self.assertEqual(task.steps, (Step("one detail", True), Step("two", False)))
+        self.assertEqual(texts(source.replace("[x]", "[ ]")), [task.text])
+        for old, new in (("one", "won"), ("two", "two\n              1. [ ] three"),
+                         ("  1. [ ] two\n", "")):
+            self.assertNotEqual(texts(source.replace(old, new)), [task.text])
+
+    def test_what_is_nested(self):
+        for source, expected in (
+            ("- [ ] a\n  - [ ] b\n", [("a", ["b"])]),
+            ("- [ ] a\n - [ ] b\n", [("a", []), ("b", [])]),
+            ("- [ ] a\n     - [ ] b\n", [("a", ["b"])]),
+            ("1. [ ] a\n   - [ ] b\n", [("a", ["b"])]),
+            ("1. [ ] a\n  - [ ] b\n", [("a", []), ("b", [])]),
+            ("- [ ] a\n\n  + [ ] b\n\n  + [ ] c\n", [("a", ["b", "c"])]),
+            ("- [ ] a\n  [ ] b\n", [("a [ ] b", [])]),
+            ("- a\n  - [ ] b\n  - [ ] c\n", [("b", []), ("c", [])]),
+            ("## H\n- [ ] a\n", [("a", [])]),
+            ("- [ ] a\n  - group\n    - [ ] b\n", [("a - group", ["b"])]),
+            ("- [ ]\n  - [ ] b\n", [("b", [])]),  # an empty box is not one
+        ):
+            with self.subTest(source):
+                tasks = parse_tasks(source)
+                self.assertEqual([(task.own_text, [step.text for step in task.steps])
+                                  for task in tasks], expected)
+                self.assertEqual([task.problems() for task in tasks], [[]] * len(tasks))
+
+    def test_a_task_can_have_any_number_of_steps(self):
+        [task] = parse_tasks("- [ ] a\n" + "".join(f"  - [ ] {n}\n" for n in range(500)))
+        self.assertEqual(len(task.steps), 500)
+
+    def test_the_id_of_a_step_is_not_the_id_of_the_task(self):
+        [task] = parse_tasks(f"- [ ] a\n  - [ ] b{COMMENT}\n")
+        self.assertEqual((task.id, task.steps[0].id, task.text), (None, ID, "a - [ ] b"))
+        for indent, on_step in (("", False), ("  ", False), ("    ", True)):
+            for blank in ("", "\n") if indent else ("",):
+                with self.subTest(indent=indent, blank=blank):
+                    [task, after] = parse_tasks(
+                        f"- [ ] a\n  - [ ] b\n{blank}{indent}{COMMENT.strip()}\n- [ ] c\n")
+                    self.assertEqual((task.id, task.steps[0].id, task.text, after.text),
+                                     (None, ID, "a - [ ] b", "c") if on_step else
+                                     (ID, None, "a - [ ] b", "c"))
+
+    def test_steps_the_maintainer_must_settle(self):
+        for source, problem in (
+            ("- [x] a\n  - [x] b\n  - [ ] c\n", "checked, but not its step on line 3"),
+            (f"- [ ] a\n  - [ ] b{COMMENT}\n", "step on line 2 has an ID"),
+            ("- [ ] a\n  - [ ] b\n    - [ ] c\n    - [ ] d\n",
+             "box on lines 3, 4 is nested in a step"),
+            ("- [ ] a\n      - [ ] b\n", "text on line 2 looks like a box"),
+            ("- [ ] a\n\n      - [x] b\n", "text on line 3 looks like a box"),
+            ("- [ ] a\n  - [ ] b\n        1. [ ] c\n", "text on line 3 looks like a box"),
+        ):
+            with self.subTest(source):
+                [task] = parse_tasks(source)
+                [found] = task.problems()
+                self.assertIn(problem, found)
+
+    def test_code_and_comments_in_a_task_may_show_boxes(self):
+        for source in ("- [ ] a\n  ```\n      - [ ] b\n  ```\n",
+                       "- [ ] a\n\n  <!--\n        - [ ] b\n  -->\n",
+                       "- [ ] a\n\n      code [ ] b\n", "Text\n\n      - [ ] b\n- [ ] a\n"):
+            with self.subTest(source):
+                [task] = parse_tasks(source)
+                self.assertEqual((task.steps, task.problems()), ((), []))
+
+
 class EditTest(unittest.TestCase):
     """In each source, « marks where the edit under test should add something."""
 
@@ -235,7 +335,8 @@ class EditTest(unittest.TestCase):
         for before, after, text in (
             ("- [ ] a [ ] b\n\n- [ ] c", "- [x] a [ ] b\n\n- [ ] c", "a [ ] b"),
             ("\ufeff- [ ] a\n  wrapped  \n", "\ufeff- [x] a\n  wrapped  \n", "a wrapped"),
-            ("- [ ] a\n\t- 1. [ ] b\n", "- [ ] a\n\t- 1. [x] b\n", "b"),
+            ("- a\n\t- 1. [ ] b\n", "- a\n\t- 1. [x] b\n", "b"),
+            ("- [ ] a\n  - [x] b\n", "- [x] a\n  - [x] b\n", "a - [ ] b"),
             (f"- [ ] reworded{COMMENT}\n", f"- [x] reworded{COMMENT}\n", "old words"),
         ):
             for newline in ("\n", "\r\n", "\r"):
@@ -243,15 +344,24 @@ class EditTest(unittest.TestCase):
                     edited = check_box(before.replace("\n", newline), ID, [], text)
                     self.assertEqual(edited, after.replace("\n", newline))
 
+    def test_a_box_is_not_checked_before_its_steps(self):
+        for box in "[ ]", "[x]":
+            with self.assertRaisesRegex(EditRefused, "unchecked steps: line 3, 'c'$"):
+                check_box(f"- {box} a\n  - [x] b\n  - [ ] c\n", ID, [], "a - [ ] b - [ ] c")
+
+    def test_a_step_cannot_be_edited_as_a_task(self):
+        for edit, args in ((check_box, ()), (add_id, ()), (insert_follow_up, ("new",))):
+            self.assert_refused(edit, "- [ ] a\n  - [ ] b\n", "b", *args)
+
     def test_id_goes_at_the_end_of_the_tasks_own_text(self):
         for marked, text in (
             ("- [ ] a«", "a"),
             ("- [ ] a«  \n\n- [ ] b\n", "a"),
             ("- [ ] a\n  wrapped\nlazily«\n\nNot part of it.\n", "a wrapped lazily"),
             ("- [ ] a\n\n  more:\n  - plain«\n\n- [ ] b\n", "a more: - plain"),
-            ("- [ ] a«\n  - [ ] nested\n", "a"),
-            ("- [ ] a\n  - [ ] nested\n\n  more«\n", "a more"),
-            ("- [ ] outer\n  - [ ] a«\n\n  more\n", "a"),
+            ("- [ ] a«\n  - [ ] step\n", "a - [ ] step"),
+            ("- [ ] a\n  - [ ] step\n\n  more«\n", "a - [ ] step more"),
+            ("- outer\n  - [ ] a«\n\n  more\n", "a"),
         ):
             self.assert_edit(add_id, marked, COMMENT, text)
 
@@ -275,9 +385,10 @@ class EditTest(unittest.TestCase):
             ("- [ ] a«\n\n- [ ] b\n", "\n\n- [ ] new", "a"),
             ("- [ ] a«\n- [ ] b\n", "\n\n- [ ] new\n", "a"),
             ("- [ ] a«\n## B\n", "\n\n- [ ] new\n", "a"),
-            ("- [ ] a\n  wrapped\n\n  - [ ] nested\n\n        code«\n\nText\n",
-             "\n\n- [ ] new", "a wrapped"),
-            ("- [ ] outer\n  * [ ] a«\n\n  more\n", "\n\n  * [ ] new", "a"),
+            ("- [ ] a\n  wrapped\n\n  - [ ] step\n\n        code«\n\nText\n",
+             "\n\n- [ ] new", "a wrapped - [ ] step code"),
+            ("- [ ] a\n  - [ ] step«\n- [ ] b\n", "\n\n- [ ] new\n", "a - [ ] step"),
+            ("- outer\n  * [ ] a«\n\n  more\n", "\n\n  * [ ] new", "a"),
             ("- 9. [ ] a«\n", "\n\n  10. [ ] new", "a"),
             ("- [ ] a\n  ```\n  code\n\n  ```«\n- [ ] b", "\n\n- [ ] new\n", "a ``` code ```"),
         ):
@@ -325,7 +436,7 @@ class EditTest(unittest.TestCase):
               input.
 
               - a plain bullet
-              - [ ] Nested, with `code`.
+              - [x] A step, with `code`.
 
             - [x] Tagged. <!-- workq:wq-00000000 -->
 

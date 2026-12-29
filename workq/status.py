@@ -100,16 +100,24 @@ def read_status(queue, pulls, now=None, snapshot=None):
         entry.steps_done = _done(entry.task)
     for entry in stepped:
         if entry.claim.attempt in results:
-            source = queue.read_file(results[entry.claim.attempt], TASKS) or ""
-            claim = entry.claim
-            found = matching(parse_tasks(source), claim.task, claim.heading, claim.text)
             entry.steps_on_branch = True
-            entry.steps_done = _done(found[0]) if len(found) == 1 else None
+            entry.steps_done = _done_on_branch(queue, results[entry.claim.attempt], entry.claim)
     return status
 
 
 def _done(task):
     return len(task.steps) - len(task.unchecked())
+
+
+def _done_on_branch(queue, commit, claim):
+    """Count the finished steps in a result, or return None if it lacks the task as claimed."""
+    try:
+        tasks = parse_tasks(queue.read_file(commit, TASKS) or "")
+    except UnicodeDecodeError:
+        return None  # one bad result must not hide the rest of the queue
+    found = [task for task in matching(tasks, claim.task, claim.heading, claim.text)
+             if task.text == claim.text]
+    return _done(found[0]) if len(found) == 1 else None
 
 
 def _state(claim):

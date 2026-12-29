@@ -381,7 +381,15 @@ def _read(source):
             # A wrapped line needs no indentation. Accept an ID comment on a line of its own too.
             same_item = kept == len(items) and not quoted
             wraps = nested_code or not _starts_block(rest, same_item)
-            if wraps or _ID.fullmatch(rest.rstrip()):
+            tags = not wraps and _ID.fullmatch(rest.rstrip())
+            if tags and kept < len(items) and owner() and owner().outer:
+                # Below the last step and not indented as part of it, so it is the task's own.
+                task = next(index for index, (_, box) in enumerate(items) if box)
+                del items[max(kept, task + 1):]
+                paragraph = None
+                add("comment", raw, new=True)
+                continue
+            if wraps or tags:
                 paragraph.append(raw)
                 add("text", raw)
                 if nested_code:

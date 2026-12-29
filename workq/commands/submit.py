@@ -9,9 +9,9 @@ def register(subparsers):
     parser = subparsers.add_parser(
         "submit", help="open the pull request for a task you have finished",
         description="Check the task's box, push the attempt's branch, open its pull request, "
-                    "record it, and print the record as JSON. Commit your work first, with every step checked, and run "
-                    "this in the attempt's checkout. If it fails, fix the cause and run it again: "
-                    "it picks up where it stopped.")
+                    "record it, and print the record as JSON. Commit your work first, with every "
+                    "step checked, and run this in the attempt's checkout. If it fails, fix the "
+                    "cause and run it again: it picks up where it stopped.")
     parser.add_argument("task", metavar="TASK", help="the task ID, such as wq-3f9a1c2e")
     parser.add_argument("--attempt", required=True, metavar="ID", help="your attempt ID")
     parser.add_argument("--description", default="-", metavar="FILE",

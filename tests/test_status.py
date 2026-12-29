@@ -64,6 +64,32 @@ class TaskStateTest(StatusTest):
         self.assertEqual((status.problems, status.elsewhere), ([], []))
         self.assertLessEqual(len(self.gh_calls()), 1)
 
+    def test_finished_steps_are_counted_on_the_result_branch(self):
+        box = "- [ ] {}\n  - [x] First.\n  - [{}] Second.\n  - [ ] Third."
+        names = ("Running.", "Paused.", "Unpushed.", "Edited.", "Released.", "New.")
+        self.tasks(*(box.format(name, " ") for name in names), "- [ ] Plain.")
+        for name in names[:-1]:
+            claim = self.hold(f"{name} - [ ] First. - [ ] Second. - [ ] Third.")
+            if name == "Edited.":
+                self.tasks("- [ ] Edited.", branch=claim.branch)
+            elif name != "Unpushed.":
+                self.tasks(box.format(name, "x"), branch=claim.branch)
+            if name in ("Paused.", "Released."):
+                self.write(claim, state=name[:-1].lower(), reason="Why.")
+        _, *shown = self.show().split("\n\n")
+        lines = [[line.strip() for line in entry.splitlines() if "steps:" in line]
+                 for entry in shown]
+        self.assertEqual(lines, [
+            ["steps: 2 of 3 finished on the result branch"],
+            ["steps: 2 of 3 finished on the result branch"],
+            ["steps: 1 of 3 finished"],
+            ["steps: unknown of 3 finished on the result branch"],
+            ["steps: 1 of 3 finished"], ["steps: 1 of 3 finished"], []])
+        self.assertTrue(shown[0].startswith("claimed: Running. (line 3, "), shown[0])
+        data = json.loads(self.workq("status", "--json")[1])["tasks"]
+        self.assertEqual([(task["steps_done"], task["steps"]) for task in data],
+                         [(2, 3), (2, 3), (1, 3), (None, 3), (1, 3), (1, 3), (0, 0)])
+
     def test_an_expired_claim_with_an_open_pull_request_awaits_review(self):
         self.tasks("- [ ] Expired.")
         claim = self.hold("Expired.", expired=True)
