@@ -48,12 +48,16 @@ class PullRequests:
                    for number, branch in self._list("merged"))
 
     def from_branch(self, branch):
-        """Ask for every PullRequest from `branch`, whatever its state. This is not remembered."""
+        """Ask for every PullRequest from `branch`, whatever its state. This is not remembered.
+
+        Those from a branch of the same name in a fork are left out.
+        """
         output = _run("gh", "pr", "list", "--repo", self._url(), "--state", "all", "--head", branch,
-                      "--limit", str(_LIMIT), "--json", "number,state,baseRefName")
+                      "--limit", str(_LIMIT), "--json",
+                      "number,state,baseRefName,isCrossRepository")
         try:
             return [PullRequest(pull["number"], pull["state"].lower(), pull["baseRefName"])
-                    for pull in json.loads(output)]
+                    for pull in json.loads(output) if not pull["isCrossRepository"]]
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             raise GitHubError(f"cannot read the output of gh pr list: {error!r}") from error
 
@@ -64,7 +68,7 @@ class PullRequests:
         """
         # With --head, gh neither pushes nor asks where to push.
         output = _run("gh", "pr", "create", "--repo", self._url(), "--head", branch,
-                      "--base", base, "--title", title, "--body-file", "-", stdin=body)
+                      "--base", base, "--title", title, "--body-file", "-", input=body)
         url = re.search(r"/pull/(\d+)\s*$", output)
         if not url:
             raise GitHubError(f"gh pr create did not end with a pull request's URL: {output!r}")
@@ -88,9 +92,9 @@ class PullRequests:
         return self._lists[state]
 
 
-def _run(*command, stdin=""):
+def _run(*command, input=""):
     try:
-        result = subprocess.run(command, input=stdin, capture_output=True,
+        result = subprocess.run(command, input=input, capture_output=True,
                                 encoding="utf-8", errors="replace")
     except FileNotFoundError:
         raise GitHubError(f"workq needs `{command[0]}`, which is not installed") from None

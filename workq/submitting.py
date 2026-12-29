@@ -141,7 +141,8 @@ class _Checkout:
     def _git(self, *args, stdin=b""):
         result = self._run(*args, stdin=stdin)
         if result.returncode != 0:
-            raise GitError(f"git {args[0]} failed: {result.stderr.decode(errors='replace').strip()}")
+            error = result.stderr.decode(errors="replace").strip()
+            raise GitError(f"git {args[0]} failed: {error}")
         return result.stdout
 
 

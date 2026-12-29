@@ -23,13 +23,16 @@ with open(here / "gh.log", "a") as log:
 pulls = json.loads((here / "gh.json").read_text())
 options = dict(zip(args[2::2], args[3::2]))
 if args[:2] == ["pr", "list"]:
-    assert (options["--json"], options["--state"]) == ("number,state,baseRefName", "all"), args
-    print(json.dumps([{{name: pull[name] for name in options["--json"].split(",")}}
+    assert options["--json"] == "number,state,baseRefName,isCrossRepository", args
+    assert options["--state"] == "all", args
+    print(json.dumps([{{"isCrossRepository": pull.get("fork", False), "number": pull["number"],
+                       "state": pull["state"], "baseRefName": pull["baseRefName"]}}
                       for pull in pulls if pull["headRefName"] == options["--head"]]))
 elif args[:2] == ["pr", "create"]:
     assert options["--body-file"] == "-", args
     head = options["--head"]
-    if any((pull["headRefName"], pull["state"]) == (head, "OPEN") for pull in pulls):
+    if any((pull["headRefName"], pull["state"], pull.get("fork")) == (head, "OPEN", None)
+           for pull in pulls):
         sys.exit("a pull request for this branch already exists")
     subprocess.run(["git", "-C", options["--repo"], "rev-parse", "--quiet", "--verify",
                     "refs/heads/" + head], check=True, stdout=subprocess.DEVNULL)
@@ -172,6 +175,14 @@ class SubmitTest(SubmittingTest):
         self.assertEqual(content.count(b"\n"), content.count(b"\r\n"))
         self.assertEqual(git(self.repo, "diff", "--shortstat", "HEAD~"),
                          "1 file changed, 1 insertion(+), 1 deletion(-)")
+
+
+    def test_a_pull_request_from_a_fork_is_not_taken_for_the_result(self):
+        self.start()
+        self.pulls({"number": 1, "state": "OPEN", "headRefName": self.claim.branch,
+                    "baseRefName": "trunk", "fork": True})
+        self.assertEqual(self.submit()[0], 0)
+        self.assertEqual((self.created(), self.record().pr), (1, 2))
 
 
 class RefusalTest(SubmittingTest):
