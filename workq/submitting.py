@@ -8,10 +8,10 @@ import re
 import subprocess
 
 from workq.claims import ClaimsError, GitError, Queue, retrying
+from workq.completed import TASKS
 from workq.github import PullRequests
 from workq.tasks import add_id, check_box, parse_tasks
 
-TASKS = "TASKS.md"
 _TITLE_LIMIT = 100
 
 
