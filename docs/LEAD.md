@@ -12,7 +12,7 @@ Only workq's own paid calls use a key. Today that is one command, `workq check-b
 
 Make a key only for workq, with a hard spending limit on the provider's side. That limit still holds if workq has a bug, or if the key leaks.
 
-On a Mac, keep it in the keychain. Leave the end of the command exactly as it is, and it asks for the key without showing it or putting it in your shell history:
+**On a Mac**, keep it in the keychain. Leave the end of the command exactly as it is, and it asks for the key without showing it or putting it in your shell history:
 
 ```sh
 security add-generic-password -a "$USER" -s workq-anthropic -T "" -w
@@ -22,7 +22,7 @@ security add-generic-password -a "$USER" -s workq-anthropic -T "" -w
 
 ### Use the key
 
-In your own terminal:
+In your own terminal, on a Mac:
 
 ```sh
 ANTHROPIC_API_KEY="$(security find-generic-password -s workq-anthropic -w)" \
@@ -31,7 +31,24 @@ ANTHROPIC_API_KEY="$(security find-generic-password -s workq-anthropic -w)" \
 
 When macOS asks, choose **Allow**, not **Always Allow**, which would undo the protection. If it asks when you did not run anything, choose **Deny** and find out what did.
 
-On other systems, use a password manager that asks before it releases a key, or type the key in for one command:
+**On Linux**, encrypt the key with `gpg`, which Ubuntu has. The desktop keyring (`secret-tool`) is not enough, because any program can read it while you are logged in. The first command waits for you to paste the key and press Enter, without showing it, and then asks you to choose a passphrase:
+
+```sh
+mkdir -p -m 700 ~/.config/workq
+(umask 077 && read -rs KEY && printf %s "$KEY" |
+  gpg --symmetric --no-symkey-cache -o ~/.config/workq/anthropic.gpg)
+```
+
+Then, for each paid command:
+
+```sh
+ANTHROPIC_API_KEY="$(gpg -qd --no-symkey-cache ~/.config/workq/anthropic.gpg)" \
+  workq check-backend --model MODEL --daily-usd 0.10 --per-task-usd 0.10
+```
+
+`--no-symkey-cache` makes it ask for the passphrase every time. Without it, `gpg` remembers for a while, and an agent could read the key in the meantime.
+
+**Anywhere**, you can use a password manager that asks before it releases a key, or type the key in for one command:
 
 ```sh
 (read -rs ANTHROPIC_API_KEY && export ANTHROPIC_API_KEY &&

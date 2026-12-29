@@ -4,7 +4,17 @@ Draft. This covers setting up a repo for workq and working its queue with agents
 
 workq is still being built, without versioned releases, and may change underneath you. The [README](../../README.md) says what to expect. Use a new or throwaway repo the first time.
 
-You need a GitHub repo, Python 3.11 or later, `git`, and the GitHub CLI `gh`. Run `gh auth status` to check that you are logged in. Setting up needs admin access to the repo. Contributors also need `gh`, logged in as themselves, and write access, because claiming a task is a push. Forks alone are not enough.
+You need a GitHub repo and:
+
+| | Needs | Notes |
+|---|---|---|
+| Python | 3.11 or later | Ubuntu 22.04 comes with 3.10. Installing workq with `uv` gets a newer one if you have none, and leaves the system's alone. |
+| `git` | 2.29 or later | Ubuntu 22.04's 2.34 is new enough. |
+| [`gh`](https://cli.github.com) | A recent version | Ubuntu 22.04's package is 2.4, from 2021. It has the fields workq reads, but nobody has tried it. Prefer [GitHub's own package](https://github.com/cli/cli/blob/trunk/docs/install_linux.md). |
+
+workq has only been run on a Mac so far. It should work on Linux, so report it if it does not. Windows is untested too.
+
+Run `gh auth status` to check that you are logged in. Setting up needs admin access to the repo. Contributors also need `gh`, logged in as themselves, and write access, because claiming a task is a push. Forks alone are not enough.
 
 ## Install workq
 
