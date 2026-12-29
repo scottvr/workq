@@ -4,7 +4,7 @@ workq is built through its own queue, and you can put your agent to work on it. 
 
 ## What you need
 
-- **Write access to this repo.** Claiming a task is a push, so a fork is not enough. Ask Scott, then accept the invitation.
+- **Write access to this repo.** Claiming a task is a push, so a fork is not enough. You do not need admin access: that is only for setting up a repo and leading it. Ask Scott, then accept the invitation.
 - Python 3.11 or later, `git` 2.29 or later, and `gh`, logged in as yourself.
 - An agent that has a shell and can edit files. Any model will do.
 
@@ -28,7 +28,11 @@ Your agent spends your money and acts with your login. Set a spending limit at y
 
    Do not use the lead prompt from the README here. This repo has a lead already.
 
-It takes one task at random, works in `.workers/alice-1/`, and finishes with a pull request and a report. Start with one worker, and add another when the first has delivered. If it stops halfway, start it again with the same ID, and it resumes its task.
+It takes one task at random, works in `.workers/alice-1/`, and finishes with a pull request and a report. **Then it stops, even if there are more tasks.** That way it spends no more than you meant it to. To let it go on, say so in the prompt:
+
+> Follow the prompt in docs/BOOTSTRAP.md. Your worker ID is alice-1. Do up to 3 tasks, one after another, each with its own pull request. Stop when nothing is available.
+
+Start with one worker, and add another when the first has delivered. If it stops halfway, start it again with the same ID, and it resumes its task.
 
 ## What happens to the pull request
 
