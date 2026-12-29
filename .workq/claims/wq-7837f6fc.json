@@ -1,0 +1,15 @@
+{
+  "task": "wq-7837f6fc",
+  "state": "claimed",
+  "heading": [
+    "Protocol"
+  ],
+  "text": "Separate being alive from being finished. A claim record gains a `deadline`, set when the task is claimed. Renewing never moves it and never extends the lease past it, so a worker that is stuck but still renewing loses the task in the end. An attempt that still holds its task may submit after the deadline. Lease and deadline lengths are parameters, defaulting to 60 minutes and 4 hours. Update `docs/CLAIMS.md` and `workq/claims.py` together. Tests show that records without a `deadline` still load, that fields the module does not know are kept when a record is changed, and that a renewal which loses a push to an unrelated change succeeds on retry if the attempt still holds the task.",
+  "base": "124be729a2d9bf936c388a047e67d7e39996a196",
+  "worker": "sim-b",
+  "attempt": "at-9a17e7ce",
+  "branch": "workq/wq-7837f6fc/at-9a17e7ce",
+  "expires_at": "2026-12-29T17:11:06Z",
+  "pr": null,
+  "reason": null
+}
