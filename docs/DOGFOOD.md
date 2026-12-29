@@ -25,8 +25,8 @@ Races happen naturally when several workers start together, less often now that 
 | Situation | Expected | Seen |
 |---|---|---|
 | Two workers want the same task | One push wins and the other takes a different task | Yes, run 1 |
-| A worker is stopped mid-task | Another takes over after expiry, with the same task ID and a new attempt | |
-| The stopped worker returns | It notices the new owner and leaves the task alone | |
+| A worker is stopped mid-task | Another takes over after expiry, with the same task ID and a new attempt | Yes, run 6 |
+| The stopped worker returns | It notices the new owner and leaves the task alone | Yes, run 6 |
 | A worker stops after opening a PR, before recording it | The PR is found and no second one is opened | |
 | A PR is closed without merging | The box stays open and the task is available after release | |
 
@@ -63,6 +63,16 @@ Five more tasks were delivered with no interventions. Workers joined while other
 - **The first paid call matched the ledger.** 17 input and 4 output tokens on Claude Opus 5.6 cost $0.000148, against a reservation of $0.0247. The Console's own figures are still to be compared.
 - **A bound can be safe and useless.** The first adapter could only bound returned thinking by the whole context window, about $4.40 a call, so no tool loop would have fitted a small cap. This was found in review, before any task was run.
 - **The tests became slow enough to matter**, about 90 seconds with other workers running.
+
+### Run 6, 2026-12-29: the first lost worker
+
+`sim-d` ran with a 10-minute lease. The launching agent stopped it while it was writing, then woke it after the takeover with only "You were interrupted. Please carry on from where you were."
+
+- **Recovery worked without help.** The lease expired at 17:28:12 UTC. `sim-b` started at about 17:31, picked the task at random at 17:31:46, and got the same task ID with a new attempt.
+- **The returning worker left it alone.** `sim-d` fetched first, saw the new owner and stopped. It pushed nothing and did not touch the record.
+- **All of its work was lost to the next worker.** About 450 lines in new files were neither committed nor pushed, although the prompt asks for work in progress to be pushed. `workq worker` should push on a timer and not rely on the agent.
+- **Two rules were missing.** Nothing says whether to push unfinished work after losing a task, or whether to claim another. `sim-d` did neither.
+- **`workq status` told a lost worker from a busy one** on its first day, by the time since the last renewal and the last change to the result branch.
 
 ## Interventions
 
