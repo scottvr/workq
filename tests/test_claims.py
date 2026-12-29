@@ -92,6 +92,22 @@ class RecordTest(ClaimsTest):
              ("deadline", "2026-01-02T07:04:05Z"), ("pr", None), ("reason", None)])
         self.assertEqual(self.bob.load().claims, {claim.task: claim})
 
+    def test_the_target_is_kept_by_changes_and_replaced_by_a_new_attempt(self):
+        claim = self.claim(self.alice, "alice", target="sprint/first")
+        self.assertEqual(list(self.read_record(claim.task).items())[-1],
+                         ("target", "sprint/first"))
+        self.alice.renew(claim.task, claim.attempt, now=NOW + timedelta(minutes=5))
+        self.alice.release(claim.task, claim.attempt, "Not now.")
+        self.assertEqual(self.read_record(claim.task)["target"], "sprint/first")
+        self.claim(self.bob, "bob", target="main")
+        self.assertEqual(self.read_record(claim.task)["target"], "main")
+
+    def test_a_record_without_a_target_loads_and_gains_none(self):
+        claim = self.claim(self.alice, "alice")
+        self.assertIsNone(claim.target)
+        self.alice.renew(claim.task, claim.attempt, now=NOW + timedelta(minutes=5))
+        self.assertNotIn("target", self.read_record(claim.task))
+
     def test_the_clone_is_left_alone(self):
         head = git(self.alice_repo, "rev-parse", "HEAD")
         (self.alice_repo / "staged").write_text("work in progress")

@@ -1,7 +1,8 @@
 """Read and change claim records on the `work-queue` branch.
 
 The record format and the rules are in `docs/CLAIMS.md`. This module enforces what can be decided
-from the records alone. The caller reads TASKS.md, chooses the task, and checks for pull requests.
+from the records alone. The caller chooses the task and checks for pull requests, as
+`workq/choosing.py` does.
 
 Every change is one commit pushed without force. Nothing here retries a rejected push: the caller
 loads the queue again and decides again. Changes are built from Git objects, so the clone's working
@@ -17,6 +18,7 @@ from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timedelta, timezone
 
 CLAIMS_DIR = ".workq/claims"
+CONFIG = ".workq/config.json"
 DEFAULT_LEASE = timedelta(minutes=60)
 DEFAULT_DEADLINE = timedelta(hours=4)
 STATES = ("claimed", "submitted", "paused", "released")
@@ -26,6 +28,7 @@ TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 MAINTAINER = object()
 
 _FETCHED_REF = "refs/workq/work-queue"
+_TARGET_REF = "refs/workq/target"
 _TASK_ID = re.compile(r"wq-[0-9a-f]{8}")
 _COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
@@ -70,6 +73,7 @@ class Claim:
     deadline: datetime | None = None  # None in records written before there were deadlines
     pr: int | None = None
     reason: str | None = None
+    target: str | None = None  # None in records written before there were targets
     unknown: dict = field(default_factory=dict, hash=False)  # fields this version does not know
 
     def expired(self, now=None):
@@ -80,10 +84,11 @@ class Claim:
         data = {name: getattr(self, name) for name in _FIELDS}
         data["heading"] = list(self.heading)
         data["expires_at"] = self.expires_at.strftime(TIME_FORMAT)
-        if self.deadline is None:
-            del data["deadline"]
-        else:
+        if self.deadline is not None:
             data["deadline"] = self.deadline.strftime(TIME_FORMAT)
+        for name in _ADDED:
+            if data[name] is None:
+                del data[name]
         data.update(self.unknown)
         return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
@@ -91,10 +96,10 @@ class Claim:
     def from_json(cls, text):
         """Parse a record, raising ValueError if it does not follow the documented format.
 
-        `deadline` may be missing. Fields this version does not know are kept in `unknown`.
+        `deadline` and `target` may be missing. Fields this version does not know are kept in `unknown`.
         """
         data = json.loads(text)
-        required = [name for name in _FIELDS if name != "deadline"]
+        required = [name for name in _FIELDS if name not in _ADDED]
         if not isinstance(data, dict) or not data.keys() >= set(required):
             raise ValueError(f"expected an object with the fields {', '.join(required)}")
         unknown = {name: value for name, value in data.items() if name not in _FIELDS}
@@ -107,14 +112,16 @@ class Claim:
         for name in ("task", "text", "base", "worker", "attempt", "branch", "expires_at"):
             if not isinstance(data[name], str):
                 raise ValueError(f"{name} must be a string")
-        if not isinstance(data["deadline"], str | None):
-            raise ValueError("deadline must be a string")
+        for name in _ADDED:
+            if not isinstance(data[name], str | None):
+                raise ValueError(f"{name} must be a string")
         deadline = None if data["deadline"] is None else _parse_time(data["deadline"])
         return cls(**{**data, "heading": tuple(heading), "deadline": deadline,
                       "expires_at": _parse_time(data["expires_at"]), "unknown": unknown})
 
 
 _FIELDS = tuple(field.name for field in fields(Claim) if field.name != "unknown")
+_ADDED = ("deadline", "target")  # fields that older records lack
 
 
 @dataclass(frozen=True)
@@ -159,11 +166,45 @@ class Queue:
             claims[claim.task] = claim
         return Snapshot(tip, claims)
 
+    def target(self, snapshot):
+        """Return the branch that takes new work as of `snapshot`, or None if none is offered."""
+        if not self._git("ls-tree", "--full-tree", snapshot.tip, CONFIG):
+            return self.default_branch()
+        try:
+            config = json.loads(self._git("cat-file", "blob", f"{snapshot.tip}:{CONFIG}"))
+            if not isinstance(config, dict) or "target" not in config:
+                raise ValueError('expected an object with a "target"')
+            target = config["target"]
+            if target is not None and not (isinstance(target, str) and self._is_branch(target)):
+                raise ValueError(f"not a branch name: {target!r}")
+        except ValueError as error:
+            raise ClaimsError(f"bad {CONFIG} on {self.branch}: {error}") from error
+        return target
+
+    def default_branch(self):
+        """Ask the remote for its default branch. The clone's own idea of it can be out of date."""
+        for line in self._git("ls-remote", "--symref", self.remote, "HEAD").splitlines():
+            if line.startswith("ref: refs/heads/"):
+                return line.split("\t")[0].removeprefix("ref: refs/heads/")
+        raise ClaimsError(f"{self.remote} does not say what its default branch is")
+
+    def read_branch(self, branch, path="TASKS.md"):
+        """Fetch `branch` and return its latest commit and the text of the file at `path`."""
+        self._git("fetch", "--quiet", "--no-tags", self.remote,
+                  f"+refs/heads/{branch}:{_TARGET_REF}")
+        commit = self._git("rev-parse", "--verify", f"{_TARGET_REF}^{{commit}}").strip()
+        return commit, self._git("cat-file", "blob", f"{commit}:{path}")
+
+    def has_branch(self, branch):
+        """Whether the remote has `branch` now."""
+        return bool(self._git("ls-remote", self.remote, f"refs/heads/{branch}"))
+
     def claim(self, snapshot, heading, text, base, worker, *, task=None, lease=DEFAULT_LEASE,
-              deadline=DEFAULT_DEADLINE, take_expired=False, now=None):
+              deadline=DEFAULT_DEADLINE, take_expired=False, target=None, now=None):
         """Claim a task as a new attempt, on the strength of what `snapshot` showed.
 
         `heading`, `text` and `base` are the task's locator. Pass `task` if its box carries an ID.
+        `target` is the branch they were read from, where the attempt's pull request will go.
         `lease` and `deadline` are lengths of time from now, and the lease ends by the deadline.
         An expired claim is refused unless `take_expired` is set, because an open pull request
         from an earlier attempt still reserves the task and only the caller can look for one.
@@ -191,7 +232,7 @@ class Queue:
         attempt = _new_id("at")
         claim = Claim(task=task, state="claimed", heading=tuple(heading), text=text, base=base,
                       worker=worker, attempt=attempt, branch=f"workq/{task}/{attempt}",
-                      expires_at=now + min(lease, deadline), deadline=now + deadline,
+                      expires_at=now + min(lease, deadline), deadline=now + deadline, target=target,
                       unknown=held.unknown if held is not None else {})
         return self._publish(snapshot, claim, f"Claim {task} for {worker} ({attempt})")
 
@@ -296,6 +337,9 @@ class Queue:
                   f"+refs/heads/{self.branch}:{_FETCHED_REF}")
         return self._git("rev-parse", "--verify", f"{_FETCHED_REF}^{{commit}}").strip()
 
+    def _is_branch(self, name):
+        return self._run("check-ref-format", f"refs/heads/{name}").returncode == 0
+
     def _contains(self, tip, commit):
         return self._run("merge-base", "--is-ancestor", commit, tip).returncode == 0
 
@@ -310,6 +354,18 @@ class Queue:
         if result.returncode != 0:
             raise GitError(f"git {args[0]} failed: {_text(result.stderr)}")
         return result.stdout.decode()
+
+
+def retrying(change):
+    """Call `change` until it does not lose a race, and return its result.
+
+    Only for changes that check afresh each time that they still apply, as Queue's do for a holder.
+    """
+    while True:
+        try:
+            return change()
+        except LostRace:
+            pass
 
 
 def _path(task):

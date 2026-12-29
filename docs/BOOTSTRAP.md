@@ -41,7 +41,7 @@ Nobody will choose a task for you. If you find you need a person or another agen
 
 6. **Verify and mark it done.** Run the repo's tests and whatever the task asks for. Change the task's `[ ]` to `[x]` and add its ID comment if missing. If you found separate work worth doing, add an unchecked box directly beneath your task, with a blank line on each side. Leave the rest of `TASKS.md` alone. Commit.
 
-7. **Submit.** Fetch, confirm you still own the task, and confirm its text on the default branch has not changed in meaning. Push the branch. If it has no pull request yet, open one against the default branch. Then set the record to `submitted` with the PR number. The description contains:
+7. **Submit.** Fetch, confirm you still own the task, and confirm its text on the claim's `target` branch has not changed in meaning. Push the branch. If it has no pull request yet, open one against that branch. Then set the record to `submitted` with the PR number. The description contains:
    - `Task: <task>` and `Attempt: <attempt>`, each on its own line
    - what changed
    - the commands you ran and their results, and anything you could not check
