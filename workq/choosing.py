@@ -3,8 +3,8 @@ import secrets
 from collections import Counter
 from dataclasses import dataclass, field
 
-from workq.claims import (DEFAULT_DEADLINE, DEFAULT_LEASE, TIME_FORMAT, LostRace, NotAvailable,
-                          Queue)
+from workq.claims import (DEFAULT_DEADLINE, DEFAULT_LEASE, TIME_FORMAT, DeadlinePassed, LostRace,
+                          NotAvailable, NotOwner, Queue)
 from workq.github import GitHubError, PullRequests
 from workq.tasks import Task, parse_tasks
 
@@ -88,16 +88,28 @@ def survey(queue, snapshot, pulls, now=None):
 
 
 def claim_task(repo, worker, *, lease=DEFAULT_LEASE, deadline=DEFAULT_DEADLINE, now=None,
-               on_lost_race=lambda error: None):
-    """Claim an eligible task at random, from the clone at `repo`.
+               on_lost_race=lambda error: None, on_held=lambda claim, renewed: None):
+    """Claim an eligible task at random, from the clone at `repo`, unless `worker` holds one.
 
     Returns the last survey and the claim, or None for the claim if nothing is eligible. After a
     lost race it looks again, and stays with the same task if that is still free.
+
+    If the worker already holds a task, it gets that claim back, renewed if the claim's deadline
+    allows. `on_held` is then called with the claim and whether it was renewed, and the survey is
+    None, because neither the target nor GitHub was consulted.
     """
     queue = Queue(repo)
     chosen = None
     while True:
         snapshot = queue.load()
+        try:
+            held, renewed = _resume(queue, snapshot, worker, lease, now)
+        except (LostRace, NotOwner) as error:
+            on_lost_race(error)
+            continue
+        if held:
+            on_held(held, renewed)
+            return None, held
         found = survey(queue, snapshot, PullRequests(repo), now)
         if not found.eligible:
             return found, None
@@ -110,6 +122,21 @@ def claim_task(repo, worker, *, lease=DEFAULT_LEASE, deadline=DEFAULT_DEADLINE, 
                                       deadline=deadline, take_expired=True, now=now)
         except LostRace as error:
             on_lost_race(error)
+
+
+def _resume(queue, snapshot, worker, lease, now):
+    """Return the claim that `worker` holds, or None, and whether it could be renewed.
+
+    There should be at most one. If there are more, one that can be renewed comes first.
+    """
+    held = [claim for claim in snapshot.claims.values()
+            if claim.state == "claimed" and claim.worker == worker]
+    for claim in held:
+        try:
+            return queue.renew(claim.task, claim.attempt, lease=lease, now=now), True
+        except DeadlinePassed:
+            pass
+    return (held[0] if held else None), False
 
 
 def _identity(task):

@@ -1,4 +1,4 @@
-"""`workq claim`: take an eligible task at random."""
+"""`workq claim`: take an eligible task at random, or find the one already held."""
 import sys
 from datetime import timedelta
 
@@ -12,13 +12,14 @@ def register(subparsers):
     parser = subparsers.add_parser(
         "claim", help="take an eligible task at random",
         description="Claim an eligible task at random and print its record as JSON. Run it in a "
-                    "clone of the repo. If nothing is eligible, say why and exit with status "
-                    f"{NOTHING_ELIGIBLE}.")
+                    "clone of the repo. If you already hold a task, renew that claim if its "
+                    "deadline allows and print it, instead of taking another. If nothing is "
+                    f"eligible, say why and exit with status {NOTHING_ELIGIBLE}.")
     parser.add_argument("--worker", required=True, type=text, metavar="ID",
                         help="your worker ID, unique among all workers")
     add_minutes(parser, "--lease", claims.DEFAULT_LEASE, "how long the claim lasts unless renewed")
     add_minutes(parser, "--deadline", claims.DEFAULT_DEADLINE,
-                "how long the claim can be kept by renewing")
+                "how long a new claim can be kept by renewing")
     parser.set_defaults(run=run)
 
 
@@ -27,8 +28,9 @@ def run(args):
     found, claim = choosing.claim_task(
         ".", args.worker, lease=timedelta(minutes=args.lease),
         deadline=timedelta(minutes=args.deadline),
-        on_lost_race=lambda error: _note(f"lost a race, trying again: {error}"))
-    for problem in found.problems:
+        on_lost_race=lambda error: _note(f"lost a race, trying again: {error}"),
+        on_held=_note_held)
+    for problem in found.problems if found else ():
         _note(f"for the maintainer: {problem}")
     if claim:
         print(claim.to_json(), end="")
@@ -42,6 +44,14 @@ def run(args):
         for task, reason in found.refused:
             _note(f"line {task.line}, {_short(task.text)}: {reason}")
     return NOTHING_ELIGIBLE
+
+
+def _note_held(claim, renewed):
+    if renewed:
+        _note(f"you already hold {claim.task}, so its claim was renewed and no other task taken")
+    else:
+        _note(f"you already hold {claim.task}, so no other task was taken. Its deadline has passed "
+              "and it cannot be renewed: submit, pause or release it")
 
 
 def _note(message):
