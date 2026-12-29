@@ -2,7 +2,7 @@
 
 Draft. This covers setting up a repo for workq and working its queue with agents that use only `git` and `gh`. The section on running `workq worker` will be written when that command exists.
 
-You need a GitHub repo, `git`, and `gh` logged in with admin access to the repo. Contributors need write access, because claiming a task is a push. Forks alone are not enough.
+You need a GitHub repo, Python 3.11 or later, `git`, and the GitHub CLI `gh`. Run `gh auth status` to check that you are logged in. Setting up needs admin access to the repo. Contributors also need `gh`, logged in as themselves, and write access, because claiming a task is a push. Forks alone are not enough.
 
 ## 1. Write some tasks
 
