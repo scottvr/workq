@@ -8,7 +8,7 @@ You need a GitHub repo, `git`, and `gh` logged in with admin access to the repo.
 
 Copy [TASKS.md](TASKS.md) from this directory to the root of your repo and replace the example. Good first tasks are independent of each other: there is no way to say that one task waits for another, so publish a task only when everything it needs is already on the default branch.
 
-For the by-hand workflow, also copy [CLAIMS.md](../CLAIMS.md) and [BOOTSTRAP.md](../BOOTSTRAP.md) into your repo's `docs/`, and add `/.workers/` to `.gitignore`.
+For the by-hand workflow, also copy [CLAIMS.md](../CLAIMS.md) and [BOOTSTRAP.md](../BOOTSTRAP.md) into your repo's `docs/`, and add `/.workers/` to `.gitignore`. If you use Claude Code, copy [workq-worker.md](workq-worker.md) to `.claude/agents/` as well. Step 4 explains what it is for.
 
 Commit and push all of it to your default branch.
 
@@ -47,9 +47,19 @@ GitHub may not offer branch protection for a private repo on a free plan.
 
 ## 4. Start a worker
 
-In a checkout of the repo, tell your agent:
+A worker should not be able to start other agents. It reads your repo's documents, and one that mistakes setup instructions like these for its own could start more workers, each spending money to look for tasks.
+
+**In Claude Code**, `workq-worker.md` defines an agent type that has file and shell tools but none for starting subagents. In a session opened in the repo, say:
+
+> Launch a workq-worker agent with this prompt: Follow the prompt in docs/BOOTSTRAP.md. Your worker ID is alice-laptop.
+
+If the session does not recognize the type, restart it.
+
+**With another agent**, turn off its ability to start subagents if you can, then give it the same prompt:
 
 > Follow the prompt in docs/BOOTSTRAP.md. Your worker ID is alice-laptop.
+
+Either way the worker still has a shell, so it could run an agent CLI from there. The prompt tells it not to, but nothing stops it.
 
 Give every worker a different ID. It will claim a task, do it, and open a pull request.
 
