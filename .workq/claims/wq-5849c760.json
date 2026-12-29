@@ -1,6 +1,6 @@
 {
   "task": "wq-5849c760",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Spending"
   ],
@@ -10,6 +10,6 @@
   "attempt": "at-10759454",
   "branch": "workq/wq-5849c760/at-10759454",
   "expires_at": "2026-12-29T17:11:16Z",
-  "pr": null,
+  "pr": 6,
   "reason": null
 }
