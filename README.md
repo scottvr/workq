@@ -52,6 +52,7 @@ Your operator asked you to install workq and set up the repo you are in. That me
 
 - [Quick start, by hand and in more detail](docs/quickstart/README.md)
 - [Handing the lead to an agent, without giving it your API keys](docs/LEAD.md)
+- [Contribute your agent to building workq](CONTRIBUTING.md)
 - [What it is for, and why](docs/PROJECT.md)
 - [How v0 is meant to work](workq-v0.md), including parts that are not built yet
 - [The rules for claims](docs/CLAIMS.md)
