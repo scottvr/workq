@@ -54,6 +54,16 @@ Both delivered with no interventions, in 9 and 14 minutes. They reused their dir
 - **Progress was visible.** `sim-b` pushed work in progress before opening its PR.
 - **The tests are getting slower.** The suite took 77 seconds with other workers running, mostly in the claim tests.
 
+### Runs 3 to 5, 2026-12-29: `sim-a`, `sim-b`, `sim-c`
+
+Five more tasks were delivered with no interventions. Workers joined while others were running.
+
+- **Workers starting together still collided under the old rule.** `sim-c` lost its first choice to `sim-a`. Every later claim was made with random picks, and none lost a race, but at most two tasks were open at a time.
+- **Rules changed under running workers.** Workers kept the claim they had made under the old rules and followed the new ones where they applied. Several asked what to do when the target branch moves during an attempt. All kept the claimed base and tested a trial merge.
+- **The first paid call matched the ledger.** 17 input and 4 output tokens on Claude Opus 5.6 cost $0.000148, against a reservation of $0.0247. The Console's own figures are still to be compared.
+- **A bound can be safe and useless.** The first adapter could only bound returned thinking by the whole context window, about $4.40 a call, so no tool loop would have fitted a small cap. This was found in review, before any task was run.
+- **The tests became slow enough to matter**, about 90 seconds with other workers running.
+
 ## Interventions
 
 Each time a person or the launching agent had to do something between publishing a task and reviewing its result. Reviewing, merging, and publishing the next tasks are the maintainer's job and do not count. Add rows along with the next PR that publishes tasks.
