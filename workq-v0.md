@@ -35,7 +35,7 @@ Give each task a stable ID carried in a trailing HTML comment. To support ordina
 
 1. Resolve an untagged box by its heading path and exact task text on the current default branch. Require the match to be unique. Save the source revision and locator with the generated task ID in the atomic claim. A competing worker must consult this mapping after refetching.
 2. Put the ID comment beside the checkbox in the result PR. Until the ID lands, an edit to an active untagged task can make the mapping ambiguous. Pause new claims for unrecognized untagged items if an active locator disappears, and report it for maintainer reconciliation. An already tagged task keeps its identity through moves and edits. Recheck the task's current scope before submission.
-3. Record worker ID, fresh attempt ID, base commit, and lease expiry. Renew while working. A worker that loses ownership stops launching calls. Before accepting a shared-state transition, check its attempt ID against the current claim. Expiry permits recovery after a laptop disappears. An in-flight call can still cost money after ownership changes.
+3. Record worker ID, fresh attempt ID, base commit, lease expiry, and a deadline. Renew while working. Renewing never moves the deadline or extends the lease past it, so a worker that is alive but stuck loses the task in the end. A worker that loses ownership stops launching calls. Before accepting a shared-state transition, check its attempt ID against the current claim. Expiry permits recovery after a laptop disappears. An in-flight call can still cost money after ownership changes.
 
 ## Submission and recovery
 
