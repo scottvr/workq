@@ -122,11 +122,11 @@ A box moves if it is checked, carries an ID, and its record's latest attempt has
 - has an ID that is already in `COMPLETED.md`
 - cannot be removed without changing how another task reads
 
-A finished task nested in another gets an entry of its own. Everything else in `TASKS.md` stays as it was, except that where the blank lines above and below a moved box meet, only the longer run is kept.
+A finished task nested in another gets an entry of its own. Everything else in `TASKS.md` stays as it was, except that where the blank lines above and below a moved box meet, only the one next to each neighbor is kept. A gap therefore never grows past two blank lines, and one can be left at the start or end of the file.
+
+So a result in review that checks the box above or below still merges cleanly, as long as a blank line separates the boxes. The exception is a box that already had two or more blank lines above it, perhaps because the one before it moved earlier. Git cannot tell which of them stayed, and a result that checks the box below conflicts. Settle that by keeping the moved box out of `TASKS.md`.
 
 The record on `work-queue` stays. The task is finished whether its box is in `TASKS.md` or `COMPLETED.md`.
-
-A `workq tidy` pull request can conflict with a result whose box is right beside one that moved, because Git sees one change. Merge the results in review first, or settle the conflict by keeping the moved box out of `TASKS.md`.
 
 An entry in `COMPLETED.md` looks like this:
 

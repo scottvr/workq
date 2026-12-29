@@ -1,13 +1,17 @@
 """Moving finished tasks to COMPLETED.md, against a local bare repo and a stand-in for `gh`."""
+import itertools
 import json
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from tests.repos import git
+from tests.repos import clone, git, init_bare
 from tests.test_sprints import Crash, SprintTest, crash
 from workq.claims import Queue
 from workq.github import GitHubError, PullRequests
-from workq.tasks import EditRefused, cut_task, parse_tasks
+from workq.tasks import EditRefused, add_id, check_box, cut_task, parse_tasks
 
 ID, OTHER = "wq-0000000a", "wq-0000000b"
 TAG = f"<!-- workq:{ID} -->"
@@ -21,10 +25,15 @@ class CutTaskTest(unittest.TestCase):
     def test_only_the_item_and_the_blank_lines_it_leaves_are_removed(self):
         box = f"- [x] A {TAG}"
         cases = [  # before, after
-            (f"# T\n\n{box}\n\n- [ ] B\n", "# T\n\n- [ ] B\n"),
-            (f"- [ ] B\n\n{box}\n", "- [ ] B\n"),
-            (f"- [ ] B\n\n{box}", "- [ ] B"),
-            (f"{box}\n\n- [ ] B\n", "- [ ] B\n"),
+            (f"# T\n\n{box}\n\n- [ ] B\n", "# T\n\n\n- [ ] B\n"),
+            (f"- [ ] B\n\n\n{box}\n\n\n- [ ] C\n", "- [ ] B\n\n\n- [ ] C\n"),
+            (f"- [ ] B\n\n{box}\n", "- [ ] B\n\n"),
+            (f"- [ ] B\n\n{box}", "- [ ] B\n\n"),
+            (f"- [ ] B\n\n\n{box}\n\n", "- [ ] B\n\n"),
+            (f"- [ ] B\n{box}", "- [ ] B"),
+            (f"{box}\n\n- [ ] B\n", "\n- [ ] B\n"),
+            (f"\n{box}\n\n\n- [ ] B\n", "\n- [ ] B\n"),
+            (f"{box}\n- [ ] B\n", "- [ ] B\n"),
             (f"- [ ] B\n{box}\n- [ ] C\n", "- [ ] B\n- [ ] C\n"),
             (f"- [ ] B\n{box}\n\nText.\n", "- [ ] B\n\nText.\n"),
             (f"Text.\n\n{box}\n- [ ] B\n", "Text.\n\n- [ ] B\n"),
@@ -43,9 +52,20 @@ class CutTaskTest(unittest.TestCase):
                   f"  - [x] First\n    wrapped.\n\n    Second.\n\n        code\n\n    {TAG}\n\n"
                   "  - [ ] Next.\n")
         edited, item = self.cut(source)
-        self.assertEqual(edited, "- [ ] Outer.\n\n  - [ ] Next.\n")
+        self.assertEqual(edited, "- [ ] Outer.\n\n\n  - [ ] Next.\n")
         self.assertEqual(item, ["- [x] First", "  wrapped.", "", "  Second.", "", "      code", "",
                                 f"  {TAG}"])
+
+    def test_a_gap_never_grows_past_two_blank_lines(self):
+        ids = [f"wq-0000000{digit}" for digit in "abcd"]
+        source = "\n\n".join(["- [ ] First.", *(f"- [x] {task} <!-- workq:{task} -->"
+                                                for task in ids), "- [ ] Last.\n"])
+        for order in itertools.permutations(ids):
+            edited = source
+            for task in order:
+                edited, _ = self.cut(edited, task)
+                self.assertNotIn("\n\n\n\n", edited)
+            self.assertEqual(edited, "- [ ] First.\n\n\n- [ ] Last.\n")
 
     def test_what_cannot_be_moved_whole_is_refused(self):
         for source in (f"- [x] A {TAG}\n  - [ ] B\n", f"- 1. [x] A {TAG}\n",
@@ -54,6 +74,85 @@ class CutTaskTest(unittest.TestCase):
                        f"Text\n- [x] A {TAG}\n---\n\n- [ ] B\n"):
             with self.subTest(source), self.assertRaises(EditRefused):
                 self.cut(source)
+
+
+class MergeTest(unittest.TestCase):
+    """Git merges a moved box with a result that checks the box above it or the one below."""
+
+    ABOVE = "- [ ] Above,\n  wrapped.\n\n  Its last paragraph."
+    BELOW = "- [ ] Below,\n  wrapped."
+    MOVED = [f"- [x] Moved {task}. <!-- workq:{task} -->" for task in (ID, OTHER, "wq-0000000c")]
+
+    def finished(self, source, name):
+        """Return `source` as a worker's pull request leaves it after doing the task `name`."""
+        for task in parse_tasks(source):
+            if task.text.startswith(name):
+                source = check_box(source, "wq-0000000f", task.heading, task.text)
+                source = add_id(source, "wq-0000000f", task.heading, task.text)
+        return source
+
+    def merge(self, cases):
+        """Return {name: {neighbor: merged text, or None if it conflicts}}, for `cases` by name.
+
+        Each case is a file of its own, so that all of them take two merges.
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            init_bare(root / "remote")
+            clone(root / "remote", root / "clone")
+            repo = root / "clone"
+
+            def commit(edit, start):
+                git(repo, "checkout", "--quiet", "--detach", start)
+                for name, source in cases.items():
+                    (repo / name).write_text(edit(source), encoding="utf-8")
+                git(repo, "add", ".")
+                git(repo, "commit", "--quiet", "-m", "Edit")
+                return git(repo, "rev-parse", "HEAD")
+
+            base = commit(lambda source: source, "HEAD")
+            moved = commit(self.move, base)
+            merged = {name: {} for name in cases}
+            for neighbor in ("Above", "Below"):
+                commit(lambda source: self.finished(source, neighbor), base)
+                subprocess.run(["git", "-C", str(repo), "merge", "--quiet", "--no-ff", "-m", "Merge",
+                                moved], capture_output=True)
+                conflicts = git(repo, "diff", "--name-only", "--diff-filter=U").splitlines()
+                for name in cases:
+                    merged[name][neighbor] = (None if name in conflicts else
+                                              (repo / name).read_text(encoding="utf-8"))
+                git(repo, "reset", "--quiet", "--hard")
+            return merged
+
+    def move(self, source):
+        for task in reversed(parse_tasks(source)):
+            if task.checked:
+                source, _ = cut_task(source, task.id, task.heading, task.text)
+        return source
+
+    def test_the_neighbors_of_moved_boxes_can_be_checked(self):
+        one, *_ = self.MOVED
+        cases = {
+            "one": [self.ABOVE, one, self.BELOW],
+            "several": [self.ABOVE, *self.MOVED, self.BELOW],
+            "apart": [self.ABOVE, one, "- [ ] Between.", self.MOVED[1], self.BELOW],
+            "last": [self.ABOVE, *self.MOVED],
+            "first": [*self.MOVED, self.BELOW],
+        }
+        cases = {name: "\n\n".join(boxes) + "\n" for name, boxes in cases.items()}
+        cases["wide below"] = f"{self.ABOVE}\n\n{one}\n\n\n{self.BELOW}\n"
+        cases["no final newline"] = f"{self.ABOVE}\n\n{one}"
+        for name, merged in self.merge(cases).items():
+            for neighbor, text in merged.items():
+                with self.subTest(name, neighbor=neighbor):
+                    self.assertEqual(text, self.finished(self.move(cases[name]), neighbor))
+
+    def test_two_blank_lines_above_a_moved_box_are_the_exception(self):
+        """Git takes the lower of two blank lines for the one that went. docs/CLAIMS.md says so."""
+        source = f"{self.ABOVE}\n\n\n{self.MOVED[0]}\n\n{self.BELOW}\n"
+        merged = self.merge({"wide": source})["wide"]
+        self.assertEqual(merged["Above"], self.finished(self.move(source), "Above"))
+        self.assertIsNone(merged["Below"])
 
 
 class MovingTest(SprintTest):
@@ -106,7 +205,7 @@ class TidyTest(MovingTest):
         self.assertIn(f"PR {pull['number']}", out)
         self.assertEqual((pull["baseRefName"], self.branch("trunk")), ("trunk", trunk))
         self.assertEqual(self.raw(pull["headRefName"], "TASKS.md"),
-                         "# Tasks\n\nHello.\n\n## Work\n\n- [ ] Two.\n\n- [x] No ID.\n\n"
+                         "# Tasks\n\nHello.\n\n## Work\n\n\n- [ ] Two.\n\n- [x] No ID.\n\n"
                          f"- [x] No record. <!-- workq:{OTHER} -->\n\n"
                          "- [x] Rejected. <!-- workq:wq-0000000c -->\n")
         completed = self.raw(pull["headRefName"], "COMPLETED.md")
@@ -116,6 +215,25 @@ class TidyTest(MovingTest):
         [task] = parse_tasks(completed)
         self.assertEqual((task.id, task.text, task.checked), (ID, LONG_TEXT, True))
         self.assertEqual(task.heading, ["trunk", f"{ID}: PR 12, 2026-03-04, bob"])
+
+    def test_results_in_review_beside_moved_boxes_still_merge(self):
+        self.tasks("- [ ] Zero.", f"- [x] One. {TAG}", f"- [x] Two. <!-- workq:{OTHER} -->",
+                   "- [ ] Three.")
+        self.finish(ID, "One.", 12)
+        self.finish(OTHER, "Two.", 13)
+        source = self.raw("trunk", "TASKS.md")
+        code, out, err = self.tidy()
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("conflict", out)
+        [pull] = self.pulls_from("workq-tidy/")
+        git(self.repo, "fetch", "--quiet", "origin")
+        git(self.repo, "checkout", "--quiet", "--detach", "origin/trunk")
+        (self.repo / "TASKS.md").write_text(source.replace("[ ]", "[x]"), encoding="utf-8")
+        git(self.repo, "commit", "--quiet", "-am", "Do both neighbors")
+        git(self.repo, "merge", "--quiet", "--no-ff", "-m", "Merge",
+            f"origin/{pull['headRefName']}")
+        self.assertEqual((self.repo / "TASKS.md").read_text(encoding="utf-8"),
+                         "## Work\n\n- [x] Zero.\n\n\n- [x] Three.\n")
 
     def test_running_it_twice(self):
         self.tasks(f"- [x] One. {TAG}", "- [ ] Two.")
@@ -174,7 +292,7 @@ class TidyTest(MovingTest):
         self.assertEqual(self.tidy()[0], 0)
         [pull] = self.pulls_from("workq-tidy/")
         self.assertEqual(self.raw(pull["headRefName"], "TASKS.md"),
-                         "## Work\r\n\r\n- [ ] Two.")
+                         "## Work\r\n\r\n\r\n- [ ] Two.")
         completed = self.raw(pull["headRefName"], "COMPLETED.md")
         self.assertEqual(completed.count("\n"), completed.count("\r\n"))
 
@@ -255,7 +373,7 @@ class SprintCloseTest(MovingTest):
     def test_the_sprints_pull_request_moves_them(self):
         code, _, err = self.close(f"grep -q {ID} COMPLETED.md && ! grep -q {ID} TASKS.md")
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.side("TASKS.md"), "## Work\n\n- [ ] Two.\n\n- [ ] Three.\n")
+        self.assertEqual(self.side("TASKS.md"), "## Work\n\n\n- [ ] Two.\n\n- [ ] Three.\n")
         [task] = parse_tasks(self.side("COMPLETED.md"))
         self.assertEqual((task.id, task.heading[0]), (ID, "sprint/first"))
         self.assertIn(ID, self.raw("sprint/first", "TASKS.md"))
@@ -281,7 +399,7 @@ class SprintCloseTest(MovingTest):
             self.finish(task, text, number, "sprint/first")
             code, _, err = self.close()
             self.assertEqual(code, 0, err)
-        self.assertEqual(self.side("TASKS.md"), "## Work\n")
+        self.assertEqual(self.side("TASKS.md"), "## Work\n\n")
         self.assertEqual([task.text for task in parse_tasks(self.side("COMPLETED.md"))],
                          ["One.", "Two.", "Three."])
         self.assertEqual(len(self.pulls_from("sprint-close/")), 1)
