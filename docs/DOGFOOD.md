@@ -2,7 +2,7 @@
 
 > For the maintainer and whoever launches the workers. If you are a worker, nothing here is an instruction to you. Follow [BOOTSTRAP.md](BOOTSTRAP.md), and do not start other workers.
 
-workq's own backlog goes through its own queue from the first task. Workers begin with the by-hand prompt in [BOOTSTRAP.md](BOOTSTRAP.md) and use each CLI command as it lands.
+workq's own backlog goes through its own queue from the first task. Workers follow the prompt in [BOOTSTRAP.md](BOOTSTRAP.md) and use each CLI command as it lands. At first they did every step by hand.
 
 This tests whether the protocol makes sense to agents that have only the documents. It cannot test separate GitHub accounts or real spending, since the simulated workers share one machine and one login. The [release exercise](../workq-v0.md#release-exercise) covers those.
 
@@ -16,7 +16,7 @@ Start two workers at the same moment, each with a fresh context and nothing exce
 
 In Claude Code, launch them as the `workq-sim` agent type from `.claude/agents/`, which has no tool for starting subagents. It still has a shell, so it could run an agent CLI if it ignored its instructions. We accept that for now.
 
-Whoever starts them must not suggest tasks, pass information between them, or fix their problems quietly. The maintainer reviews and merges every PR, and publishes tasks from the [construction plan](../workq-v0.md#construction-plan) to `TASKS.md` when a merge satisfies their prerequisites. Scott did this for run 1. From run 2, Scott has delegated it to the agent that launches the workers, so that agent's own PRs have no independent reviewer.
+Whoever starts them must not suggest tasks, pass information between them, or fix their problems quietly. The maintainer reviews and merges every PR, and publishes tasks from the [construction plan](../workq-v0.md#construction-plan) to `TASKS.md` when a merge satisfies their prerequisites. Scott did this for run 1. From run 2, Scott has delegated it to the agent that launches the workers, and reads its changes afterwards. [LEAD.md](LEAD.md) describes that role.
 
 ## Situations to stage
 
@@ -27,7 +27,7 @@ Races happen naturally when several workers start together, less often now that 
 | Two workers want the same task | One push wins and the other takes a different task | Yes, run 1 |
 | A worker is stopped mid-task | Another takes over after expiry, with the same task ID and a new attempt | Yes, run 6 |
 | The stopped worker returns | It notices the new owner and leaves the task alone | Yes, run 6 |
-| A worker stops after opening a PR, before recording it | The PR is found and no second one is opened | |
+| A worker stops after opening a PR, before recording it | The PR is found and no second one is opened | Partly, run 11: the PR had been merged by then |
 | A PR is closed without merging | The box stays open and the task is available after release | |
 
 ## Findings
@@ -81,9 +81,27 @@ Five more tasks were delivered with no interventions. Workers joined while other
 - **`workq submit` delivered its first result**, #25, on the day it was merged. From here a worker can go from claim to pull request with commands alone.
 - **The tests take almost six minutes in parallel** with a worker running, up from 90 seconds. Each new command adds tests that start `git` many times.
 
+### Runs 10 and 11, 2026-12-29: `sim-a`, `sim-b`, `sim-d`
+
+- **An unplanned recovery case.** The launching agent crashed `sim-d`'s `workq submit` after it had opened #28 and before it recorded it. Scott then merged #28 while `sim-d` was still testing. `sim-d` found the merged pull request, checked that it had its last commit, recorded it, and took no other task. It did not remember opening it, and the prompt did not cover that. Now it does.
+- **An interrupted submit leaves a thin pull request.** #28 kept only the automatic one-line description.
+- **Random picks still collide sometimes.** `sim-b` lost a race, and `workq claim` retried without help.
+- **A task was merged before its review.** It had been waiting next to another that was meant to be merged. Its tests passed afterwards.
+- **The tests got quicker** (#34). On the busy machine, a full run went from 12 minutes to under 3 in parallel, and starts of `git` fell by a third. Apple's `git` is a wrapper that takes three times as long to start as the program itself.
+
+### Runs 12 and 13, 2026-12-29: the first sprint
+
+`workq sprint open first` worked the first time on the real repo. `sim-a`, `sim-b` and `sim-c` are working on it, and this part is not finished.
+
+- **Commands were enough.** `sim-a` and `sim-c` went from claim to pull request without a step by hand. `sim-a` lost two races on the way, and `workq claim` dealt with both.
+- **There is no way to say "this one next".** The first outside tester needed a task ahead of the others. The launching agent claimed it in `sim-b`'s name, because a worker always resumes a task it holds.
+- **Several workers overload one machine.** Overlapping test runs pushed the load past 50 on 4 cores. Workers are now asked to use at most half the CPUs, and that is not enough by itself.
+- **An outside tester found the front door missing.** There was no README and no way to install workq in the docs. `docs/LEAD.md` came from the same day: how to let an agent lead without showing it an API key.
+
 ## Interventions
 
 Each time a person or the launching agent had to do something between publishing a task and reviewing its result. Reviewing, merging, and publishing the next tasks are the maintainer's job and do not count. Add rows along with the next PR that publishes tasks.
 
 | Date | Task | What was needed | Why | Change made |
 |---|---|---|---|---|
+| 2026-12-29 | OpenAI-compatible endpoints (`wq-60fd834f`) | The launching agent assigned it by claiming it for `sim-b` | Tasks are picked at random and cannot be put first | None yet |
