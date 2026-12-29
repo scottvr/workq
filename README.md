@@ -21,7 +21,7 @@ What to expect today:
 
 ### Let Claude Code run it
 
-Claude Code can act as the lead: set up the repo, help you write tasks, start the workers and review their work. [Install workq](docs/quickstart/README.md#install), start Claude Code in a clone of your repo, and say:
+Claude Code can act as the lead: set up the repo, help you write tasks, start the workers and review their work. [Install workq](docs/quickstart/README.md#install-workq), start Claude Code in a clone of your repo, and say:
 
 > Act as the lead for this repo. Follow the prompt at the end of https://raw.githubusercontent.com/scottvr/workq/main/docs/LEAD.md. I know that workq is still being built. Ask me before you publish tasks, and leave merging to me. Run at most two workers at a time.
 
