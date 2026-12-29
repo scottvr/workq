@@ -7,6 +7,7 @@
   test. `python3 -m unittest discover -s tests -t .` runs the same tests in one process.
 - Starting `git` takes most of the test time. Start from a prepared repo and set the scene with the
   helpers in `tests/repos.py`, and run other `git` commands only for what the test checks.
+  Install a stand-in such as `gh` with its `link_script`, because a new program is slow to start.
 - Run the CLI from a checkout without installing it: `python3 -m workq --help`
 - Tests need no network, credentials, or model calls. Use a local bare repo as the remote, set a
   Git identity inside each test repo, and use the fake backend for anything that would cost money.
