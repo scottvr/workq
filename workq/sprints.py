@@ -68,7 +68,7 @@ def open_sprint(queue, github, name, note=lambda message: None):
         raise SprintError(f"rulesets protect {default} but not {branch}: add {_PREFIX}* to "
                           f"ruleset {', '.join(map(str, sorted(missing)))} on GitHub")
 
-    _create(queue, branch, start)
+    _create(queue, branch, start, default, note)
     if protection is None:
         note(f"{default} has no branch protection, so {branch} has none either")
     else:
@@ -165,15 +165,21 @@ def _unfinished(snapshot, branch, results):
             and not results.merged(claim)]
 
 
-def _create(queue, branch, commit):
-    """Start `branch` at `commit`, or move up one that an earlier run left behind."""
+def _create(queue, branch, commit, default, note):
+    """Start `branch` at `commit`, or move up one that an earlier run left behind.
+
+    If that run got as far as protecting it, it cannot be moved or deleted, and stays where it is.
+    Closing merges the rest, and tasks finished since then have records, so nobody repeats them.
+    """
     if queue.has_branch(branch) and queue.fetch_branch(branch) == commit:
         return
     try:
         queue.push_branch(commit, branch)
-    except ClaimsError as error:
-        raise SprintError(f"cannot create or update {branch}: {error}\nIf an earlier run left it "
-                          "behind the default branch, delete it and run this again") from error
+    except ClaimsError:
+        if not queue.has_branch(branch):
+            raise
+        note(f"{branch} was left by an earlier run and is protected, so it starts from an older "
+             f"commit of {default}. Closing it merges the rest")
 
 
 def _write_config(queue, seen, change, message):

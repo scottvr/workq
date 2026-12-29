@@ -303,15 +303,20 @@ class OpenTest(SprintTest):
                 self.assertEqual(self.read_config(), {"target": f"sprint/{sprint}"})
                 self.config('{"target": null}')
 
-    def test_a_branch_left_behind_by_a_failure_moves_up_or_says_what_to_do(self):
-        with crash(Repo, "protect", False), self.assertRaises(Crash):
-            self.open()
-        tip = self.push("trunk", "new", "x")
-        self.assert_refused(self.open(), "delete it")  # the hook stands for protection
-        self.assertIsNone(self.read_config())
-        with mock.patch.dict(os.environ, {"MERGING": "1"}):
-            self.assertEqual(self.open()[0], 0)
-        self.assertEqual(self.branch("sprint/first"), tip)
+    def test_a_branch_left_by_a_failure_is_moved_up_unless_it_is_protected(self):
+        for name, merging, moved in (("a", "1", True), ("b", "", False)):
+            with self.subTest(name):
+                with crash(Repo, "protect", False), self.assertRaises(Crash):
+                    self.open(name)
+                old = self.branch("trunk")
+                new = self.push("trunk", name, "x")
+                with mock.patch.dict(os.environ, {"MERGING": merging}):
+                    code, _, err = self.open(name)
+                self.assertEqual(code, 0, err)
+                self.assertEqual(self.branch(f"sprint/{name}"), new if moved else old)
+                self.assertEqual("older commit of trunk" in err, not moved)
+                self.assertEqual(self.read_config(), {"target": f"sprint/{name}"})
+                self.config('{"target": null}')
 
     def test_a_used_name_is_refused(self):
         self.push("sprint/first", "work", "x")
