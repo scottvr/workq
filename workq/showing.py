@@ -18,7 +18,8 @@ FINISHED = "finished"
 RELEASED = "released"  # free, but no box offers it
 NOT_OFFERED = "not offered"  # it has a box, but not on a branch that workers claim from now
 
-_FILES = ("TASKS.md", "COMPLETED.md")
+_COMPLETED = "COMPLETED.md"
+_FILES = ("TASKS.md", _COMPLETED)
 
 
 @dataclass
@@ -136,7 +137,7 @@ def show_task(queue, pulls, task_id):
     # A record that was deleted, or a pull request by itself, can be all that is left.
     last = claim or next((attempt.claim for attempt in reversed(attempts) if attempt.claim), None)
     source = box.task if box else last
-    details = Details(task_id, FINISHED, list(source.heading) if source else [],
+    details = Details(task_id, FINISHED, look.heading(task_id, box),
                       source.text if source else "", box, attempts=attempts,
                       unreadable=unreadable, github_error=look.github_error)
     if box.task.checked if box else look.merged(task_id):
@@ -209,11 +210,23 @@ class _Look:
         others = [pull for pull in merged if pull.branch.startswith(f"workq/{task_id}/")]
         return max(own or others, key=lambda pull: pull.merged_at, default=None)
 
+    def heading(self, task_id, box):
+        """Return the headings a task was under in TASKS.md, or an empty list if unknown.
+
+        Those above a box in COMPLETED.md belong to that file, so its record says instead.
+        """
+        if box and box.file != _COMPLETED:
+            return box.task.heading
+        claim = self.snapshot.claims.get(task_id)
+        if not claim and task_id:
+            versions = self.queue.history(self.snapshot, task_id)
+            claim = next((claim for _, claim in reversed(versions) if claim), None)
+        return list(claim.heading) if claim else []
+
     def finished(self, task_id, box):
         claim = self.snapshot.claims.get(task_id)
         source = box.task if box else claim
-        done = Finished(task_id, list(source.heading) if source else [],
-                        source.text if source else "", box)
+        done = Finished(task_id, self.heading(task_id, box), source.text if source else "", box)
         if not task_id:
             return done
         pull = self.merged(task_id)

@@ -93,6 +93,10 @@ class ListTest(ShowingTest):
         self.assertEqual((both_found.id, both_found.box.file), (both.task, "TASKS.md"))
         self.assertEqual((moved_found.id, moved_found.box.file), (moved.task, "COMPLETED.md"))
         self.assertEqual((moved_found.pr, moved_found.worker), (1, "bob"))
+        # The headings above it in COMPLETED.md are not the ones it was under in TASKS.md.
+        self.assertEqual(moved_found.heading, ["Work"])
+        self.assertEqual(self.show(moved.task).to_data()["heading"], ["Work"])
+        self.assertIn("section: Work\n", self.workq("show", moved.task)[1])
 
     def test_a_removed_box_counts_only_if_its_result_was_merged(self):
         merged, closed = self.submit("Merged.", 1), self.submit("Closed.", 2)
