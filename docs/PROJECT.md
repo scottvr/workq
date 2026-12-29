@@ -22,6 +22,8 @@ A maintainer adds a line to TASKS.md on the default branch:
 - [ ] Accept CRLF input. The LF and CRLF fixtures should produce identical records.
 ```
 
+This is where v0 is heading. Today you start each agent yourself, and `workq worker`, which enforces the budget, is still to come. The [README](../README.md) says what works now.
+
 A contributor allows their worker to spend up to $3 today and up to $0.75 on any one task. It polls the repo, wins the claim, and starts work from the recorded commit. A second worker sees the claim and moves on. Both contributors can close their terminals later and still find out what happened.
 
 The reviewer gets the parser change, the fixture, the check results, and the edit from [ ] to [x] in one PR. The checkbox on the default branch changes when that PR lands. A benchmark or report can satisfy a task just as well as a patch. If the agent also discovers a problem with mixed line endings, it can propose a new unchecked box alongside the evidence. Merging the PR makes that follow-up available to the group.
@@ -37,6 +39,6 @@ The inheritance from colab-jobs is operational: give a job a purpose, bound its 
 
 ## The first deployment
 
-workq is built through its own queue. Before there is a CLI, simulated workers follow the claim protocol by hand, and use each command as it lands. The [dogfooding notes](DOGFOOD.md) cover that run, including a competing claim and a worker that disappears and returns. The release exercise then repeats it with the finished CLI, two independently configured workers, and real budgets. The question to record is how many times someone had to intervene between publishing a checkbox and reviewing its result, and why. Those interruptions will guide the next version.
+workq is built through its own queue. Simulated workers began by following the claim protocol by hand, and use each command as it lands. The [dogfooding notes](DOGFOOD.md) cover that run, including a competing claim and a worker that disappears and returns. The release exercise then repeats it with `workq worker`, two independently configured workers, and real budgets. The question to record is how many times someone had to intervene between publishing a checkbox and reviewing its result, and why. Those interruptions will guide the next version.
 
-The [v0 construction brief](../workq-v0.md) specifies the protocol, recovery cases, construction plan, and release exercise. [CLAIMS.md](CLAIMS.md) has the exact claim format, and the [quick start](quickstart/README.md) sets up another repo. The [agent enlistment prompt](ENLIST.md) is the entry point for a contributor bringing an agent to a workq-enabled repo.
+The [v0 construction brief](../workq-v0.md) specifies the protocol, recovery cases, construction plan, and release exercise. [CLAIMS.md](CLAIMS.md) has the exact claim format, and the [quick start](quickstart/README.md) sets up another repo. [LEAD.md](LEAD.md) is for handing the maintainer's side to an agent. The [agent enlistment prompt](ENLIST.md) is the entry point for a contributor bringing an agent to a workq-enabled repo.

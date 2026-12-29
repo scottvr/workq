@@ -1,6 +1,6 @@
-# Work a queue by hand
+# Work a queue without `workq worker`
 
-This prompt lets an agent act as a workq worker using only `git` and `gh`. It exists so that workq can be built through its own queue before the CLI is finished. Once `workq worker` runs, use [ENLIST.md](https://github.com/scottvr/workq/blob/main/docs/ENLIST.md).
+This prompt lets an agent act as a workq worker. `workq claim`, `renew` and `submit` do the bookkeeping if workq is installed, and each step can also be done by hand with `git` and `gh`. Once `workq worker` runs, use [ENLIST.md](https://github.com/scottvr/workq/blob/main/docs/ENLIST.md).
 
 It cannot enforce a budget. The agent is already spending when it looks for a task, so the operator must limit it some other way.
 
@@ -23,7 +23,7 @@ Nobody will choose a task for you. If you find you need a person or another agen
    git -C .workers/$ID/repo worktree add ../queue work-queue
    ```
 
-   Use `queue` only for claim records. If `work-queue` does not exist, stop and report it.
+   Reuse what is there from earlier tasks: update `repo`, and leave old checkouts in `attempts/` alone. `queue` is for changing claim records by hand, so skip it if you use the CLI. If `work-queue` does not exist, stop and report it.
 
 2. **Look for your own unfinished work.** Fetch. If a `claimed` record names your worker ID, check for a pull request from its branch. If there is one, go to step 7. If not, renew the claim and resume that attempt. If you have work in `attempts/` that now belongs to another attempt, leave it alone. A pull request from your own attempt counts as yours even if you do not remember opening it, or if it has been merged already: check that it has your last commit, and finish recording it. Never open a second one.
 
@@ -41,7 +41,7 @@ Nobody will choose a task for you. If you find you need a person or another agen
 
 5. **Keep the claim.** Between steps of work, renew when less than half the lease remains. If you no longer own the task, stop: push nothing more, leave the record alone, do not claim another task, and report. While you do own it, commit and push your result branch whenever you have something worth keeping, so that others can see progress and a replacement can learn from it.
 
-6. **Verify and mark it done.** The target branch may have moved. Keep your claimed base, and test the merge of both in a throwaway checkout (`git merge --no-ff`, since some machines allow only fast-forwards). Merge the target into your branch only if they conflict. Run the repo's tests and whatever the task asks for. Once every step is checked, change the task's own `[ ]` to `[x]` and add its ID comment if missing. If you found separate work worth doing, add an unchecked box directly beneath your task and all its steps, no further indented than your task's box, with a blank line on each side. Leave the rest of `TASKS.md` alone. Commit.
+6. **Verify and mark it done.** The target branch may have moved. Keep your claimed base, and test the merge of both in a throwaway checkout (`git merge --no-ff`, since some machines allow only fast-forwards). Merge the target into your branch only if they conflict, or if tests fail on the merge. Run the repo's tests and whatever the task asks for. Once every step is checked, change the task's own `[ ]` to `[x]` and add its ID comment if missing. If you found separate work worth doing, add an unchecked box directly beneath your task and all its steps, no further indented than your task's box, with a blank line on each side. Leave the rest of `TASKS.md` alone. Commit.
 
 7. **Submit.** Fetch, confirm you still own the task, and confirm its text on the claim's `target` branch has not changed in meaning. Push the branch. If it has no pull request yet, open one against that branch. Then set the record to `submitted` with the PR number. The description contains:
    - `Task: <task>` and `Attempt: <attempt>`, each on its own line
