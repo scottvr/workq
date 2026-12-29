@@ -66,6 +66,7 @@ Enforce per-task and daily limits locally before each model call. Use a durable 
 
 **Stage 3: one complete attempt.**
 
+- The first metered API adapter, for Anthropic, with calls bounded before they are sent. Needs the backend interface. Publish it as soon as that lands, so that accounting can be checked against real charges early. A second adapter, for OpenAI, follows once the first has handled real calls.
 - Run a claimed task in an isolated checkout at the recorded base. Capture the deliverables and verification results, and keep provider credentials out of the agent's checkout and environment. Needs the backend interface.
 - `workq submit`: push, open the PR, and record it. Reconcile after a crash following PR creation, a PR closed without merging, and a stale worker returning after reassignment. Needs the claim commands and the TASKS.md editor.
 - Local policy: the owner's trusted repos, task publishers, backend, and caps, read from a file outside any repo. Needs the ledger.
@@ -73,7 +74,6 @@ Enforce per-task and daily limits locally before each model call. Use a durable 
 **Stage 4: the worker.**
 
 - `workq worker`: poll, claim, run, renew, submit. Two workers racing for one unchecked task start exactly one model call between them. It sets `WORKQ_ATTEMPT` in the environment of the agent it runs, and refuses to start when that is already set, so an agent cannot start a worker inside its own attempt. Tests that start a worker clear it explicitly and use the fake backend and a local repo. Needs stage 3.
-- The first metered API adapter, with calls bounded before they are sent. Needs the backend interface.
 - Revise `docs/ENLIST.md` and finish `docs/quickstart/` against the real commands, tested by an agent that has seen neither. Needs `workq worker`.
 
 ## Release exercise
