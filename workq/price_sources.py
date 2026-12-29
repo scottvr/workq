@@ -389,7 +389,8 @@ def _catalog_price(entry):
     for start in sorted(rates):
         if start and rates[start].keys() != base.keys():
             raise ValueError(f"it does not have every price for prompts over {start} tokens")
-        tiers[start] = {name: rate.scaleb(6) for name, rate in rates[start].items()}
+        tiers[start] = {name: rates[start][name].scaleb(6)
+                        for name in _OPENAI_RATES if name in rates[start]}
     return Price(tiers, {} if max(regional) == 1 else {"regional": max(regional)})
 
 

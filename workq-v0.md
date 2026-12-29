@@ -101,7 +101,7 @@ Reported costs are kept only on `work-queue`, never on the default branch or in 
 
 **Stage 3: one complete attempt.**
 
-- The first metered API adapter, for Anthropic, with calls bounded before they are sent. Needs the backend interface. Publish it as soon as that lands, so that accounting can be checked against real charges early. A second adapter, for OpenAI, follows once the first has handled real calls.
+- The first metered API adapter, for Anthropic, with calls bounded before they are sent. Needs the backend interface. Publish it as soon as that lands, so that accounting can be checked against real charges early. A second adapter, for OpenAI and anything that speaks its Chat Completions API, such as a gateway or a local server, follows once the first has handled real calls. [docs/BACKENDS.md](docs/BACKENDS.md) says how to use both.
 - Run a claimed task in an isolated checkout at the recorded base. Capture the deliverables and verification results, and keep provider credentials out of the agent's checkout and environment. Needs the backend interface.
 - `workq submit`: push, open the PR, and record it. Reconcile after a crash following PR creation, a PR closed without merging, and a stale worker returning after reassignment. Needs the claim commands and the TASKS.md editor.
 - `workq sprint open` and `workq sprint close`, as described under Sprints. Needs the claim commands.

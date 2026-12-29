@@ -1,4 +1,7 @@
+import contextlib
+import io
 import json
+import os
 import socket
 import tempfile
 import threading
@@ -6,7 +9,10 @@ import unittest
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
+from tests.pricing import PriceWorld
+from workq import cli, openai, prices
 from workq.backend import Backend, BoundExceeded, CallFailed, CannotBound, Unsettled
 from workq.ledger import Ledger, OverCap
 from workq.openai import ADDED_TOKENS, OpenAIAdapter
@@ -453,6 +459,64 @@ class AddressTest(unittest.TestCase):
             with self.subTest(url), self.assertRaises(ValueError) as caught:
                 OpenAIAdapter(LUNA, KEY, PRICES, base_url=url)
             self.assertNotIn("secret", str(caught.exception))
+
+
+class CheckBackendTest(EndpointTest):
+    def setUp(self):
+        super().setUp()
+        self.world = PriceWorld(self, self.state)
+
+    def check(self, provider, model, *args, **env):
+        out, err = io.StringIO(), io.StringIO()
+        env = {"OPENAI_API_KEY": "", "ANTHROPIC_API_KEY": "", **env}
+        with (mock.patch.dict(os.environ, env), mock.patch.object(openai, "BASE_URL", self.url),
+              contextlib.redirect_stdout(out), contextlib.redirect_stderr(err)):
+            status = cli.main(["check-backend", "--provider", provider, "--model", model,
+                               "--daily-usd", "1", "--per-task-usd", "1", *args])
+        for text in (out.getvalue(), err.getvalue()):
+            self.assertNotIn(KEY, text)
+        for path in self.state.rglob("*"):
+            if path.is_file():
+                self.assertNotIn(KEY.encode(), path.read_bytes())
+        return status, out.getvalue(), err.getvalue()
+
+    def test_openai(self):
+        status, out, _ = self.check("openai", "gpt-6-luna", OPENAI_API_KEY=KEY)
+        self.assertEqual(status, 0)
+        self.assertRegex(out, r"bound:  \$0\.000\d+\n")
+        # 1000 at $0.10 and 100 at $0.50, plus 10% because the stand-in is not api.openai.com.
+        self.assertIn("cost:   $0.000165", out)
+        self.assertEqual(self.received[0][1]["Authorization"], f"Bearer {KEY}")
+
+    def test_a_gateway_gets_a_key_only_if_one_is_named(self):
+        prices.add("bifrost", LUNA)
+        for args, sent in (((), None), (("--key-env", "GATEWAY_KEY"), f"Bearer {KEY}")):
+            with self.subTest(args):
+                status, out, _ = self.check("bifrost", LUNA, "--base-url", self.url, *args,
+                                            OPENAI_API_KEY="sk-other", GATEWAY_KEY=KEY)
+                self.assertEqual(status, 0)
+                self.assertEqual(self.received[-1][1].get("Authorization"), sent)
+
+    def test_a_free_local_model(self):
+        prices.set_by_hand("local", "llama", {"input": Decimal(0), "output": Decimal(0)})
+        self.answer = completion("llama")
+        status, out, _ = self.check("local", "llama", "--base-url", self.url)
+        self.assertEqual(status, 0)
+        self.assertRegex(out, r"cost:   \$0(\.0+)?\n")
+
+    def test_nothing_is_sent_without_what_it_needs(self):
+        for provider, model, args, message in (
+                ("openai", "gpt-6-luna", (), "OPENAI_API_KEY"),
+                ("bifrost", LUNA, (), "--base-url"),
+                ("bifrost", LUNA, ("--base-url", self.url), "no known price"),
+                ("bifrost", LUNA, ("--base-url", self.url, "--key-env", "NOT_SET"), "NOT_SET"),
+                ("bifrost", LUNA, ("--base-url", "http://gateway.example/v1"), "HTTPS"),
+                ("anthropic", "claude-haiku-4-5", ("--base-url", self.url), "--provider")):
+            with self.subTest(message):
+                status, _, err = self.check(provider, model, *args)
+                self.assertEqual(status, 1)
+                self.assertIn(message, err)
+        self.assertEqual(self.received, [])
 
 
 if __name__ == "__main__":
