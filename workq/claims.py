@@ -245,6 +245,26 @@ class Queue:
         """Return when the record of `task` last changed, by the clock of whoever changed it."""
         return self._commit_time(snapshot.tip, "--", _path(task))
 
+    def history(self, snapshot, task):
+        """Return every version of the record of `task`, oldest first, even if it was deleted.
+
+        Each is a pair of when it was written, by the clock of whoever wrote it, and the Claim, or
+        None for the Claim if that version cannot be read.
+        """
+        path = _path(task)
+        log = self._git("log", "--reverse", "--no-show-signature", "--diff-filter=AM",
+                        "--format=%H %ct", snapshot.tip, "--", path)
+        commits = [line.split() for line in log.splitlines()]
+        versions = []
+        contents = self._blobs([f"{commit}:{path}" for commit, _ in commits])
+        for (_, seconds), content in zip(commits, contents):
+            try:
+                claim = Claim.from_json(content.decode())
+            except ValueError:
+                claim = None
+            versions.append((datetime.fromtimestamp(int(seconds), timezone.utc), claim))
+        return versions
+
     def results_changed_at(self, claims):
         """Return when each result branch last gained a commit, by attempt.
 
@@ -387,17 +407,21 @@ class Queue:
         listing = self._git("ls-tree", "-r", "-z", "--full-tree", tip, f"{CLAIMS_DIR}/")
         entries = [entry.split("\t", 1) for entry in listing.split("\0") if entry]
         records = [(path, info.split()[2]) for info, path in entries if path.endswith(".json")]
-        if not records:
+        yield from zip([path for path, _ in records], self._blobs([blob for _, blob in records]))
+
+    def _blobs(self, names):
+        """Yield the bytes of each named object, in one Git call however many there are."""
+        if not names:
             return
-        batch = self._run("cat-file", "--batch", stdin="".join(f"{blob}\n" for _, blob in records))
+        batch = self._run("cat-file", "--batch", stdin="".join(f"{name}\n" for name in names))
         if batch.returncode != 0:
             raise GitError(f"git cat-file failed: {_text(batch.stderr)}")
         # Each object is "<id> <type> <size>", a newline, that many bytes, and a newline.
         output = batch.stdout
-        for path, _ in records:
+        for _ in names:
             header, output = output.split(b"\n", 1)
             size = int(header.split()[2])
-            yield path, output[:size]
+            yield output[:size]
             output = output[size + 1:]
 
     def _commit(self, parent, path, content, message):
