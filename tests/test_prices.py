@@ -36,10 +36,11 @@ class ShippedTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as empty:
             with mock.patch.dict(os.environ, {"XDG_STATE_HOME": empty}):
                 table = prices.load()
-        entries = table.entries["anthropic"]
-        self.assertLessEqual(anthropic.MODELS.keys(), entries.keys())
-        for entry in entries.values():
-            self.assertTrue(entry.source.startswith("https://"))
+        self.assertEqual(table.entries.keys(), {"anthropic", "openai"})
+        self.assertLessEqual(anthropic.MODELS.keys(), table.entries["anthropic"].keys())
+        for entries in table.entries.values():
+            for entry in entries.values():
+                self.assertTrue(entry.source.startswith("https://"))
         # A choice in the shipped copy would be ignored, so it must not have one.
         self.assertEqual((table.lifetime, table.extended), (prices.LIFETIME, {}))
 
