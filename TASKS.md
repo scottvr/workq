@@ -36,7 +36,7 @@ Only tasks whose prerequisites are on `main` appear here. The rest are in the [v
 
 - [x] Show the state of the queue. `workq status` lists each unchecked task on the target branch as available, claimed, awaiting review, or paused, with the reason. For a claim it shows the worker, when the claim was last renewed, when the result branch last changed, and the time left on the lease and the deadline, so that a person can tell a busy worker from a stuck one. It lists anything the maintainer needs to settle, and unfinished claims on other targets. `--json` prints the same facts. It changes nothing. Tests use local bare repos and a stand-in for `gh`. <!-- workq:wq-66e06e55 -->
 
-- [ ] Open and close sprints. `workq sprint open NAME` and `workq sprint close` do what Sprints in `workq-v0.md` describes. Each checks everything it needs before changing anything, and finishes the job when run again after a failure. Neither merges a pull request. Tests use local bare repos and a stand-in for `gh`, and cover a sprint that is already open, unfinished claims, changes on the default branch that merge cleanly and that conflict, failing repo tests, and a failure between each pair of steps.
+- [x] Open and close sprints. `workq sprint open NAME` and `workq sprint close` do what Sprints in `workq-v0.md` describes. Each checks everything it needs before changing anything, and finishes the job when run again after a failure. Neither merges a pull request. Tests use local bare repos and a stand-in for `gh`, and cover a sprint that is already open, unfinished claims, changes on the default branch that merge cleanly and that conflict, failing repo tests, and a failure between each pair of steps. <!-- workq:wq-1081302b -->
 
 ## Project
 
