@@ -1,6 +1,6 @@
 {
   "task": "wq-e4deb457",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Protocol"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-e4deb457/at-107a8b74",
   "expires_at": "2026-12-29T18:45:48Z",
   "deadline": "2026-12-29T21:31:41Z",
-  "pr": null,
+  "pr": 23,
   "reason": null,
   "target": "main"
 }
