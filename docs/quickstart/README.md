@@ -18,7 +18,7 @@ Claims live on a branch that shares no history with your code. Run this in your 
 
 ```sh
 commit=$(git commit-tree "$(git mktree </dev/null)" -m "Start work queue")
-git push origin "$commit:refs/heads/work-queue"
+git push origin "${commit}:refs/heads/work-queue"
 ```
 
 ## 3. Protect both branches
