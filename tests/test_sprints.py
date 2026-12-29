@@ -44,7 +44,8 @@ elif args[:2] == ["pr", "create"]:
     number = len(state["pulls"]) + 100
     pull = {{"number": number, "state": "OPEN", "headRefName": options["--head"],
              "url": f"https://example.invalid/pull/{{number}}", "isCrossRepository": False,
-             "baseRefName": options["--base"], "body": sys.stdin.read()}}
+             "baseRefName": options["--base"], "mergedAt": None,
+             "body": sys.stdin.read()}}
     state["pulls"].append(pull)
     print(pull["url"])
 else:
@@ -163,7 +164,8 @@ class SprintTest(test_choosing.ChoosingTest):
         pulls = [pull for pull in self.github()["pulls"] if pull["number"] != number]
         self.github(pulls=[*pulls, {"number": number, "headRefName": branch, "state": state,
                                     "url": f"https://example.invalid/pull/{number}",
-                                    "baseRefName": "trunk", "isCrossRepository": False}])
+                                    "baseRefName": "trunk", "isCrossRepository": False,
+                                    "mergedAt": "2026-03-04T05:06:07Z"}])
 
     def set_state(self, number, state):
         pulls = self.github()["pulls"]

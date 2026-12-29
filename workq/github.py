@@ -41,10 +41,7 @@ class PullRequests:
 
     def open_for(self, task):
         """Return the number of an open pull request from any attempt at `task`, or None."""
-        for number, branch in self._list("open"):
-            if branch.startswith(f"workq/{task}/"):
-                return number
-        return None
+        return self.open_under(f"workq/{task}/")
 
     def all_open(self, task):
         """Return the (number, branch) of every open pull request from an attempt at `task`."""
@@ -55,6 +52,21 @@ class PullRequests:
         """Whether the pull request of `claim` has been merged."""
         return any(number == claim.pr if claim.pr is not None else branch == claim.branch
                    for number, branch in self._list("merged"))
+
+    def merge_of(self, claim):
+        """Return the number of the merged pull request of `claim` and the UTC date it was merged,
+        as YYYY-MM-DD. None if it has not been merged."""
+        for number, branch, time in self._list("merged", "mergedAt"):
+            if number == claim.pr if claim.pr is not None else branch == claim.branch:
+                if not re.match(r"\d{4}-\d\d-\d\dT", str(time)):
+                    raise GitHubError(f"gh does not say when PR {number} was merged")
+                return number, time[:10]
+        return None
+
+    def open_under(self, prefix):
+        """Return the number of an open pull request from a branch that starts so, or None."""
+        return next((number for number, branch in self._list("open") if branch.startswith(prefix)),
+                    None)
 
     def from_branch(self, branch):
         """Ask for every PullRequest from `branch`, whatever its state. This is not remembered.
@@ -106,18 +118,20 @@ class PullRequests:
     def _url(self):
         return _url(self.repo, self.remote)
 
-    def _list(self, state):
-        if state not in self._lists:
+    def _list(self, state, *more):
+        """Return the number and branch, and any other fields named, of each pull request."""
+        names = ("number", "headRefName", *more)
+        if (state, more) not in self._lists:
             output = _run("gh", "pr", "list", "--repo", self._url(), "--state", state,
-                          "--limit", str(_LIMIT), "--json", "number,headRefName")
+                          "--limit", str(_LIMIT), "--json", ",".join(names))
             try:
-                pulls = [(pull["number"], pull["headRefName"]) for pull in json.loads(output)]
+                pulls = [tuple(pull[name] for name in names) for pull in json.loads(output)]
             except (ValueError, KeyError, TypeError) as error:
                 raise GitHubError(f"cannot read the output of gh pr list: {error!r}") from error
             if len(pulls) >= _LIMIT:
                 raise GitHubError(f"there are too many {state} pull requests to check them all")
-            self._lists[state] = pulls
-        return self._lists[state]
+            self._lists[state, more] = pulls
+        return self._lists[state, more]
 
 
 class Repo:

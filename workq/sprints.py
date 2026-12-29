@@ -12,6 +12,7 @@ import tempfile
 from dataclasses import dataclass, field
 
 from workq.claims import CONFIG, ClaimsError, LostRace
+from workq.completed import MOVED, move_finished, report_kept
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _PREFIX = "sprint/"
@@ -108,11 +109,24 @@ def close_sprint(queue, pulls, test, note=lambda message: None):
         return Closing(branch)
     side = _side(branch)
     pushed = queue.fetch_branch(side) if queue.has_branch(side) else None
-    with _checkout(queue.repo, pushed or tip) as directory:
+    # Boxes that an earlier run moved would conflict with changes beside them, so merge into what
+    # was there before the move, and move them again.
+    start = _before_move(queue.repo, pushed) if pushed else tip
+    with _checkout(queue.repo, start) as directory:
         _merge(directory, tip, branch, f"Merge {branch} into {side}", branch, default)
         _merge(directory, base, default, f"Merge {default} into {branch}", branch, default)
-        result = _git(directory, "rev-parse", "HEAD").stdout.strip()
+        merged = result = _git(directory, "rev-parse", "HEAD").stdout.strip()
+        move = move_finished(queue, merged, snapshot.claims, pulls, default)
+        report_kept(move, note)
+        replaced = pushed and start != pushed
+        if move.moved or replaced:
+            # `merged` comes last, where _before_move looks for it.
+            result = queue.commit(merged, move.files, MOVED,
+                                  [pushed, merged] if replaced else [merged])
+        if replaced and merged == start and queue.same_files(result, pushed):
+            result = pushed
         if result != pushed:
+            _git(directory, "checkout", "--quiet", "--detach", result)
             note(f"running the tests on {branch} with {default}: {test}")
             status = subprocess.run(test, shell=True, cwd=directory,
                                     stdin=subprocess.DEVNULL).returncode
@@ -126,7 +140,7 @@ def close_sprint(queue, pulls, test, note=lambda message: None):
         queue.push_branch(result, side)
     if "open" in delivery:
         return Closing(branch, pr=delivery["open"])
-    body = _describe(snapshot, branch, default, test, pulls)
+    body = _describe(snapshot, branch, default, test, pulls, move.moved)
     return Closing(branch, pr=pulls.create(side, default, f"Deliver {branch}", body))
 
 
@@ -136,6 +150,23 @@ def _side(branch):
     The sprint branch is protected like the default branch, so the merge cannot be pushed to it.
     """
     return f"sprint-close/{branch.removeprefix(_PREFIX)}"
+
+
+def _before_move(repo, commit):
+    """Return the commit whose finished tasks `commit` moved, or `commit` if it did not do that."""
+    subject, parents = _git(repo, "log", "-1", "--no-show-signature", "--format=%s%n%P",
+                            commit).stdout.splitlines()
+    return parents.split()[-1] if subject == MOVED else commit
+
+
+def check_no_sprint(queue, pulls, snapshot, default, note=lambda message: None):
+    """Raise if a sprint is open or its work has not reached the default branch."""
+    config = queue.config(snapshot) or {"target": default}
+    if config["target"] not in (None, default):
+        raise SprintError(f"{config['target']} is open, and `workq sprint close` will move its "
+                          "finished tasks")
+    if config.get("closing"):
+        _check_closed(queue, pulls, snapshot, config["closing"], default, note)
 
 
 def _check_closed(queue, pulls, snapshot, last, default, note):
@@ -215,11 +246,13 @@ def _merge(directory, commit, name, message, branch, default):
                           "through a pull request, then run this again")
 
 
-def _describe(snapshot, branch, default, test, pulls):
+def _describe(snapshot, branch, default, test, pulls, moved):
     lines = [f"The work of `{branch}`, merged with `{default}`.", ""]
     lines += [f"- {claim.task}{f' (#{claim.pr})' if claim.pr else ''}: {claim.text[:100]}"
               for claim in snapshot.claims.values()
               if claim.target == branch and pulls.merged(claim)]
+    if moved:
+        lines += ["", f"{len(moved)} finished tasks move to `COMPLETED.md`."]
     return "\n".join([*lines, "", f"`{test}` passed on the result.", ""])
 
 
