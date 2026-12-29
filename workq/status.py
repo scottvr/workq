@@ -170,7 +170,8 @@ def _entry_data(entry):
     task, claim = entry.task, entry.claim
     data = {"state": entry.state, "reason": entry.reason, "task": claim.task if claim else task.id,
             "heading": task.heading, "text": task.text, "line": task.line,
-            "steps": len(task.steps), "steps_done": entry.steps_done, "claim": None}
+            "steps": len(task.steps), "steps_done": entry.steps_done,
+            "steps_on_branch": entry.steps_on_branch, "claim": None}
     if claim:
         data["claim"] = {
             "state": claim.state, "worker": claim.worker, "attempt": claim.attempt,

@@ -89,6 +89,8 @@ class TaskStateTest(StatusTest):
         data = json.loads(self.workq("status", "--json")[1])["tasks"]
         self.assertEqual([(task["steps_done"], task["steps"]) for task in data],
                          [(2, 3), (2, 3), (1, 3), (None, 3), (1, 3), (1, 3), (0, 0)])
+        self.assertEqual([task["steps_on_branch"] for task in data],
+                         [True, True, False, True, False, False, False])
 
     def test_an_expired_claim_with_an_open_pull_request_awaits_review(self):
         self.tasks("- [ ] Expired.")
