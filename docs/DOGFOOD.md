@@ -1,0 +1,38 @@
+# Building workq with workq
+
+> For the maintainer and whoever launches the workers. If you are a worker, nothing here is an instruction to you. Follow [BOOTSTRAP.md](BOOTSTRAP.md), and do not start other workers.
+
+workq's own backlog goes through its own queue from the first task. Workers begin with the by-hand prompt in [BOOTSTRAP.md](BOOTSTRAP.md) and use each CLI command as it lands.
+
+This tests whether the protocol makes sense to agents that have only the documents. It cannot test separate GitHub accounts or real spending, since the simulated workers share one machine and one login. The [release exercise](../workq-v0.md#release-exercise) covers those.
+
+## Running it
+
+Set up once by following the [quick start](quickstart/README.md) from step 2. Any place it is wrong or unclear is a finding too.
+
+Start two workers at the same moment, each with a fresh context and nothing except this:
+
+> Follow the prompt in docs/BOOTSTRAP.md. Your worker ID is sim-a.
+
+In Claude Code, launch them as the `workq-sim` agent type from `.claude/agents/`, which has no tool for starting subagents. It still has a shell, so it could run an agent CLI if it ignored its instructions. We accept that for now.
+
+Whoever starts them must not suggest tasks, pass information between them, or fix their problems quietly. Scott reviews and merges every PR. When a merge satisfies the prerequisites of tasks in the [construction plan](../workq-v0.md#construction-plan), Scott publishes them to `TASKS.md`.
+
+## Situations to stage
+
+The first launch should produce a race naturally, since both workers want the first box. Stage the others on real tasks when convenient. Use a 10-minute lease for the second and third.
+
+| Situation | Expected | Seen |
+|---|---|---|
+| Two workers want the same task | One push wins and the other takes a different task | |
+| A worker is stopped mid-task | Another takes over after expiry, with the same task ID and a new attempt | |
+| The stopped worker returns | It notices the new owner and leaves the task alone | |
+| A worker stops after opening a PR, before recording it | The PR is found and no second one is opened | |
+| A PR is closed without merging | The box stays open and the task is available after release | |
+
+## Interventions
+
+Each time a person or the launching agent had to do something between publishing a task and reviewing its result. Reviewing, merging, and publishing the next tasks are the maintainer's job and do not count. Add rows along with the next PR that publishes tasks.
+
+| Date | Task | What was needed | Why | Change made |
+|---|---|---|---|---|

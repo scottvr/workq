@@ -1,0 +1,85 @@
+# workq v0
+
+Build a repo-native way for a small group to contribute independently funded coding agents to one project. A maintainer writes a Markdown checkbox. A contributor authorizes their worker to take project work within a local budget. The worker submits a pull request. Merging it delivers the work and checks the box.
+
+The project builds itself through its own queue from the first task. Until the CLI exists, agents follow the protocol by hand with `git` and `gh`, using [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md). Scott publishes the tasks and reviews the results. "workq" is a working name. Paths, command spellings, and the claim protocol below are implementation defaults.
+
+## The contributor interface
+
+The default branch contains TASKS.md. A heading groups related work. Each unchecked task states an outcome and enough evidence for a reviewer to recognize completion. A person can add a task with any editor.
+
+Example:
+```markdown
+## Parser
+
+- [ ] Accept CRLF input. LF and CRLF fixtures should produce identical records.
+- [ ] Preserve empty fields at the end of a record.
+```
+
+Read completion status from the default branch. An unchecked box can be available, claimed, or awaiting review. A checked box means the project accepted the result. A worker checks (replaces the space with an 'x') the box in the same PR that delivers the code, test, report, or benchmark. It can propose newly discovered work by adding an unchecked box to that PR. A follow-up becomes eligible when it lands on the default branch.
+
+```sh
+workq worker --repo owner/project --daily-usd 3 --per-task-usd 0.75
+workq status --repo owner/project
+```
+
+The worker polls GitHub, selects the first eligible task in document order, and runs one attempt at a time. Status joins the default-branch checkboxes, live claims, and submitted PRs. An add command is optional. Editing Markdown must always suffice.
+
+## Shared state and ownership
+
+The record format and the exact rules are in [docs/CLAIMS.md](docs/CLAIMS.md).
+
+Use GitHub for Git refs, branches, and PRs. A dedicated work-queue branch holds .workq/claims/ records. Local workers poll outbound. One successful fast-forward push publishes one coordination transition. Two workers starting from the same branch tip may both prepare a claim, but only the winner can begin paid work. On a rejected push, fetch and reevaluate the task and its ownership before trying again. Never automatically rebase and push a losing claim.
+
+Give each task a stable ID carried in a trailing HTML comment. To support ordinary untagged checkboxes and protected default branches, use this first-claim rule:
+
+1. Resolve an untagged box by its heading path and exact task text on the current default branch. Require the match to be unique. Save the source revision and locator with the generated task ID in the atomic claim. A competing worker must consult this mapping after refetching.
+2. Put the ID comment beside the checkbox in the result PR. Until the ID lands, an edit to an active untagged task can make the mapping ambiguous. Pause new claims for unrecognized untagged items if an active locator disappears, and report it for maintainer reconciliation. An already tagged task keeps its identity through moves and edits. Recheck the task's current scope before submission.
+3. Record worker ID, fresh attempt ID, base commit, and lease expiry. Renew while working. A worker that loses ownership stops launching calls. Before accepting a shared-state transition, check its attempt ID against the current claim. Expiry permits recovery after a laptop disappears. An in-flight call can still cost money after ownership changes.
+
+## Submission and recovery
+
+Use a result branch unique to the task and attempt. Record both IDs in the PR. Publish the branch and open the PR, then record the PR number as submitted. Reconcile existing branches and PRs by those IDs before retrying submission or reclaiming an expired lease. An open PR reserves the task for review even after the worker exits. A stale attempt's PR requires explicit maintainer reconciliation if another attempt owns the task.
+
+The result includes the artifact or diff, the checked task, and the checks run with their outcomes. Merging accepts it. Closing unmerged leaves the box open and releases the claim after reconciliation. Surface failed or budget-exhausted attempts with their reason and pause automatic retries for that task until the maintainer releases it. A worker that cannot verify current remote ownership pauses paid execution.
+
+## Local authority and accounting
+
+Each owner chooses trusted repos and task publishers, the agent/backend, spending caps, and when to stop participating. For the pilot, Scott controls what lands on the default branch. Workers take tasks only from that approved source. Changes proposed by a PR become inputs only after acceptance.
+
+Start with a metered API adapter whose requests the worker can bound. Keep the adapter boundary usable for a contributor running a local model. Provider credentials stay on the owner's machine, in the worker process, outside the agent's checkout and shell environment. Each contributor pays their own provider. Subscription-seat automation and account rotation are outside v0. Assess any future provider adapter against the terms for its actual access method.
+
+Enforce per-task and daily limits locally before each model call. Use a durable local ledger and reserve a conservative upper bound covering the input, allowed output, and other billable features enabled for that adapter. Decline a call if it cannot be bounded or either cap would be exceeded. Settle against reported usage. Retain the reservation across a crash or ambiguous response until reconciled. Serialize reservations across local workers sharing the budget. The per-task cap applies across retries by that contributor. Record repo, task, attempt, source revision, usage, cost, and exit reason. The project can inspect submitted work without receiving a contributor's keys or private billing ledger.
+
+## Construction plan
+
+`TASKS.md` is the live list. These are the tasks in the order they can be published. A stage goes into `TASKS.md` when everything it needs has been merged, and individual tasks can go earlier if their own prerequisites are in. Stage 1 is already there. Use a fake backend for coordination and spend tests.
+
+**Stage 1: independent pieces.** Read tasks from Markdown. Read and change claim records. Reserve spending before it happens.
+
+**Stage 2: commands on top of them.**
+
+- Edit TASKS.md: check a box, add an ID comment, or insert a follow-up beneath a task, leaving every other byte unchanged. Needs the task reader.
+- `workq claim`, `renew`, `pause` and `release`. `claim` applies the selection rules in `docs/CLAIMS.md`, including duplicates, expired claims with an open PR, and records that lost their box. Needs the task reader and claims.
+- The backend interface and a fake backend. Every call goes through the ledger, and a call that cannot be bounded is declined. Needs the ledger.
+- `workq status`: which unchecked tasks are available, running, awaiting review, or paused, and why. Needs the task reader and claims.
+
+**Stage 3: one complete attempt.**
+
+- Run a claimed task in an isolated checkout at the recorded base. Capture the deliverables and verification results, and keep provider credentials out of the agent's checkout and environment. Needs the backend interface.
+- `workq submit`: push, open the PR, and record it. Reconcile after a crash following PR creation, a PR closed without merging, and a stale worker returning after reassignment. Needs the claim commands and the TASKS.md editor.
+- Local policy: the owner's trusted repos, task publishers, backend, and caps, read from a file outside any repo. Needs the ledger.
+
+**Stage 4: the worker.**
+
+- `workq worker`: poll, claim, run, renew, submit. Two workers racing for one unchecked task start exactly one model call between them. It sets `WORKQ_ATTEMPT` in the environment of the agent it runs, and refuses to start when that is already set, so an agent cannot start a worker inside its own attempt. Tests that start a worker clear it explicitly and use the fake backend and a local repo. Needs stage 3.
+- The first metered API adapter, with calls bounded before they are sent. Needs the backend interface.
+- Revise `docs/ENLIST.md` and finish `docs/quickstart/` against the real commands, tested by an agent that has seen neither. Needs `workq worker`.
+
+## Release exercise
+
+Building through the queue tests the protocol. This tests the software, with real budgets. Two people run `workq worker` on separate machines, with their own GitHub accounts, backends and caps.
+
+They compete for one task, then take separate tasks. Stop one mid-task, recover its claim, and verify that the returning worker respects the new owner. Let one reach its cap. Merge one result and close another. Check the boxes on the default branch, PR history, claims, and local ledgers against what happened.
+
+[docs/DOGFOOD.md](docs/DOGFOOD.md) records every time someone had to intervene between publishing a task and reviewing its result, and why, from the first task onward. Use those interruptions to choose the next feature. Defer priorities, per-task model requirements, Issues integration, webhooks/pub-sub, a hosted scheduler, and sprint machinery until there is a concrete need.
