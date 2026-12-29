@@ -7,14 +7,14 @@ import unittest
 from unittest import mock
 
 from tests import test_choosing
-from tests.test_choosing import LONG_AGO, git
+from tests.repos import git, link_script
 from workq import cli, submitting
 from workq.claims import LostRace, Queue
 from workq.github import GitHubError, PullRequests
 
 # Keeps pull requests in gh.json beside it, and logs its arguments. Like the real one, it refuses a
 # second open pull request from a branch, and one from a branch that was not pushed.
-FAKE_GH = f"""#!{sys.executable}
+FAKE_GH = f"""#!{sys.executable} -IS
 import json, pathlib, subprocess, sys
 here = pathlib.Path(__file__).parent
 args = sys.argv[1:]
@@ -52,14 +52,14 @@ TEXT = "Parse `v1.2` files. Tests cover both line endings."
 class SubmittingTest(test_choosing.ChoosingTest):
     def setUp(self):
         super().setUp()
-        (self.bin / "gh").write_text(FAKE_GH)
+        link_script(self.bin / "gh", FAKE_GH)
 
     def start(self, *, target="trunk", expired=False, text=TEXT, box=None):
         """Claim a task as bob and commit some work for it in the clone."""
         base = self.tasks(box or f"- [ ] {text}", "- [ ] Another task.", branch=target)
-        self.claim = self.queue.claim(
-            self.queue.load(), ["Work"], text, base, "bob", target=target,
-            task=box and box.split("workq:")[1][:11], now=LONG_AGO if expired else None)
+        self.claim = self.hold(text, task=box and box.split("workq:")[1][:11], expired=expired,
+                               target=target, base=base)
+        git(self.repo, "fetch", "--quiet", "origin", target)
         git(self.repo, "checkout", "--quiet", "-b", self.claim.branch, base)
         self.work("parser.py")
         return self.claim
@@ -121,7 +121,6 @@ class SubmitTest(SubmittingTest):
     def test_one_command_delivers_the_result(self):
         claim = self.start(target="sprint/first")
         self.tasks("- [ ] On trunk.")
-        self.back()
         code, out, err = self.submit("It parses.\n\nAll tests pass.\n")
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(json.loads(out), json.loads(self.record().to_json()))
@@ -160,7 +159,6 @@ class SubmitTest(SubmittingTest):
         record = json.loads(git(self.remote, "show", f"work-queue:{path}"))
         del record["target"]
         self.push("work-queue", path, json.dumps(record))
-        self.back()
         self.assertEqual(self.submit()[0], 0)
         self.assert_delivered()
         self.assertEqual(self.on_github()[0]["baseRefName"], "trunk")
@@ -225,17 +223,14 @@ class RefusalTest(SubmittingTest):
                             (f"- [x] {TEXT}{tag}", "already checked")):
             with self.subTest(reason):
                 self.tasks(box)
-                self.back()
                 self.assert_refused(reason)
         # The same words, wrapped differently, are the same task.
         self.tasks(f"- [ ] {TEXT.replace('. ', '.' + chr(10) + '  ')}{tag}")
-        self.back()
         self.assertEqual(self.submit()[0], 0)
 
     def test_a_task_moved_to_another_heading(self):
         self.start()
         self.push("trunk", "TASKS.md", f"## Later\n\n- [ ] {TEXT}\n")
-        self.back()
         self.assert_refused("0 boxes")
 
     def test_a_stale_worker_whose_task_was_reassigned(self):
@@ -358,7 +353,6 @@ class RunAgainTest(SubmittingTest):
         self.set_state("MERGED")
         self.tasks(f"- [x] {TEXT} <!-- workq:{self.claim.task} -->")
         git(self.remote, "update-ref", "-d", f"refs/heads/{self.claim.branch}")
-        self.back()
         code, _, err = self.submit()
         self.assertEqual(code, 0)
         self.assertIn("already merged", err)

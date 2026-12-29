@@ -4,13 +4,14 @@ import sys
 from unittest import mock
 
 from tests import test_choosing
-from tests.test_choosing import BASE, git
+from tests.repos import git, link_script
+from tests.test_choosing import BASE
 from workq.claims import LostRace, Queue
 from workq.github import GitHubError, PullRequests
 
 # Keeps pull requests in gh.json beside it, and logs its arguments. Like the real one, it can
 # comment on a closed pull request and cannot close a merged one.
-FAKE_GH = f"""#!{sys.executable}
+FAKE_GH = f"""#!{sys.executable} -IS
 import json, pathlib, sys
 here = pathlib.Path(__file__).parent
 args = sys.argv[1:]
@@ -45,13 +46,13 @@ WHY = "It drops empty fields."
 class RejectingTest(test_choosing.ChoosingTest):
     def setUp(self):
         super().setUp()
-        (self.bin / "gh").write_text(FAKE_GH)
+        link_script(self.bin / "gh", FAKE_GH)
 
     def start(self, *, text="Parse.", recorded=True, expired=False, **changes):
         """Give bob a task with a pull request, number 7."""
         self.claim = self.hold(text, expired=expired)
         if recorded:
-            self.queue.submit(self.claim.task, self.claim.attempt, 7)
+            self.write(self.claim, state="submitted", pr=7)
         self.pulls({"number": 7, "state": "OPEN", "baseRefName": "trunk",
                     "headRefName": self.claim.branch, "isCrossRepository": False, "comments": [],
                     **changes})

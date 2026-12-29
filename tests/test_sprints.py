@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests import test_choosing
-from tests.test_choosing import git
+from tests.repos import copy_prepared, git, link_script
 from workq.claims import MAINTAINER, Queue
 from workq.github import GitHubError, PullRequests, Repo
 
@@ -110,16 +110,12 @@ class SprintTest(test_choosing.ChoosingTest):
     opened_already = False  # whether each test starts with sprint/first open
 
     @classmethod
-    def setUpClass(cls):
-        """Prepare the starting state once. Each test gets a copy, which is much quicker."""
-        super().setUpClass()
-        directory = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(directory.cleanup)
-        cls.prepared = Path(directory.name) / "prepared"
+    def prepare_copy(cls, directory):
+        """Make the starting state. Each test gets a copy, which is much quicker."""
         first = cls()
         try:
             first.prepare()
-            shutil.copytree(first.root, cls.prepared, symlinks=True)
+            shutil.copytree(first.root, directory, symlinks=True, dirs_exist_ok=True)
         finally:
             first.doCleanups()
 
@@ -127,10 +123,9 @@ class SprintTest(test_choosing.ChoosingTest):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name) / "copy"
-        shutil.copytree(self.prepared, self.root, symlinks=True)
+        copy_prepared(self.prepare_copy, self.root)
         self.remote, self.repo = self.root / "remote.git", self.root / "alice"
         self.bin = self.root / "bin"
-        git(self.repo, "remote", "set-url", "origin", str(self.remote))
         self.queue = Queue(self.repo)
         self.start = self.branch("trunk")
         path = mock.patch.dict(os.environ,
@@ -140,12 +135,11 @@ class SprintTest(test_choosing.ChoosingTest):
 
     def prepare(self):
         super().setUp()
-        (self.bin / "gh").write_text(FAKE_GH)
+        link_script(self.bin / "gh", FAKE_GH)
         self.save({"admin": True, "pulls": [], "rulesets": {}, "protection": {"trunk": PROTECTION}})
         hook = self.remote / "hooks" / "update"
         hook.parent.mkdir(exist_ok=True)
-        hook.write_text(UPDATE_HOOK)
-        hook.chmod(0o755)
+        link_script(hook, UPDATE_HOOK)
         self.tasks("- [ ] One.", "- [ ] Two.")
         if self.opened_already:
             self.assertEqual(self.open()[0], 0)

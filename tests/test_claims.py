@@ -1,5 +1,4 @@
 import json
-import subprocess
 import tempfile
 import threading
 import unittest
@@ -7,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
+from tests.repos import clone, commit_file, copy_prepared, git, init_bare
 from workq import claims
 from workq.claims import (MAINTAINER, Claim, ClaimsError, DeadlinePassed, GitError, LostRace,
                           NotAvailable, NotOwner, Queue)
@@ -19,10 +19,12 @@ HEADING = ["Parser", "Line endings"]
 TEXT = "Accept CRLF input. Caf\u00e9 fixtures should match."
 
 
-def git(directory, *args):
-    result = subprocess.run(["git", "-C", str(directory), *args], check=True,
-                            capture_output=True, text=True)
-    return result.stdout.strip()
+def prepare(root):
+    """Make a remote with an empty queue, and two clones of it."""
+    init_bare(root / "remote.git")
+    commit_file(root / "remote.git", "work-queue", "README", "claims")
+    for name in ("alice", "bob"):
+        clone(root / "remote.git", root / name)
 
 
 class ClaimsTest(unittest.TestCase):
@@ -31,20 +33,10 @@ class ClaimsTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.remote = self.root / "remote.git"
-        subprocess.run(["git", "init", "--quiet", "--bare", str(self.remote)], check=True)
-        self.alice_repo = self.clone("alice")
-        git(self.alice_repo, "commit", "--quiet", "--allow-empty", "-m", "Start work queue")
-        git(self.alice_repo, "push", "--quiet", "origin", "HEAD:refs/heads/work-queue")
+        copy_prepared(prepare, self.root)
+        self.alice_repo = self.root / "alice"
         self.alice = Queue(self.alice_repo)
-        self.bob = Queue(self.clone("bob"))
-
-    def clone(self, name):
-        path = self.root / name
-        subprocess.run(["git", "clone", "--quiet", str(self.remote), str(path)], check=True,
-                       capture_output=True)
-        git(path, "config", "user.name", name)
-        git(path, "config", "user.email", f"{name}@example.invalid")
-        return path
+        self.bob = Queue(self.root / "bob")
 
     def tip(self):
         return git(self.remote, "rev-parse", "refs/heads/work-queue")
@@ -54,13 +46,8 @@ class ClaimsTest(unittest.TestCase):
 
     def write_record(self, record):
         """Push a record as something other than this version of the module would write it."""
-        git(self.alice_repo, "fetch", "--quiet", "origin")
-        git(self.alice_repo, "switch", "--quiet", "-C", "edit", "origin/work-queue")
-        path = self.alice_repo / f".workq/claims/{record['task']}.json"
-        path.write_text(json.dumps(record), encoding="utf-8")
-        git(self.alice_repo, "add", ".workq")
-        git(self.alice_repo, "commit", "--quiet", "-m", "Edit")
-        git(self.alice_repo, "push", "--quiet", "origin", "HEAD:refs/heads/work-queue")
+        commit_file(self.remote, "work-queue", f".workq/claims/{record['task']}.json",
+                    json.dumps(record))
 
     def read_record(self, task):
         return json.loads(git(self.remote, "show", f"work-queue:.workq/claims/{task}.json"))
@@ -135,15 +122,9 @@ class RecordTest(ClaimsTest):
                  "bad deadline": json.dumps({**good, "deadline": "tomorrow"}),
                  "deadline of the wrong type": json.dumps({**good, "deadline": 4}),
                  "another task's record": json.dumps(good)}
-        git(self.alice_repo, "fetch", "--quiet", "origin")
-        git(self.alice_repo, "switch", "--quiet", "-c", "edit", "origin/work-queue")
-        record = self.alice_repo / ".workq/claims/wq-00000000.json"
         for name, content in cases.items():
             with self.subTest(name):
-                record.write_text(content)
-                git(self.alice_repo, "add", ".workq")
-                git(self.alice_repo, "commit", "--quiet", "-m", name)
-                git(self.alice_repo, "push", "--quiet", "origin", "HEAD:refs/heads/work-queue")
+                commit_file(self.remote, "work-queue", ".workq/claims/wq-00000000.json", content)
                 with self.assertRaisesRegex(ClaimsError, "wq-00000000.json"):
                     self.bob.load()
 

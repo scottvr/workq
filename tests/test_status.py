@@ -5,7 +5,8 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from tests import test_choosing
-from tests.test_choosing import LONG_AGO, git
+from tests.repos import git
+from tests.test_choosing import LONG_AGO
 from workq.github import PullRequests
 from workq.status import read_status
 
@@ -42,12 +43,12 @@ class TaskStateTest(StatusTest):
         self.tasks("- [x] Done.", "- [ ] New.", "- [ ] Released.", "- [ ] Submitted.",
                    "- [ ] Paused.", "- [ ] Running.", "- [ ] Expired.")
         claim = self.hold("Released.")
-        self.queue.release(claim.task, claim.attempt, "Not now.")
+        self.write(claim, state="released", reason="Not now.")
         submitted = self.hold("Submitted.")
-        self.queue.submit(submitted.task, submitted.attempt, 12)
+        self.write(submitted, state="submitted", pr=12)
         self.pulls((12, submitted.branch, "open"))
         claim = self.hold("Paused.")
-        self.queue.pause(claim.task, claim.attempt, "Out of budget.")
+        self.write(claim, state="paused", reason="Out of budget.")
         self.hold("Running.")
         self.hold("Expired.", expired=True)
         status = self.status()
@@ -102,16 +103,14 @@ class TaskStateTest(StatusTest):
     def test_a_branch_pushed_without_work_does_not_look_busy(self):
         base = self.tasks("- [ ] Running.")
         claim = self.queue.claim(self.queue.load(), ["Work"], "Running.", base, "bob")
-        git(self.repo, "push", "--quiet", "origin", f"{base}:refs/heads/{claim.branch}")
+        git(self.remote, "update-ref", f"refs/heads/{claim.branch}", base)
         [entry] = self.status().tasks
         self.assertIsNone(entry.branch_changed_at)
 
 
 class MaintainerTest(StatusTest):
     def submit(self, text, pr):
-        claim = self.hold(text)
-        self.queue.submit(claim.task, claim.attempt, pr)
-        return claim
+        return self.write(self.hold(text), state="submitted", pr=pr)
 
     def test_ambiguous_boxes_are_blocked_and_keep_showing_their_claim(self):
         self.tasks("- [ ] Twin.", "- [ ] Twin.", "- [ ] Fine.")
@@ -183,8 +182,7 @@ class OtherTargetTest(StatusTest):
         self.running = self.hold("Running.", target="sprint/old")
         pulls = []
         for text, number, state in (("Submitted.", 5, "open"), ("Finished.", 6, "merged")):
-            claim = self.hold(text, target="sprint/old")
-            self.queue.submit(claim.task, claim.attempt, number)
+            claim = self.write(self.hold(text, target="sprint/old"), state="submitted", pr=number)
             pulls.append((number, claim.branch, state))
         self.pulls(*pulls)
         self.tasks("- [ ] On trunk.")
@@ -247,9 +245,11 @@ class CommandTest(StatusTest):
         self.tasks("- [ ] Running.", "- [ ] Expired.", "- [ ] New.")
         running = self.hold("Running.")
         self.push_result(running, LONG_AGO)
-        # Pushing from this clone left a tracking ref, which would hide one written by a fetch.
-        git(self.repo, "update-ref", "-d", f"refs/remotes/origin/{running.branch}")
         self.hold("Expired.", expired=True)
+        # Any fetch of a branch also moves its tracking ref, so start with those up to date.
+        git(self.repo, "fetch", "--quiet", "origin")
+        # A tracking ref for the result would hide one written by the command.
+        git(self.repo, "update-ref", "-d", f"refs/remotes/origin/{running.branch}")
 
         def everything():
             return (git(self.remote, "for-each-ref"), git(self.repo, "for-each-ref", "refs/heads"),
