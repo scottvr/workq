@@ -329,11 +329,26 @@ class Queue:
         """Make a task free for anyone. `attempt` may be MAINTAINER."""
         return self._stop(task, attempt, "released", reason)
 
+    def reject(self, task, attempt, pr, reason, *, pause=False):
+        """Release or pause a task whose submitted result, `pr`, the maintainer turned down.
+
+        Unlike a change by MAINTAINER, this is refused with NotOwner if the task has moved on, so
+        after LostRace it can be called again.
+        """
+        snapshot = self.load()
+        claim = snapshot.claims.get(task)
+        if claim is None or (claim.attempt, claim.state, claim.pr) != (attempt, "submitted", pr):
+            raise NotOwner(f"{task} is no longer submitted as PR {pr} by {attempt}; "
+                           "its record was not changed")
+        return self._stopped(snapshot, claim, "paused" if pause else "released", reason)
+
     def _stop(self, task, attempt, state, reason):
-        snapshot, claim = self._held(task, attempt)
+        return self._stopped(*self._held(task, attempt), state, reason)
+
+    def _stopped(self, snapshot, claim, state, reason):
         verb = {"paused": "Pause", "released": "Release"}[state]
         return self._publish(snapshot, replace(claim, state=state, reason=reason),
-                             f"{verb} {task} ({claim.attempt})")
+                             f"{verb} {claim.task} ({claim.attempt})")
 
     def _held(self, task, attempt):
         """Fetch, and return the snapshot and record if `attempt` may change the task."""

@@ -67,4 +67,4 @@ Give every worker a different ID. It will claim a task, do it, and open a pull r
 
 Merge a pull request to accept the work. That checks its box and publishes any follow-up task it proposes, so read changes to `TASKS.md` as carefully as the code.
 
-If you close one without merging, release its task: on `work-queue`, set `state` to `released` in the task's file under `.workq/claims/` and push. A `paused` task has a `reason` in the same file and waits for you to do the same.
+To turn one down, run `workq reject PR --reason WHY` in a clone of the repo, with the pull request's number. It closes the pull request and releases its task, or pauses it with `--pause`. A `paused` task waits until you run `workq release TASK --maintainer --reason WHY`.
