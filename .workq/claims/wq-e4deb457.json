@@ -1,0 +1,17 @@
+{
+  "task": "wq-e4deb457",
+  "state": "claimed",
+  "heading": [
+    "Protocol"
+  ],
+  "text": "Submit a result with one command. `workq submit TASK --attempt ID`, run in the attempt's checkout, confirms that the attempt still holds the task and that the task has not changed on its target branch, checks the box and adds the ID if that has not been done, commits that edit, pushes the result branch without force, opens the pull request against the claim's target, and records it. The maintainer's description comes from a file or standard input, and the task and attempt IDs are added to it. Uncommitted work is refused. Running it again after a failure at any step finishes the job without a second pull request. Tests use local bare repos and a stand-in for `gh`, and cover a crash after the pull request is opened, a pull request closed without merging, and a stale worker returning after its task was reassigned.",
+  "base": "a05d11251e8b04eb7ff0bf449642cfe57c976f2c",
+  "worker": "sim-a",
+  "attempt": "at-107a8b74",
+  "branch": "workq/wq-e4deb457/at-107a8b74",
+  "expires_at": "2026-12-29T18:31:41Z",
+  "deadline": "2026-12-29T21:31:41Z",
+  "pr": null,
+  "reason": null,
+  "target": "main"
+}
