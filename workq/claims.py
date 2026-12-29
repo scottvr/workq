@@ -219,7 +219,9 @@ class Queue:
                 tips[ref] = commit
         if not tips:
             return {}
-        self._git("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", self.remote, *tips)
+        # An empty refmap keeps Git from updating the clone's remote-tracking branches as well.
+        self._git("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=",
+                  self.remote, *tips)
         return {wanted[ref].attempt: self._commit_time(commit) for ref, commit in tips.items()}
 
     def claim(self, snapshot, heading, text, base, worker, *, task=None, lease=DEFAULT_LEASE,

@@ -125,7 +125,7 @@ def _check_pulls(entry, pulls, status, now):
         if not pulls.merged(claim):
             status.problems.append(f"{claim.task} is submitted as PR {claim.pr}, which was closed "
                                    "without merging: release or pause the task")
-        elif claim.target in (None, status.target):
+        elif entry in status.elsewhere or claim.target in (None, status.target):
             status.problems.append(f"PR {claim.pr} for {claim.task} was merged, but the task's box "
                                    "is unchecked")
         else:

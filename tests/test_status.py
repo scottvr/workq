@@ -208,6 +208,12 @@ class OtherTargetTest(StatusTest):
                          {"Running.": "claimed", "Submitted.": "awaiting review"})
         self.assertIn("no work is offered", self.show())
 
+    def test_a_result_merged_without_checking_its_box_there_is_reported(self):
+        claim = self.queue.load().find(["Work"], "Submitted.")
+        self.pulls((5, claim.branch, "merged"))
+        [problem] = self.status().problems
+        self.assertIn("box is unchecked", problem)
+
     def test_a_result_merged_into_another_target_is_not_a_problem(self):
         self.tasks("- [ ] Submitted.")
         claim = self.queue.load().find(["Work"], "Submitted.")
@@ -239,7 +245,10 @@ class CommandTest(StatusTest):
 
     def test_it_changes_nothing(self):
         self.tasks("- [ ] Running.", "- [ ] Expired.", "- [ ] New.")
-        self.push_result(self.hold("Running."), LONG_AGO)
+        running = self.hold("Running.")
+        self.push_result(running, LONG_AGO)
+        # Pushing from this clone left a tracking ref, which would hide one written by a fetch.
+        git(self.repo, "update-ref", "-d", f"refs/remotes/origin/{running.branch}")
         self.hold("Expired.", expired=True)
 
         def everything():
