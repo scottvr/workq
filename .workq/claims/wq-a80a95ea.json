@@ -1,0 +1,17 @@
+{
+  "task": "wq-a80a95ea",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "List sprints. `workq sprint` without an action shows the open sprint with how many of its tasks are available, claimed, in review, paused and finished, a sprint that is closing with what it is waiting for, and past sprints with their pull requests, latest first. `--reverse` shows the past sprints oldest first. It says so if there has never been one. `--json` prints the same facts. It changes nothing. Tests use local bare repos and a stand-in for `gh`.",
+  "base": "4676d1fc84735b50a4579651c267e1f6edc462f5",
+  "worker": "sim-a",
+  "attempt": "at-4bf3fa3e",
+  "branch": "workq/wq-a80a95ea/at-4bf3fa3e",
+  "expires_at": "2026-12-29T21:44:03Z",
+  "deadline": "2026-12-30T00:44:03Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/first"
+}
