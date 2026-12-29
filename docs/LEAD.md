@@ -12,11 +12,14 @@ Only workq's own paid calls use a key. Today that is one command, `workq check-b
 
 Make a key only for workq, with a hard spending limit on the provider's side. That limit still holds if workq has a bug, or if the key leaks.
 
-**On a Mac**, keep it in the keychain. Leave the end of the command exactly as it is, and it asks for the key without showing it or putting it in your shell history:
+**On a Mac**, keep it in the keychain. This command waits for you to paste the key and press Enter, without showing it or putting it in your shell history:
 
 ```sh
-security add-generic-password -a "$USER" -s workq-anthropic -T "" -w
+(read -rs KEY && security add-generic-password -a "$USER" -s workq-anthropic -T "" -w "$KEY" &&
+  echo "stored ${#KEY} characters")
 ```
+
+Do not let `security` ask for the key itself, which it does if `-w` comes last with nothing after it. It keeps only the first 128 characters without saying so, and OpenAI's project keys are longer. The provider then rejects the key as incorrect.
 
 `-T ""` matters. Without it, any program you run, including your agent, can read the key back without you noticing. With it, macOS asks you each time. If you stored a key without it, run `security delete-generic-password -s workq-anthropic` and add it again.
 
