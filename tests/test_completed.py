@@ -298,7 +298,7 @@ class SprintCloseTest(MovingTest):
         self.assertEqual((self.side("extra"), self.side("fix")), ("by hand", "fixed"))
         self.assertEqual(len(parse_tasks(self.side("COMPLETED.md"))), 1)
 
-    def test_a_box_without_a_merged_result_stays_and_is_reported(self):
+    def test_a_box_without_an_id_stays_and_is_reported(self):
         self.write_tasks("sprint/first", "## Work\n\n- [x] By hand.\n")
         code, _, err = self.close()
         self.assertEqual(code, 0)

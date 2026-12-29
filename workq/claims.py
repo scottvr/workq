@@ -203,7 +203,7 @@ class Queue:
     def write_config(self, snapshot, config, message):
         """Replace the config file. Raises LostRace if the queue has changed since `snapshot`."""
         content = json.dumps(config, indent=2, ensure_ascii=False) + "\n"
-        self._push(snapshot, self.commit(snapshot.tip, {CONFIG: content}, message), CONFIG)
+        self._push(snapshot, self._commit(snapshot.tip, CONFIG, content, message), CONFIG)
 
     def default_branch(self):
         """Ask the remote for its default branch. The clone's own idea of it can be out of date."""
@@ -351,7 +351,7 @@ class Queue:
         """Push one commit that writes one record on top of the snapshot, or raise."""
         if snapshot.claims.get(claim.task) == claim:
             return claim
-        commit = self.commit(snapshot.tip, {_path(claim.task): claim.to_json()}, message)
+        commit = self._commit(snapshot.tip, _path(claim.task), claim.to_json(), message)
         self._push(snapshot, commit, claim.task)
         return claim
 
@@ -384,6 +384,9 @@ class Queue:
             size = int(header.split()[2])
             yield path, output[:size]
             output = output[size + 1:]
+
+    def _commit(self, parent, path, content, message):
+        return self.commit(parent, {path: content}, message)
 
     def commit(self, start, files, message, parents=None):
         """Make a commit of `start` with `files` changed, a dict of contents by path. Return its ID.
