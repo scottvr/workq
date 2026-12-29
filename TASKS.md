@@ -38,7 +38,7 @@ Only tasks whose prerequisites are on `main` appear here. The rest are in the [v
   - A box needs a list marker: `-`, `*`, `+` or a number. Without one, GitHub shows plain text, and so it is not a task.
   - A box is nested if it is indented at least to where its parent's text starts: two spaces under `- `, three under `1. `. One space makes a sibling. Four or more spaces past that point makes it part of the parent's text and not a box. Document two spaces per level with `-` as the way to write it.
   - A task is a box with no other box around it. Headings and plain bullets do not count as parents, so a box under a plain bullet is a task.
-  - Every box inside a task is a step of it, however deep. Steps are done from top to bottom, and a step with steps of its own is finished after them.
+  - Steps go one level deep, and are done from top to bottom. A box nested in a step is not supported, because it is unclear whether it is a part of the step or has to come before it. Say so in the documentation.
   - A blank line is required between tasks, including after the last step of one, because different workers change them. Between steps it is optional, because only one worker does.
 
   **How a group behaves.**
@@ -49,12 +49,35 @@ Only tasks whose prerequisites are on `main` appear here. The rest are in the [v
   - `workq submit` refuses while a step is unchecked, and checks the outer box last. A worker that cannot finish pauses the task, as for any other.
   - A follow-up goes beneath the whole group. `workq tidy` and `workq sprint close` move the whole group as one entry.
   - `workq status` shows how many steps are finished on the result branch.
-  - Report these to the maintainer, and do not offer the task: a checked outer box with an unchecked step, a step that carries an ID or has a claim record of its own, and text in a task that looks like a box but is indented too far to be one.
+  - Report these to the maintainer, and do not offer the task: a checked outer box with an unchecked step, a step that carries an ID or has a claim record of its own, a box nested in a step, and text in a task that looks like a box but is indented too far to be one.
   - There is no limit on the number of steps.
 
   Specify all of this in `docs/CLAIMS.md`, and tell workers about steps in `docs/BOOTSTRAP.md`. Add a section to the quick start on how to split up work, with the example above. It explains these choices and leaves them to the maintainer: separate tasks for speed, steps to keep the context with one worker, small tasks and frequent pushes in case a worker disappears, a sprint to review related work as a whole, and each contributor's own caps for what they can afford.
 
-  Tests cover each rule above, the five boxes of the example read as two tasks, and claiming, submitting, showing and moving a task whose steps are nested two levels deep.
+  Tests cover each rule above, the five boxes of the example read as two tasks, and claiming, submitting, showing and moving a task with steps.
+
+- [ ] Let a task wait for other tasks. A task can have a name, and can list the tasks it needs:
+
+  ```markdown
+  - [ ] (reader) Read the CSV format.
+
+  - [ ] (fixtures) Add sample files.
+
+  - [ ] Add the import command.
+    Needs: reader, fixtures
+  ```
+
+  The first two can be done at the same time by different workers. The third becomes eligible when both are finished, whoever did them. This is different from steps nested in a task, which one worker does in order.
+
+  - A name is in parentheses at the start of the task's text, made of letters, digits and hyphens. Only a task that others need has to have one. An ID such as `wq-3f9a1c2e` works in place of a name.
+  - `Needs:` starts a line of its own inside the task, followed by names or IDs separated by commas. It is part of the task's text.
+  - A needed task is finished when its box is checked on the target branch or it is in `COMPLETED.md` there. A pull request in review is not enough, because the new attempt starts from the target branch and must find the work in it.
+  - A name means the task in `TASKS.md` that has it. If none does, it means the latest entry in `COMPLETED.md` that has it.
+  - `workq claim` never takes a task that is waiting, and `workq status` shows it as waiting and says for what.
+  - Report these to the maintainer, and do not offer the task: a name that no task has or that several unfinished or finished boxes in `TASKS.md` share, and tasks that need each other in a circle.
+  - Whether a claim that is already running may continue does not change if the tasks it needed change.
+
+  The rule that every open box can be worked on by itself becomes: every eligible box can. Update it in `docs/CLAIMS.md`, `workq-v0.md` and the quick start, and update the hand rules for choosing a task. Tests cover the example at each stage, a needed task that has moved to `COMPLETED.md`, one whose pull request was rejected, a missing name, a shared name, and a circle.
 
 ## Spending
 
