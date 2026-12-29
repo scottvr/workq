@@ -36,6 +36,16 @@ class GitHubTest(unittest.TestCase):
         with self.assertRaisesRegex(GitHubError, "too many open"):
             self.pulls(json.dumps(full)).open_for("wq-0000000a")
 
+    def test_results_leave_out_forks_and_refuse_a_list_cut_short_or_misread(self):
+        pull = {"number": 1, "headRefName": "x", "state": "MERGED", "isCrossRepository": False,
+                "mergedAt": "2026-01-09T12:00:00Z"}
+        [result] = self.pulls(json.dumps([pull, {**pull, "isCrossRepository": True}])).results()
+        self.assertEqual((result.state, result.merged_at.isoformat()),
+                         ("merged", "2026-01-09T12:00:00+00:00"))
+        for pulls in ([pull] * 1000, [{**pull, "mergedAt": "today"}], [{"number": 1}]):
+            with self.subTest(pulls[0]), self.assertRaises(GitHubError):
+                self.pulls(json.dumps(pulls)).results()
+
     def test_a_clone_without_the_remote_is_an_error(self):
         with tempfile.TemporaryDirectory() as directory:
             subprocess.run(["git", "init", "--quiet", directory], check=True)

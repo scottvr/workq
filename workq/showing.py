@@ -1,0 +1,266 @@
+"""Look up tasks: every finished one, or one in full with its earlier attempts.
+
+A task is finished if its box is checked in TASKS.md, or was moved to COMPLETED.md, on a branch that
+the project accepts work on. One that has lost its box is finished if its pull request was merged.
+The pull request, worker and date come from the claim records and GitHub, which also know the
+attempts that were not accepted.
+"""
+from dataclasses import dataclass, field
+from datetime import datetime
+
+from workq.choosing import describe_lost
+from workq.claims import TIME_FORMAT, Claim, ClaimsError, NotAvailable
+from workq.github import GitHubError, Result
+from workq.status import read_status
+from workq.tasks import Task, parse_tasks
+
+FINISHED = "finished"
+RELEASED = "released"  # free, but no box offers it
+NOT_OFFERED = "not offered"  # it has a box, but not on a branch that workers claim from now
+
+_FILES = ("TASKS.md", "COMPLETED.md")
+
+
+@dataclass
+class Box:
+    """Where a task is written."""
+
+    task: Task
+    branch: str
+    file: str
+
+
+@dataclass
+class Finished:
+    id: str | None  # None if its box has no ID and no record matches it
+    heading: list[str]
+    text: str
+    box: Box | None  # None if it was removed
+    pr: int | None = None  # these are None if unknown
+    worker: str | None = None
+    merged_at: datetime | None = None
+
+    def to_data(self):
+        return {"task": self.id, "heading": self.heading, "text": self.text, "pr": self.pr,
+                "worker": self.worker, "merged_at": _time(self.merged_at),
+                "box": _box_data(self.box)}
+
+
+@dataclass
+class Listing:
+    tasks: list[Finished] = field(default_factory=list)  # latest first, then any without a date
+    github_error: str | None = None  # why pull requests could not be checked
+
+    def to_data(self):
+        return {"tasks": [task.to_data() for task in self.tasks],
+                "github_error": self.github_error}
+
+
+@dataclass
+class Attempt:
+    id: str
+    branch: str
+    claim: Claim | None = None  # its last record, or None if only its pull request is known
+    claimed_at: datetime | None = None
+    changed_at: datetime | None = None
+    replaced: bool = False  # another attempt took the task while this one still held it
+    pull: Result | None = None
+
+    def to_data(self):
+        claim = self.claim
+        pull = self.pull and {"number": self.pull.number, "state": self.pull.state,
+                              "merged_at": _time(self.pull.merged_at)}
+        return {"attempt": self.id, "worker": claim and claim.worker, "branch": self.branch,
+                "target": claim and claim.target, "base": claim and claim.base,
+                "claimed_at": _time(self.claimed_at), "changed_at": _time(self.changed_at),
+                "expires_at": claim and _time(claim.expires_at),
+                "deadline": claim and _time(claim.deadline),
+                "state": claim and claim.state, "replaced": self.replaced,
+                "reason": claim and claim.reason, "recorded_pr": claim and claim.pr,
+                "pull_request": pull}
+
+
+@dataclass
+class Details:
+    id: str
+    state: str
+    heading: list[str]
+    text: str
+    box: Box | None
+    reason: str | None = None  # why an unfinished task is in its state
+    finished: Finished | None = None
+    attempts: list[Attempt] = field(default_factory=list)  # oldest first
+    unreadable: int = 0  # versions of its record that could not be read
+    github_error: str | None = None
+
+    def to_data(self):
+        done = self.finished
+        return {"task": self.id, "state": self.state, "reason": self.reason,
+                "heading": self.heading, "text": self.text, "box": _box_data(self.box),
+                "pr": done and done.pr, "worker": done and done.worker,
+                "merged_at": done and _time(done.merged_at),
+                "attempts": [attempt.to_data() for attempt in self.attempts],
+                "unreadable_records": self.unreadable, "github_error": self.github_error}
+
+
+def list_finished(queue, pulls):
+    """Return a Listing of every finished task. This changes no branch, record or pull request."""
+    look = _Look(queue, pulls)
+    found, seen = [], set()
+    for box in look.boxes:
+        task = box.task
+        task_id = look.id_of(box)
+        key = task_id or (tuple(task.heading), task.text)
+        if task.checked and key not in seen:
+            seen.add(key)
+            found.append(look.finished(task_id, box))
+    if look.github_error is None:
+        boxed = {look.id_of(box) for box in look.boxes}
+        found += [look.finished(task_id, None) for task_id in look.snapshot.claims
+                  if task_id not in boxed and look.merged(task_id)]
+    dated = sorted((task for task in found if task.merged_at),
+                   key=lambda task: (task.merged_at, task.pr), reverse=True)
+    return Listing(dated + [task for task in found if not task.merged_at], look.github_error)
+
+
+def show_task(queue, pulls, task_id):
+    """Return the Details of one task. This changes no branch, record or pull request."""
+    look = _Look(queue, pulls)
+    boxes = [box for box in look.boxes if look.id_of(box) == task_id]
+    box = next((box for box in boxes if box.task.checked), boxes[0] if boxes else None)
+    attempts, unreadable = look.attempts(task_id)
+    claim = look.snapshot.claims.get(task_id)
+    if not (box or claim or attempts):
+        raise ClaimsError(f"nothing is known of {task_id}. `workq show` lists finished tasks and "
+                          "`workq status` the others")
+    # A record that was deleted, or a pull request by itself, can be all that is left.
+    last = claim or next((attempt.claim for attempt in reversed(attempts) if attempt.claim), None)
+    source = box.task if box else last
+    details = Details(task_id, FINISHED, list(source.heading) if source else [],
+                      source.text if source else "", box, attempts=attempts,
+                      unreadable=unreadable, github_error=look.github_error)
+    if box.task.checked if box else look.merged(task_id):
+        details.finished = look.finished(task_id, box)
+        return details
+
+    status = read_status(queue, pulls)
+    details.github_error = details.github_error or status.github_error
+    for entry in status.tasks + status.elsewhere:
+        if task_id in (entry.task.id, entry.claim and entry.claim.task):
+            details.state, details.reason = entry.state, entry.reason
+            return details
+    if box:
+        details.state = NOT_OFFERED
+        details.reason = f"its box is on {box.branch}, which is not offering work now"
+    elif claim and claim.state != "released":
+        details.state, details.reason = claim.state, describe_lost(claim)
+    else:
+        details.state = RELEASED
+        details.reason = "no box offers it" + (f": {claim.reason}" if claim and claim.reason
+                                               else "")
+    return details
+
+
+class _Look:
+    """One look at the queue, the branches with boxes, and GitHub."""
+
+    def __init__(self, queue, pulls):
+        self.queue = queue
+        self.snapshot = queue.load()
+        self.boxes = self._read_boxes()
+        self._tagged = {(box.branch, box.task.id) for box in self.boxes if box.task.id}
+        self.github_error = None
+        try:
+            self.results = pulls.results()
+        except GitHubError as error:
+            self.results, self.github_error = [], str(error)
+
+    def _read_boxes(self):
+        """Return every box on the default branch, then on the target, then on a closing sprint."""
+        config = self.queue.config(self.snapshot) or {}
+        branches = [self.queue.default_branch(), config.get("target")]
+        closing = config.get("closing")
+        if closing and self.queue.has_branch(closing):
+            branches.append(closing)
+        boxes = []
+        for branch in dict.fromkeys(filter(None, branches)):
+            commit = self.queue.fetch_branch(branch)
+            for file in _FILES:
+                boxes += [Box(task, branch, file)
+                          for task in parse_tasks(self.queue.read_file(commit, file) or "")]
+        return boxes
+
+    def id_of(self, box):
+        """Return the ID of a box, from its comment or else from the only record matching it."""
+        task = box.task
+        if task.id:
+            return task.id
+        try:
+            claim = self.snapshot.find(task.heading, task.text)
+        except NotAvailable:
+            return None
+        return claim.task if claim and (box.branch, claim.task) not in self._tagged else None
+
+    def merged(self, task_id):
+        """Return the Result that delivered a task, or None. The latest attempt's comes first."""
+        claim = self.snapshot.claims.get(task_id)
+        merged = [pull for pull in self.results if pull.state == "merged"]
+        own = [pull for pull in merged if claim and _delivers(pull, claim)]
+        others = [pull for pull in merged if pull.branch.startswith(f"workq/{task_id}/")]
+        return max(own or others, key=lambda pull: pull.merged_at, default=None)
+
+    def finished(self, task_id, box):
+        claim = self.snapshot.claims.get(task_id)
+        source = box.task if box else claim
+        done = Finished(task_id, list(source.heading) if source else [],
+                        source.text if source else "", box)
+        if not task_id:
+            return done
+        pull = self.merged(task_id)
+        if pull:
+            done.pr, done.merged_at = pull.number, pull.merged_at
+            if claim and _delivers(pull, claim):
+                done.worker = claim.worker
+            else:
+                done.worker = next((attempt.claim.worker for attempt in self.attempts(task_id)[0]
+                                    if attempt.claim and attempt.pull == pull), None)
+        elif self.github_error and claim and claim.state == "submitted":
+            done.pr, done.worker = claim.pr, claim.worker  # most likely, as its box is checked
+        return done
+
+    def attempts(self, task_id):
+        """Return each Attempt at a task, oldest first, and how many versions cannot be read."""
+        attempts, unreadable = {}, 0
+        for time, claim in self.queue.history(self.snapshot, task_id):
+            if claim is None:
+                unreadable += 1
+                continue
+            if claim.attempt not in attempts:
+                for earlier in attempts.values():
+                    earlier.replaced |= earlier.claim.state == "claimed"
+                attempts[claim.attempt] = Attempt(claim.attempt, claim.branch, claimed_at=time)
+            attempts[claim.attempt].claim = claim
+            attempts[claim.attempt].changed_at = time
+        found = list(attempts.values())
+        for pull in sorted(self.results, key=lambda pull: pull.number):
+            owner = next((attempt for attempt in found
+                          if attempt.claim and _delivers(pull, attempt.claim)), None)
+            if owner:
+                owner.pull = pull
+            elif pull.branch.startswith(f"workq/{task_id}/"):
+                found.append(Attempt(pull.branch.split("/", 2)[2], pull.branch, pull=pull))
+        return found, unreadable
+
+
+def _delivers(pull, claim):
+    """Whether `pull` is the pull request of the attempt in `claim`."""
+    return pull.number == claim.pr if claim.pr is not None else pull.branch == claim.branch
+
+
+def _box_data(box):
+    return box and {"branch": box.branch, "file": box.file, "line": box.task.line,
+                    "checked": box.task.checked}
+
+
+def _time(value):
+    return value and value.strftime(TIME_FORMAT)

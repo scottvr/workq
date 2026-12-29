@@ -1,0 +1,110 @@
+"""`workq show`: look up finished tasks, or any one task, without changing anything."""
+import argparse
+import json
+import re
+import sys
+
+from workq.claims import TIME_FORMAT, Queue
+from workq.commands import reporting_errors
+from workq.github import PullRequests
+from workq.showing import list_finished, show_task
+
+
+def register(subparsers):
+    parser = subparsers.add_parser(
+        "show", help="list finished tasks, or show one task in full",
+        description="List every finished task, latest first, with its ID, pull request, worker and "
+                    "the UTC date it was merged. With an ID, show that task in full, finished or "
+                    "not, with every attempt at it. Run it in a clone of the repo. It changes "
+                    "nothing. If pull requests cannot be checked, it shows the rest and exits with "
+                    "status 1.")
+    parser.add_argument("task", metavar="ID", nargs="?", type=_task_id,
+                        help="a task ID, such as wq-3f9a1c2e")
+    parser.add_argument("--json", action="store_true", help="print the same facts as JSON")
+    parser.set_defaults(run=run)
+
+
+@reporting_errors
+def run(args):
+    queue, pulls = Queue("."), PullRequests(".")
+    found = show_task(queue, pulls, args.task) if args.task else list_finished(queue, pulls)
+    if args.json:
+        print(json.dumps(found.to_data(), indent=2, ensure_ascii=False))
+    elif args.task:
+        _show_task(found)
+    else:
+        _show_list(found)
+    if found.github_error:
+        missing = "" if args.task else ", so finished tasks without a box are missing"
+        print(f"workq: pull requests were not all checked{missing}: {found.github_error}",
+              file=sys.stderr)
+        return 1
+    return 0
+
+
+def _show_list(listing):
+    if not listing.tasks:
+        print("no finished tasks")
+    for task in listing.tasks:
+        text = task.text if len(task.text) <= 60 else task.text[:57] + "..."
+        print(f"{_date(task.merged_at)}  {_pr(task.pr):10}  {task.id or 'no ID':11}  "
+              f"{task.worker or 'worker unknown'}  {text}")
+
+
+def _show_task(task):
+    print(f"{task.id}: {task.state}")
+    if task.reason:
+        print(f"  {task.reason}")
+    if task.finished:
+        done = task.finished
+        print(f"  {_pr(done.pr)}, {_date(done.merged_at)}, {done.worker or 'worker unknown'}")
+    if task.box:
+        print(f"  box: {task.box.file} line {task.box.task.line} on {task.box.branch}")
+    else:
+        print("  box: none")
+    if task.heading:
+        print(f"  section: {' / '.join(task.heading)}")
+    print(f"\n{task.text}")
+    print("\nattempts:" if task.attempts else "\nno attempts")
+    for attempt in task.attempts:
+        _show_attempt(attempt)
+    if task.unreadable:
+        print(f"\nversions of its record that cannot be read: {task.unreadable}")
+
+
+def _show_attempt(attempt):
+    claim, pull = attempt.claim, attempt.pull
+    print(f"\n  {attempt.id} by {claim.worker if claim else 'an unknown worker'}")
+    if claim:
+        print(f"    claimed: {attempt.claimed_at.strftime(TIME_FORMAT)}")
+        changed = attempt.changed_at.strftime(TIME_FORMAT)
+        if attempt.replaced:
+            print(f"    last renewed: {changed}, then replaced by another attempt")
+        elif claim.state == "claimed":
+            print(f"    last renewed: {changed}")
+            print(f"    lease ends: {claim.expires_at.strftime(TIME_FORMAT)}")
+        else:
+            print(f"    {claim.state}: {changed}")
+        if claim.reason:
+            print(f"    reason: {claim.reason}")
+        print(f"    base: {claim.base[:12]}" + (f" on {claim.target}" if claim.target else ""))
+    print(f"    branch: {attempt.branch}")
+    if pull:
+        when = f" {_date(pull.merged_at)}" if pull.merged_at else ""
+        print(f"    PR {pull.number}: {pull.state}{when}")
+    elif claim and claim.pr:
+        print(f"    PR {claim.pr}")
+
+
+def _pr(number):
+    return f"PR {number}" if number else "PR unknown"
+
+
+def _date(time):
+    return time.strftime("%Y-%m-%d") if time else "no date   "
+
+
+def _task_id(value):
+    if not re.fullmatch(r"wq-[0-9a-f]{8}", value):
+        raise argparse.ArgumentTypeError("must look like wq-3f9a1c2e")
+    return value
