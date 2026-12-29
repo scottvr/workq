@@ -35,7 +35,7 @@ import http.client
 import json
 import re
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, getcontext
 from typing import Callable
 from urllib.parse import urlsplit
 
@@ -340,7 +340,7 @@ _KNOWN_CATALOG_NOTE = re.compile(
     r"request|(Batch|Flex|Fast|Ultrafast|12-hour cache writes|Audio input|Web search|"
     r"Background requests)\b[^.]*(\.\d[^.]*)*|The current Bifrost schema has no dedicated "
     r"Fast-above-272K pricing fields, so the Fast fields here represent short-context Fast pricing|"
-    r"Regional processing adds 10%, FedRAMP adds 10%, but the combined premium is 10% \(not 20%\) "
+    r"\*_ultrafast fields\b.*|Regional processing adds 10%, FedRAMP adds 10%, but the combined premium is 10% \(not 20%\) "
     r"when both apply")
 
 
@@ -389,7 +389,7 @@ def _catalog_price(entry):
     for start in sorted(rates):
         if start and rates[start].keys() != base.keys():
             raise ValueError(f"it does not have every price for prompts over {start} tokens")
-        tiers[start] = {name: rate * 10**6 for name, rate in rates[start].items()}
+        tiers[start] = {name: rate.scaleb(6) for name, rate in rates[start].items()}
     return Price(tiers, {} if max(regional) == 1 else {"regional": max(regional)})
 
 
@@ -429,6 +429,8 @@ def _collect(fields, rates, regional):
 def _catalog_amount(name, value):
     if not isinstance(value, Decimal) or not value.is_finite() or value < 0:
         raise ValueError(f"{name} is not an amount: {value!r}")
+    if len(value.as_tuple().digits) > getcontext().prec:
+        raise ValueError(f"{name} has more digits than can be kept, so it would be rounded")
     return value
 
 
