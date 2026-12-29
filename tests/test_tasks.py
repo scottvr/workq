@@ -262,6 +262,8 @@ class EditTest(unittest.TestCase):
             ("- [ ] a\n  `code\n  span`«\n", "a `code span`"),
             ("- [ ] a«\n  <!-- one\n  two -->\n", "a <!-- one two -->"),
             ("- [ ] a«\n\n  ---\n", "a ---"),
+            ("- [ ] a«\n\n  | b |\n  |---|\n", "a | b | |---|"),
+            ("- [ ] a«\n  b\\\n  ---\n", "a b\\ ---"),
             ("- [ ] a«\n\n  [b]: https://example.com\n", "a [b]: https://example.com"),
         ):
             self.assert_edit(add_id, marked, COMMENT, text)

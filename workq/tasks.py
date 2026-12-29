@@ -28,9 +28,9 @@ _ID = re.compile(r"<!--\s*workq:(wq-[0-9a-f]{8})\s*-->")
 # Code spans are matched too, so that an ID comment quoted in backticks is not taken for a real one.
 _SPAN_OR_COMMENT = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)|<!--.*?-->", re.DOTALL)
 _TASK_ID = re.compile(r"wq-[0-9a-f]{8}")
-# Lines that a trailing comment would turn into something else: rules, underlines, the row under a
-# table's header, and link definitions.
-_FRAGILE = re.compile(r"[-=*_+|: \t]*$|[ \t]*\[[^\]]+\]:")
+# Lines that a trailing comment would turn into something else: rules, underlines, table rows, link
+# definitions, and hard line breaks made with a backslash.
+_FRAGILE = re.compile(r"[-=*_+|: \t]*$|[ \t]*(?:\||\[[^\]]+\]:)|.*\\$")
 
 
 class EditRefused(ValueError):
