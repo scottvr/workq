@@ -29,7 +29,7 @@ def run(args):
     found, claim = choosing.claim_task(
         ".", args.worker, lease=timedelta(minutes=args.lease),
         deadline=timedelta(minutes=args.deadline),
-        on_lost_race=lambda error: _note(f"lost a race, trying again: {error}"),
+        on_lost_race=_note_lost_race,
         on_held=_note_held)
     for problem in found.problems if found else ():
         _note(f"for the maintainer: {problem}")
@@ -45,6 +45,17 @@ def run(args):
         for task, reason in found.refused:
             _note(f"line {task.line}, {_short(task.text)}: {reason}")
     return NOTHING_ELIGIBLE
+
+
+def _note_lost_race(error):
+    if error.task is None:
+        _note(f"lost a race, trying again: {error}")
+        return
+    lost = _short(error.task)
+    if error.task_id:
+        lost = f"{error.task_id} {lost}"
+    action = "trying again with the same task" if error.same_task else "choosing another task"
+    _note(f"lost a race for {lost}; {action}")
 
 
 def _note_held(claim, renewed):
