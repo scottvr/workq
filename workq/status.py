@@ -47,10 +47,13 @@ class Status:
                 "problems": self.problems, "github_error": self.github_error}
 
 
-def read_status(queue, pulls, now=None):
-    """Look at the queue once. This changes no branch, record or pull request."""
+def read_status(queue, pulls, now=None, snapshot=None):
+    """Look at the queue once, as of `snapshot` if given.
+
+    This changes no branch, record or pull request.
+    """
     now = (now or datetime.now(timezone.utc)).replace(microsecond=0)
-    snapshot = queue.load()
+    snapshot = snapshot or queue.load()
     found = survey(queue, snapshot, pulls, now)
     status = Status(now, found.target, found.base, problems=list(found.problems))
     reasons = {task.line: reason for task, reason in found.refused}

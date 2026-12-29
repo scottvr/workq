@@ -1,21 +1,29 @@
-"""`workq sprint`: open and close a sprint, as the maintainer."""
+"""`workq sprint`: list sprints, and open and close one, as the maintainer."""
+import json
 import sys
 
 from workq.claims import TIME_FORMAT, Queue
 from workq.commands import reporting_errors, text
 from workq.github import PullRequests, Repo
-from workq.sprints import close_sprint, open_sprint
+from workq.sprints import close_sprint, list_sprints, open_sprint
+from workq.status import BLOCKED
 
 UNFINISHED = 3
 
 
 def register(subparsers):
     parser = subparsers.add_parser(
-        "sprint", help="open or close a sprint, as the maintainer",
+        "sprint", help="show sprints, or open or close one, as the maintainer",
         description="A sprint is a batch of tasks that reaches the default branch as one pull "
-                    "request. Run these in a clone of the repo. If one fails, run it again to "
-                    "finish.")
-    actions = parser.add_subparsers(title="actions", metavar="ACTION", required=True)
+                    "request. Without an action, show the open sprint with how many of its tasks "
+                    "are in each state, a closing one with what it is waiting for, and past ones "
+                    "with their pull requests, the latest opened first. That changes nothing. If "
+                    "pull requests cannot be checked, it shows the rest and exits with status 1. "
+                    "Run these in a clone of the repo. If an action fails, run it again to finish.")
+    parser.add_argument("--reverse", action="store_true", help="show the oldest past sprint first")
+    parser.add_argument("--json", action="store_true", help="print the same facts as JSON")
+    parser.set_defaults(run=run_list, parser=parser, action=None)
+    actions = parser.add_subparsers(title="actions", metavar="ACTION", dest="action")
     opening = actions.add_parser(
         "open", help="start a sprint and send new work to it",
         description="Create sprint/NAME from the default branch, protect it the same way, and make "
@@ -35,7 +43,22 @@ def register(subparsers):
 
 
 @reporting_errors
+def run_list(args):
+    sprints = list_sprints(Queue("."), PullRequests("."), reverse=args.reverse)
+    if args.json:
+        print(json.dumps(sprints.to_data(), indent=2, ensure_ascii=False))
+    else:
+        _show_sprints(sprints)
+    if sprints.github_error:
+        print(f"workq: pull requests were not all checked: {sprints.github_error}",
+              file=sys.stderr)
+        return 1
+    return 0
+
+
+@reporting_errors
 def run_open(args):
+    _refuse_list_options(args)
     branch = open_sprint(Queue("."), PullRequests("."), Repo("."), args.name, _note)
     print(f"new work goes to {branch}; publish its tasks in TASKS.md there")
     return 0
@@ -43,6 +66,7 @@ def run_open(args):
 
 @reporting_errors
 def run_close(args):
+    _refuse_list_options(args)
     result = close_sprint(Queue("."), PullRequests("."), args.test, _note)
     if result.unfinished:
         print(f"{result.branch} takes no new claims. Run this again when these have finished:")
@@ -56,6 +80,56 @@ def run_close(args):
     else:
         print(f"{result.branch} is closed. It has nothing to deliver")
     return 0
+
+
+def _refuse_list_options(args):
+    if args.reverse or args.json:
+        args.parser.error(f"--reverse and --json do not go with {args.action}")
+
+
+def _show_sprints(sprints):
+    if sprints.open:
+        print(f"open: {_opened(sprints.open)}")
+        # Every task is in one of these. Being blocked is rare, so it shows only when it happens.
+        print("  " + ", ".join(f"{count} {state}" for state, count in sprints.open.tasks.items()
+                               if count or state != BLOCKED))
+    elif not (sprints.closing or sprints.past):
+        print("there has never been a sprint")
+    else:
+        print("no sprint is open")
+    if sprints.closing:
+        print(f"\nclosing: {_opened(sprints.closing)}")
+        _show_waiting(sprints.closing.waiting)
+    if sprints.past:
+        print("\npast:")
+        for sprint in sprints.past:
+            pulls = ", ".join(map(_pull, sprint.pulls)) or (
+                "pull request unknown" if sprints.github_error else "no pull request")
+            print(f"  {_opened(sprint)}: {pulls}")
+
+
+def _show_waiting(waiting):
+    if waiting is None:
+        print("  what it is waiting for is unknown")
+    elif waiting.unfinished:
+        print("  waiting for these to finish, then for `workq sprint close` to be run again:")
+        for claim in waiting.unfinished:
+            _show(claim)
+    elif waiting.pr:
+        print(f"  waiting for PR {waiting.pr} to be merged or closed")
+    else:
+        print("  waiting for `workq sprint close` to be run again, to open its pull request")
+
+
+def _opened(sprint):
+    return f"{sprint.branch}, opened {sprint.opened_at:%Y-%m-%d}"
+
+
+def _pull(pull):
+    if pull.state == "closed":
+        return f"PR {pull.number} closed without merging"
+    return f"PR {pull.number} {pull.state}" + (f" {pull.merged_at:%Y-%m-%d}" if pull.merged_at
+                                               else "")
 
 
 def _show(claim):

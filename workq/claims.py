@@ -251,19 +251,38 @@ class Queue:
         Each is a pair of when it was written, by the clock of whoever wrote it, and the Claim, or
         None for the Claim if that version cannot be read.
         """
-        path = _path(task)
-        log = self._git("log", "--reverse", "--no-show-signature", "--diff-filter=AM",
-                        "--format=%H %ct", snapshot.tip, "--", path)
-        commits = [line.split() for line in log.splitlines()]
         versions = []
-        contents = self._blobs([f"{commit}:{path}" for commit, _ in commits])
-        for (_, seconds), content in zip(commits, contents):
+        for time, content in self._versions(snapshot.tip, _path(task)):
             try:
                 claim = Claim.from_json(content.decode())
             except ValueError:
                 claim = None
-            versions.append((datetime.fromtimestamp(int(seconds), timezone.utc), claim))
+            versions.append((time, claim))
         return versions
+
+    def config_history(self, snapshot):
+        """Return every version of the config file, oldest first, as `history` does for a record.
+
+        Each is a pair of when it was written and its contents. Unreadable ones are left out.
+        """
+        versions = []
+        for time, content in self._versions(snapshot.tip, CONFIG):
+            try:
+                config = json.loads(content.decode())
+            except ValueError:
+                continue
+            if isinstance(config, dict):
+                versions.append((time, config))
+        return versions
+
+    def _versions(self, tip, path):
+        """Return when each version of the file at `path` was written and its bytes, oldest first."""
+        log = self._git("log", "--reverse", "--no-show-signature", "--diff-filter=AM",
+                        "--format=%H %ct", tip, "--", path)
+        commits = [line.split() for line in log.splitlines()]
+        contents = self._blobs([f"{commit}:{path}" for commit, _ in commits])
+        return [(datetime.fromtimestamp(int(seconds), timezone.utc), content)
+                for (_, seconds), content in zip(commits, contents)]
 
     def results_changed_at(self, claims):
         """Return when each result branch last gained a commit, by attempt.
