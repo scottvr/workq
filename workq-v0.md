@@ -2,7 +2,7 @@
 
 Build a repo-native way for a small group to contribute independently funded coding agents to one project. A maintainer writes a Markdown checkbox. A contributor authorizes their worker to take project work within a local budget. The worker submits a pull request. Merging it delivers the work and checks the box.
 
-The project builds itself through its own queue from the first task. Until the CLI exists, agents follow the protocol by hand with `git` and `gh`, using [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md). Scott publishes the tasks and reviews the results. "workq" is a working name. Paths, command spellings, and the claim protocol below are implementation defaults.
+The project builds itself through its own queue from the first task. Until `workq worker` exists, a person starts each agent with the prompt in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md), and the agent uses the other commands. [What is built](#construction-plan) is listed below. Scott owns the project and has [handed the lead to an agent](docs/LEAD.md), which publishes tasks and reviews results. "workq" is a working name. Paths, command spellings, and the claim protocol below are implementation defaults.
 
 ## Who v0 is for
 
@@ -12,24 +12,25 @@ A private repo is recommended and not required. GitHub offers branch protection 
 
 ## The contributor interface
 
-The default branch contains TASKS.md. A heading groups related work. Each unchecked task states an outcome and enough evidence for a reviewer to recognize completion. A person can add a task with any editor.
+The default branch contains TASKS.md, and so does the branch of an open [sprint](#sprints). A heading groups related work. Each unchecked task states an outcome and enough evidence for a reviewer to recognize completion. A person can add a task with any editor. A blank line between boxes keeps the pull requests that check them from conflicting.
 
 Example:
 ```markdown
 ## Parser
 
 - [ ] Accept CRLF input. LF and CRLF fixtures should produce identical records.
+
 - [ ] Preserve empty fields at the end of a record.
 ```
 
-Read completion status from the default branch. An unchecked box can be available, claimed, or awaiting review. A checked box means the project accepted the result. A worker checks (replaces the space with an 'x') the box in the same PR that delivers the code, test, report, or benchmark. It can propose newly discovered work by adding an unchecked box to that PR. A follow-up becomes eligible when it lands on the default branch.
+Read completion status from the default branch. An unchecked box can be available, claimed, or awaiting review. A checked box means the project accepted the result. A worker checks (replaces the space with an 'x') the box in the same PR that delivers the code, test, report, or benchmark. It can propose newly discovered work by adding an unchecked box to that PR. A follow-up becomes eligible when it lands on the [target branch](#sprints).
 
 ```sh
 workq worker --repo owner/project --daily-usd 3 --per-task-usd 0.75
 workq status
 ```
 
-The worker polls GitHub, picks an eligible task at random, and runs one attempt at a time. Status runs in a clone of the repo, like the claim commands, and joins the target branch's checkboxes, live claims, and submitted PRs. An add command is optional. Editing Markdown must always suffice.
+The worker, which is not built yet, polls GitHub, picks an eligible task at random, and runs one attempt at a time. Status runs in a clone of the repo, like the claim commands, and joins the target branch's checkboxes, live claims, and submitted PRs. An add command is optional. Editing Markdown must always suffice.
 
 **One command per job.** When a person has to take several steps to start or finish something in workq, those steps belong in a single command where possible. It checks what it needs before changing anything, and running it again after a failure finishes the job without repeating work.
 
@@ -45,7 +46,7 @@ Use GitHub for Git refs, branches, and PRs. A dedicated work-queue branch holds 
 
 Give each task a stable ID carried in a trailing HTML comment. To support ordinary untagged checkboxes and protected default branches, use this first-claim rule:
 
-1. Resolve an untagged box by its heading path and exact task text on the current default branch. Require the match to be unique. Save the source revision and locator with the generated task ID in the atomic claim. A competing worker must consult this mapping after refetching.
+1. Resolve an untagged box by its heading path and exact task text on the current target branch. Require the match to be unique. Save the source revision and locator with the generated task ID in the atomic claim. A competing worker must consult this mapping after refetching.
 2. Put the ID comment beside the checkbox in the result PR. Until the ID lands, an edit to an active untagged task can make the mapping ambiguous. Pause new claims for unrecognized untagged items if an active locator disappears, and report it for maintainer reconciliation. An already tagged task keeps its identity through moves and edits. Recheck the task's current scope before submission.
 3. Record worker ID, fresh attempt ID, base commit, lease expiry, and a deadline. Renew while working. Renewing never moves the deadline or extends the lease past it, so a worker that is alive but stuck loses the task in the end. A worker that loses ownership stops launching calls. Before accepting a shared-state transition, check its attempt ID against the current claim. A worker holds one task at a time, and one that restarts gets back the claim it still holds instead of a second task. Expiry permits recovery after a laptop disappears. An in-flight call can still cost money after ownership changes.
 
@@ -88,7 +89,9 @@ Reported costs are kept only on `work-queue`, never on the default branch or in 
 
 ## Construction plan
 
-`TASKS.md` is the live list. These are the tasks in the order they can be published. A stage goes into `TASKS.md` when everything it needs has been merged, and individual tasks can go earlier if their own prerequisites are in. Stage 1 is already there. Use a fake backend for coordination and spend tests.
+`TASKS.md` is the live list. These are the tasks in the order they can be published. A stage goes into `TASKS.md` when everything it needs has been merged, and individual tasks can go earlier if their own prerequisites are in. Use a fake backend for coordination and spend tests.
+
+**Built so far:** stages 1 and 2, and from stage 3 the Anthropic adapter, `submit`, `sprint`, `reject`, `tidy`, `show` and `COMPLETED.md`. **Not built:** the isolated checkout for a run, local policy, and the worker. `workq --help` lists the commands there are. Added along the way: `workq ledger`, `workq prices` and `workq check-backend`.
 
 **Stage 1: independent pieces.** Read tasks from Markdown. Read and change claim records. Reserve spending before it happens.
 
