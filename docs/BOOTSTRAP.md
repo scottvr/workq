@@ -25,7 +25,7 @@ Nobody will choose a task for you. If you find you need a person or another agen
 
    Use `queue` only for claim records. If `work-queue` does not exist, stop and report it.
 
-2. **Look for your own unfinished work.** Fetch. If a `claimed` record names your worker ID, check for a pull request from its branch. If there is one, go to step 7. If not, renew the claim and resume that attempt. If you have work in `attempts/` that now belongs to another attempt, leave it alone.
+2. **Look for your own unfinished work.** Fetch. If a `claimed` record names your worker ID, check for a pull request from its branch. If there is one, go to step 7. If not, renew the claim and resume that attempt. If you have work in `attempts/` that now belongs to another attempt, leave it alone. A pull request from your own attempt counts as yours even if you do not remember opening it, or if it has been merged already: check that it has your last commit, and finish recording it. Never open a second one.
 
 3. **Claim.** Bring `queue` to the remote tip with `git switch -C work-queue origin/work-queue`. Choose a task, write its record, commit, and `git push origin work-queue`. If the push is rejected, repeat this step from the fetch. Do no work on a task until your push has succeeded. If nothing is eligible, report why for each unchecked box and finish.
 
@@ -49,7 +49,7 @@ Nobody will choose a task for you. If you find you need a person or another agen
 
 8. **If you cannot finish**, set the record to `paused` with a one-sentence reason. Push the branch if it holds anything useful. Leave the box unchecked.
 
-Other workers may share your GitHub account, its rate limits, and this machine. Do not make bulk or parallel calls to GitHub or any other online service. Test against local data instead.
+Other workers may share your GitHub account, its rate limits, and this machine. Do not make bulk or parallel calls to GitHub or any other online service. Test against local data instead. Leave room on the machine too: if tests can run in parallel, use at most half of its CPUs.
 
 Never push to the default branch, force-push, merge or close a pull request, or change another worker's claim except by taking over an expired one. You may be using the maintainer's GitHub account, so GitHub may not stop you.
 
