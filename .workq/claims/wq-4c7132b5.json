@@ -1,0 +1,17 @@
+{
+  "task": "wq-4c7132b5",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Show finished tasks fully without GitHub. If GitHub cannot be reached, `workq show` and `workq show ID` leave out facts that `COMPLETED.md` already has: the pull request, the date it was merged, and the worker. Take them from there, so that a task listed in it looks the same with and without GitHub. Where GitHub does answer and differs, GitHub's answer is shown, as now. The command still says that pull requests could not be checked, and still exits with status 1. Tests use local bare repos and the stand-in for `gh`, and cover the list and a single task, as text and as JSON, with GitHub failing, and a finished task that is still in `TASKS.md`.",
+  "base": "78560a478d417b3ef0e310cd76dfae3f74eb1a26",
+  "worker": "pi-jmasseo",
+  "attempt": "at-1844fd7c",
+  "branch": "workq/wq-4c7132b5/at-1844fd7c",
+  "expires_at": "2026-12-30T00:45:16Z",
+  "deadline": "2026-12-30T03:45:16Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/guests"
+}
