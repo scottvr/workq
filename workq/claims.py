@@ -185,10 +185,11 @@ class Queue:
 
     def config(self, snapshot):
         """Return the contents of the config file as of `snapshot`, or None if there is none."""
-        if not self._git("ls-tree", "--full-tree", snapshot.tip, CONFIG):
+        content = self.read_file(snapshot.tip, CONFIG)
+        if content is None:
             return None
         try:
-            config = json.loads(self._git("cat-file", "blob", f"{snapshot.tip}:{CONFIG}"))
+            config = json.loads(content)
             if not isinstance(config, dict) or "target" not in config:
                 raise ValueError('expected an object with a "target"')
             for name in ("target", "closing"):
@@ -202,7 +203,7 @@ class Queue:
     def write_config(self, snapshot, config, message):
         """Replace the config file. Raises LostRace if the queue has changed since `snapshot`."""
         content = json.dumps(config, indent=2, ensure_ascii=False) + "\n"
-        self._push(snapshot, self._commit(snapshot.tip, CONFIG, content, message), CONFIG)
+        self._push(snapshot, self.commit(snapshot.tip, {CONFIG: content}, message), CONFIG)
 
     def default_branch(self):
         """Ask the remote for its default branch. The clone's own idea of it can be out of date."""
@@ -215,6 +216,12 @@ class Queue:
         """Fetch `branch` and return its latest commit and the text of the file at `path`."""
         commit = self.fetch_branch(branch)
         return commit, self._git("cat-file", "blob", f"{commit}:{path}")
+
+    def read_file(self, commit, path):
+        """Return the text of the file at `path` in `commit`, or None if there is none."""
+        if not self._git("ls-tree", "--full-tree", commit, path):
+            return None
+        return self._git("cat-file", "blob", f"{commit}:{path}")
 
     def fetch_branch(self, branch):
         """Fetch `branch` and return its latest commit."""
@@ -344,7 +351,7 @@ class Queue:
         """Push one commit that writes one record on top of the snapshot, or raise."""
         if snapshot.claims.get(claim.task) == claim:
             return claim
-        commit = self._commit(snapshot.tip, _path(claim.task), claim.to_json(), message)
+        commit = self.commit(snapshot.tip, {_path(claim.task): claim.to_json()}, message)
         self._push(snapshot, commit, claim.task)
         return claim
 
@@ -378,14 +385,25 @@ class Queue:
             yield path, output[:size]
             output = output[size + 1:]
 
-    def _commit(self, parent, path, content, message):
-        blob = self._git("hash-object", "-w", "--stdin", stdin=content).strip()
+    def commit(self, start, files, message, parents=None):
+        """Make a commit of `start` with `files` changed, a dict of contents by path. Return its ID.
+
+        Its parent is `start` unless others are given. No branch is moved.
+        """
         with tempfile.TemporaryDirectory(prefix="workq-") as directory:
             env = {"GIT_INDEX_FILE": os.path.join(directory, "index")}
-            self._git("read-tree", parent, env=env)
-            self._git("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}", env=env)
+            self._git("read-tree", start, env=env)
+            for path, content in files.items():
+                blob = self._git("hash-object", "-w", "--stdin", stdin=content).strip()
+                self._git("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}", env=env)
             tree = self._git("write-tree", env=env).strip()
-        return self._git("commit-tree", tree, "-p", parent, stdin=message + "\n").strip()
+        options = [option for parent in parents or [start] for option in ("-p", parent)]
+        return self._git("commit-tree", tree, *options, stdin=message + "\n").strip()
+
+    def same_files(self, one, other):
+        """Whether two commits hold the same files."""
+        return (self._git("rev-parse", "--verify", f"{one}^{{tree}}")
+                == self._git("rev-parse", "--verify", f"{other}^{{tree}}"))
 
     def _commit_time(self, *args):
         """Return the date of the latest commit that `git log` finds with `args`."""

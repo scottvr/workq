@@ -101,10 +101,44 @@ Some situations need the maintainer. Report them and do not guess:
 - **Several records matching one untagged box.** The box is not eligible.
 - **Several boxes for one record.** Boxes that carry the same ID are not eligible. Nor is an untagged box whose matching record belongs to a box that carries its ID.
 - **A record that cannot be read.** Claim nothing until it is fixed.
-- **A record that has lost its box.** It is `claimed`, `submitted` or `paused`, no box on its own target or the current one carries its ID or matches its locator, and its pull request has not been merged. Someone probably edited the task. Until that is settled, claim only boxes that have an ID or an existing matching record.
+- **A record that has lost its box.** It is `claimed`, `submitted` or `paused`, no box on its own target or the current one carries its ID or matches its locator, its pull request has not been merged, and its ID is not in [`COMPLETED.md`](#finished-tasks) on the current target (or on the default branch, if the target is `null`). Someone probably edited the task. Until that is settled, claim only boxes that have an ID or an existing matching record.
 
 ## Finishing
 
 Merging the pull request checks the box and puts the ID in `TASKS.md`. The record can stay as it is. When a pull request is closed without merging, the maintainer sets the record to `released`, or to `paused` if nobody should retry yet. The attempt never opens a second one, even if the first was closed before it was recorded.
 
 `workq submit`, run in the attempt's checkout, does everything from checking the box to recording the pull request. It can be run again after a failure.
+
+## Finished tasks
+
+Checked boxes move from `TASKS.md` to `COMPLETED.md`, so that workers do not have to read them. `workq sprint close` moves them in the sprint's pull request. In a repo without an open sprint, `workq tidy` opens a pull request that does only that. Nothing else writes `COMPLETED.md`. Workers leave it alone.
+
+A box moves if it is checked, carries an ID, and its record's latest attempt has a merged pull request. Any other checked box stays in `TASKS.md` and is reported, as is one that:
+
+- has a task nested in it that stays
+- shares its ID with another box
+- has an ID that is already in `COMPLETED.md`
+- cannot be removed without changing how another task reads
+
+A finished task nested in another gets an entry of its own. Everything else in `TASKS.md` stays as it was, except that where the blank lines above and below a moved box meet, only the longer run is kept.
+
+The record on `work-queue` stays. The task is finished whether its box is in `TASKS.md` or `COMPLETED.md`.
+
+A `workq tidy` pull request can conflict with a result whose box is right beside one that moved, because Git sees one change. Merge the results in review first, or settle the conflict by keeping the moved box out of `TASKS.md`.
+
+An entry in `COMPLETED.md` looks like this:
+
+```markdown
+## sprint/first
+
+### wq-3f9a1c2e: PR 12, 2026-12-29, alice-laptop
+
+Section: Parser / Files
+
+- [x] Accept CRLF input. LF and CRLF fixtures should produce identical records. <!-- workq:wq-3f9a1c2e -->
+```
+
+- The level-2 heading is the target the task was claimed from: a sprint, or the default branch. New entries go at the end of the file, under a new heading unless the last one is the same, so a target can appear more than once.
+- The level-3 heading has the task ID, the number of the merged pull request, the UTC date it was merged, and the worker ID. The worker ID is everything after the date's comma, and may contain commas itself.
+- `Section:` lists the headings the task was under, as in a record's `heading`, joined by ` / `. It is left out if there were none.
+- The box is the whole list item as it was in `TASKS.md`, with every paragraph and its ID comment, less its own indentation. Read as `TASKS.md` is, it gives the same text and ID.
