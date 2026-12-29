@@ -115,6 +115,11 @@ Reported costs are kept only on `work-queue`, never on the default branch or in 
 
 **Stage 4: the worker.**
 
+Not published yet. For now an agent acting as lead starts the workers, as [docs/LEAD.md](docs/LEAD.md) describes. To discuss before this stage and the isolated checkout in stage 3 are published:
+
+- **What does the work?** Either workq's own loop, which calls a model through one of its adapters and keeps every call within the caps, or an agent that the contributor already has, such as Claude Code, whose spending workq cannot limit. The proposal is to support both and build the loop first.
+- **How isolated is it?** The model runs shell commands on the contributor's machine. A separate checkout and a clean environment keep keys out of its environment, but do not stop it from reading other files. A container would, and then everyone needs one. The proposal is to start without, say so plainly, and add a container as an option.
+
 - `workq worker`: poll, claim, run, renew, submit. Two workers racing for one unchecked task start exactly one model call between them. It sets `WORKQ_ATTEMPT` in the environment of the agent it runs, and refuses to start when that is already set, so an agent cannot start a worker inside its own attempt. Tests that start a worker clear it explicitly and use the fake backend and a local repo. It pushes work in progress on a timer, because an agent may not, and picks a unique worker ID unless given one, because two workers sharing an ID would be handed the same attempt. It checks prices before each task and reports costs as described above. Needs stage 3.
 - Revise `docs/ENLIST.md` and finish `docs/quickstart/` against the real commands, tested by an agent that has seen neither. Needs `workq worker`.
 
