@@ -127,7 +127,7 @@ Work that is not ready to be published is in the [v0 brief](workq-v0.md#construc
 
 - [x] Show a pull request that was never recorded. If a worker stops after opening its pull request and before recording it, `workq status` shows the task as claimed and does not mention the pull request. Show its number while the claim still runs, and say that running `workq submit` again will record it. Tests cover a running and an expired claim. <!-- workq:wq-1e99cf7e -->
 
-- [ ] Let commands share a clone. Two workq commands that run in the same clone at the same time can both update a ref such as `refs/workq/target`, and then one of them stops with `git fetch failed: error: cannot lock ref`. Several agents on one machine can cause this. Each command should finish with a correct result, and never act on a commit that the other one fetched for a different branch. A fetch that fails for another reason still fails at once with its own message. Tests run commands at the same time in one clone, and make the collision happen every time instead of relying on luck.
+- [x] Let commands share a clone. Two workq commands that run in the same clone at the same time can both update a ref such as `refs/workq/target`, and then one of them stops with `git fetch failed: error: cannot lock ref`. Several agents on one machine can cause this. Each command should finish with a correct result, and never act on a commit that the other one fetched for a different branch. A fetch that fails for another reason still fails at once with its own message. Tests run commands at the same time in one clone, and make the collision happen every time instead of relying on luck. <!-- workq:wq-73290f42 -->
 
 ## Project
 

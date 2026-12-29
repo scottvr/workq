@@ -300,13 +300,8 @@ class CommandTest(StatusTest):
 
     def test_it_changes_nothing(self):
         self.tasks("- [ ] Running.", "- [ ] Expired.", "- [ ] New.")
-        running = self.hold("Running.")
-        self.push_result(running, LONG_AGO)
+        self.push_result(self.hold("Running."), LONG_AGO)
         self.hold("Expired.", expired=True)
-        # Any fetch of a branch also moves its tracking ref, so start with those up to date.
-        git(self.repo, "fetch", "--quiet", "origin")
-        # A tracking ref for the result would hide one written by the command.
-        git(self.repo, "update-ref", "-d", f"refs/remotes/origin/{running.branch}")
 
         def everything():
             return (git(self.remote, "for-each-ref"), git(self.repo, "for-each-ref", "refs/heads"),
