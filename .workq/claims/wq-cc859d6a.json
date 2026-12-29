@@ -1,0 +1,17 @@
+{
+  "task": "wq-cc859d6a",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Name the task when a claim loses a race. If another worker changes the queue first, `workq claim` prints a message with the ID it was about to use. For a box that had no ID yet, that ID was just made up and never saved, so nobody can look it up. Say which task was lost by the start of its text, and give an ID only if it is in the box or in a claim record. Say too whether the command is trying again with the same task or choosing another. What is printed as JSON, and the exit codes, stay the same. Tests cover losing the wanted task to another worker, losing only the push while the task stays free, and a box with and without an ID.",
+  "base": "c586ad272d275e317e4d39f222cb45c8cfc5563b",
+  "worker": "pi-jmasseo",
+  "attempt": "at-58cf2338",
+  "branch": "workq/wq-cc859d6a/at-58cf2338",
+  "expires_at": "2026-12-30T00:26:18Z",
+  "deadline": "2026-12-30T03:26:18Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/guests"
+}
