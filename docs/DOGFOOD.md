@@ -20,7 +20,7 @@ Whoever starts them must not suggest tasks, pass information between them, or fi
 
 ## Situations to stage
 
-The first launch should produce a race naturally, since both workers want the first box. Stage the others on real tasks when convenient. Use a 10-minute lease for the second and third.
+Races happen naturally when several workers start together, less often now that tasks are picked at random. Stage the others on real tasks when convenient. Use a 10-minute lease for the second and third.
 
 | Situation | Expected | Seen |
 |---|---|---|
@@ -43,6 +43,16 @@ Both delivered a PR in 11 to 15 minutes with no interventions. PRs #1 and #2 wer
 - **A busy worker looks the same as a dead one.** Nothing changed on GitHub between claim and submission. Workers are now asked to push work in progress, and a task in `TASKS.md` separates being alive from being finished.
 - **The workers had some help.** `sim-a` used its harness's built-in reviewer twice, although its agent type lists only file and shell tools.
 - **The claim tests are slow.** The suite takes about 30 seconds on Scott's machine, nearly all of it starting `git`.
+
+### Run 2, 2026-12-29: `sim-a` and `sim-b`, one task each
+
+Both delivered with no interventions, in 9 and 14 minutes. They reused their directories from run 1 and left old attempts alone.
+
+- **The same race happened again**, because every worker wanted the first box. Tasks are now picked at random.
+- **A format change can lock out running workers.** The first `claims.py` rejected fields it did not know, so one claim with a `deadline` would have stopped every older worker. `sim-b` pointed this out. Its PR also makes unknown fields safe from now on. New workers wait until those running the old module finish.
+- **Merging while a worker runs was handled.** `main` moved just before `sim-b` submitted. It stopped, rechecked the task text, and tested against the new `main` first.
+- **Progress was visible.** `sim-b` pushed work in progress before opening its PR.
+- **The tests are getting slower.** The suite took 77 seconds with other workers running, mostly in the claim tests.
 
 ## Interventions
 

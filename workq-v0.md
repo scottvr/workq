@@ -23,7 +23,7 @@ workq worker --repo owner/project --daily-usd 3 --per-task-usd 0.75
 workq status --repo owner/project
 ```
 
-The worker polls GitHub, selects the first eligible task in document order, and runs one attempt at a time. Status joins the default-branch checkboxes, live claims, and submitted PRs. An add command is optional. Editing Markdown must always suffice.
+The worker polls GitHub, picks an eligible task at random, and runs one attempt at a time. Status joins the default-branch checkboxes, live claims, and submitted PRs. An add command is optional. Editing Markdown must always suffice.
 
 ## Shared state and ownership
 
@@ -36,6 +36,17 @@ Give each task a stable ID carried in a trailing HTML comment. To support ordina
 1. Resolve an untagged box by its heading path and exact task text on the current default branch. Require the match to be unique. Save the source revision and locator with the generated task ID in the atomic claim. A competing worker must consult this mapping after refetching.
 2. Put the ID comment beside the checkbox in the result PR. Until the ID lands, an edit to an active untagged task can make the mapping ambiguous. Pause new claims for unrecognized untagged items if an active locator disappears, and report it for maintainer reconciliation. An already tagged task keeps its identity through moves and edits. Recheck the task's current scope before submission.
 3. Record worker ID, fresh attempt ID, base commit, lease expiry, and a deadline. Renew while working. Renewing never moves the deadline or extends the lease past it, so a worker that is alive but stuck loses the task in the end. A worker that loses ownership stops launching calls. Before accepting a shared-state transition, check its attempt ID against the current claim. Expiry permits recovery after a laptop disappears. An in-flight call can still cost money after ownership changes.
+
+## Sprints
+
+A sprint is a batch of independent tasks that reaches the default branch as one pull request. The maintainer can review the finished batch as a whole, and unfinished work stays off the default branch.
+
+- **The target branch** is where workers read `TASKS.md`, take their base commit, and send their pull requests. `.workq/config.json` on `work-queue` names it: `{"target": "sprint/first"}`. Without that file, the target is the default branch. A `target` of `null` offers no work.
+- **Opening.** The maintainer branches from the default branch, puts the sprint's tasks in `TASKS.md`, protects the branch like the default branch, and sets the target.
+- **During.** A claim records its target, so an attempt finishes against the branch it started from even if the target changes. A proposed follow-up joins the sprint when its pull request is merged, if it can be worked on its own. Otherwise the maintainer holds it for a later sprint.
+- **Closing.** The maintainer sets the target to `null`, waits for or releases what is still claimed or submitted, and opens a pull request from the sprint branch to the default branch. Unchecked boxes stay in `TASKS.md` for the next sprint.
+
+Work that depends on the current sprint waits for the next one. Until the commands support this, everything targets the default branch.
 
 ## Submission and recovery
 
@@ -60,9 +71,9 @@ Enforce per-task and daily limits locally before each model call. Use a durable 
 **Stage 2: commands on top of them.**
 
 - Edit TASKS.md: check a box, add an ID comment, or insert a follow-up beneath a task, leaving every other byte unchanged. Needs the task reader.
-- `workq claim`, `renew`, `pause` and `release`. `claim` applies the selection rules in `docs/CLAIMS.md`, including duplicates, expired claims with an open PR, and records that lost their box. Needs the task reader and claims.
+- `workq claim`, `renew`, `pause` and `release`, including the target branch described under Sprints. `claim` applies the selection rules in `docs/CLAIMS.md`, including duplicates, expired claims with an open PR, and records that lost their box. Needs the task reader and claims.
 - The backend interface and a fake backend. Every call goes through the ledger, and a call that cannot be bounded is declined. Needs the ledger.
-- `workq status`: which unchecked tasks are available, running, awaiting review, or paused, and why. Needs the task reader and claims.
+- `workq status`: which unchecked tasks are available, running, awaiting review, or paused, and why. Needs the claim commands.
 
 **Stage 3: one complete attempt.**
 

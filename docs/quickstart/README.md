@@ -6,7 +6,7 @@ You need a GitHub repo, `git`, and `gh` logged in with admin access to the repo.
 
 ## 1. Write some tasks
 
-Copy [TASKS.md](TASKS.md) from this directory to the root of your repo and replace the example. Good first tasks are independent of each other: there is no way to say that one task waits for another, so publish a task only when everything it needs is already on the default branch.
+Copy [TASKS.md](TASKS.md) from this directory to the root of your repo and replace the example. Workers pick at random and there is no way to say that one task waits for another, so publish a task only when everything it needs is already on the default branch.
 
 For the by-hand workflow, also copy [CLAIMS.md](../CLAIMS.md) and [BOOTSTRAP.md](../BOOTSTRAP.md) into your repo's `docs/`, and add `/.workers/` to `.gitignore`. If you use Claude Code, copy [workq-worker.md](workq-worker.md) to `.claude/agents/` as well. Step 4 explains what it is for.
 
