@@ -1,6 +1,6 @@
 {
   "task": "wq-dfa51748",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Spending"
   ],
@@ -11,6 +11,6 @@
   "branch": "workq/wq-dfa51748/at-ae32748a",
   "expires_at": "2026-12-29T17:58:43Z",
   "deadline": "2026-12-29T20:58:43Z",
-  "pr": null,
+  "pr": 19,
   "reason": null
 }
