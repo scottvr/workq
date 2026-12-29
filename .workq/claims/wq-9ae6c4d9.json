@@ -1,0 +1,17 @@
+{
+  "task": "wq-9ae6c4d9",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Move finished tasks without touching their neighbors. When `workq tidy` or `workq sprint close` takes a box out of `TASKS.md`, it now also removes one of the blank lines around it. Git then sees a change that touches the next box, which conflicts if a result in review checks that box. Keep the blank line next to each neighbor and remove only what is between them, so that a gap never grows past two blank lines however often tasks move. Then remove the warnings about this conflict from `workq tidy` and `docs/CLAIMS.md`. Tests merge the result with branches that check the box above and the box below, after moving one box and several in a row.",
+  "base": "8a70e05587226c9b66cc9cb850fd98a6768527d6",
+  "worker": "sim-a",
+  "attempt": "at-e9ef1409",
+  "branch": "workq/wq-9ae6c4d9/at-e9ef1409",
+  "expires_at": "2026-12-29T22:47:48Z",
+  "deadline": "2026-12-30T01:47:48Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/first"
+}
