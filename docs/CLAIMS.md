@@ -96,4 +96,6 @@ Some situations need the maintainer. Report them and do not guess:
 
 ## Finishing
 
-Merging the pull request checks the box and puts the ID in `TASKS.md`. The record can stay as it is. When a pull request is closed without merging, the maintainer sets the record to `released`, or to `paused` if nobody should retry yet.
+Merging the pull request checks the box and puts the ID in `TASKS.md`. The record can stay as it is. When a pull request is closed without merging, the maintainer sets the record to `released`, or to `paused` if nobody should retry yet. The attempt never opens a second one, even if the first was closed before it was recorded.
+
+`workq submit`, run in the attempt's checkout, does everything from checking the box to recording the pull request. It can be run again after a failure.
