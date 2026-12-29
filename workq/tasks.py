@@ -159,6 +159,43 @@ def insert_follow_up(source, task_id, heading, text, follow_up):
     return _verified(source[:end] + newline.join(lines) + source[end:], expected)
 
 
+def cut_task(source, task_id, heading, text):
+    """Remove a task's list item. Return the text without it, and the item's lines.
+
+    The lines lose their endings and the item's own indentation. An item with another task nested
+    in it is refused. Where blank lines above and below the item meet, the longer run is kept.
+    """
+    entries, index = _find(source, task_id, heading, text)
+    task, box = entries[index]
+    if any(task.line < other.line <= box.end for other, _ in entries):
+        raise EditRefused(f"{task_id} has another task nested in it")
+    spans = _line_spans(source)
+    lines = [source[start:end] for start, end in spans]
+    first, end = task.line - 1, box.end  # the item is lines[first:end]
+    margin, marker = re.match(r"([ \t]*)([^\[]*)", lines[first]).groups()
+    if not re.fullmatch(r"(?:[-*+]|\d+[.)])[ \t]+", marker):
+        raise EditRefused(f"{task_id} shares its line with an outer list item")
+    item = [line.removeprefix(margin) if line.startswith(margin) else line.lstrip(" \t")
+            for line in lines[first:end]]
+
+    above = below = 0
+    while above < first and not lines[first - 1 - above].strip():
+        above += 1
+    while end + below < len(lines) and not lines[end + below].strip():
+        below += 1
+    if end + below == len(lines):  # nothing follows
+        kept = first - above
+        # Keep the ending of the last line that stays only if the item's last line had one.
+        start = spans[kept - 1][1] if kept else 0
+        edited = source[:start] + source[spans[end - 1][1]:] if kept else ""
+    else:
+        stop = end + (below if not first - above else min(above, below))
+        edited = source[:spans[first][0]] + source[spans[stop][0]:]
+    expected = [other for other, _ in entries]
+    del expected[index]
+    return _verified(edited, expected), item
+
+
 def _find(source, task_id, heading, text):
     """Return every (task, box) in `source` and the index of the only one that matches."""
     if not _TASK_ID.fullmatch(task_id):

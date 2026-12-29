@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 
 from workq.claims import (DEFAULT_DEADLINE, DEFAULT_LEASE, TIME_FORMAT, DeadlinePassed, LostRace,
                           NotAvailable, NotOwner, Queue)
+from workq.completed import COMPLETED
 from workq.github import GitHubError, PullRequests
 from workq.tasks import Task, parse_tasks
 
@@ -174,7 +175,7 @@ def without_box(queue, snapshot, target, tasks):
     """Sort the unreleased records that match none of `tasks`, the boxes of `target`.
 
     Returns those with a box on their own target, each as a pair with that box, and then those
-    without one. Results that were merged are not left out.
+    without one. Tasks that were moved to COMPLETED.md are left out, but not every merged result.
     """
     lost = [claim for claim in snapshot.claims.values()
             if claim.state != "released" and not _box(claim, tasks)]
@@ -183,6 +184,9 @@ def without_box(queue, snapshot, target, tasks):
         return elsewhere, lost
     # An attempt keeps its target, so its box may be on a branch that no longer takes new work.
     default = queue.default_branch()
+    completed = queue.read_file(queue.fetch_branch(target or default), COMPLETED)
+    moved = {task.id for task in parse_tasks(completed or "")}
+    lost = [claim for claim in lost if claim.task not in moved]
     for branch in sorted({claim.target or default for claim in lost} - {target}):
         if queue.has_branch(branch):
             others = parse_tasks(queue.read_branch(branch)[1])
