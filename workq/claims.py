@@ -276,7 +276,7 @@ class Queue:
         return versions
 
     def _versions(self, tip, path):
-        """Return when each version of the file at `path` was written and its bytes, oldest first."""
+        """Return the time and bytes of each version of the file at `path`, oldest first."""
         log = self._git("log", "--reverse", "--no-show-signature", "--diff-filter=AM",
                         "--format=%H %ct", tip, "--", path)
         commits = [line.split() for line in log.splitlines()]
