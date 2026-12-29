@@ -180,18 +180,29 @@ class Queue:
 
     def target(self, snapshot):
         """Return the branch that takes new work as of `snapshot`, or None if none is offered."""
+        config = self.config(snapshot)
+        return self.default_branch() if config is None else config["target"]
+
+    def config(self, snapshot):
+        """Return the contents of the config file as of `snapshot`, or None if there is none."""
         if not self._git("ls-tree", "--full-tree", snapshot.tip, CONFIG):
-            return self.default_branch()
+            return None
         try:
             config = json.loads(self._git("cat-file", "blob", f"{snapshot.tip}:{CONFIG}"))
             if not isinstance(config, dict) or "target" not in config:
                 raise ValueError('expected an object with a "target"')
-            target = config["target"]
-            if target is not None and not (isinstance(target, str) and self._is_branch(target)):
-                raise ValueError(f"not a branch name: {target!r}")
+            for name in ("target", "closing"):
+                value = config.get(name)
+                if value is not None and not (isinstance(value, str) and self._is_branch(value)):
+                    raise ValueError(f"not a branch name: {value!r}")
         except ValueError as error:
             raise ClaimsError(f"bad {CONFIG} on {self.branch}: {error}") from error
-        return target
+        return config
+
+    def write_config(self, snapshot, config, message):
+        """Replace the config file. Raises LostRace if the queue has changed since `snapshot`."""
+        content = json.dumps(config, indent=2, ensure_ascii=False) + "\n"
+        self._push(snapshot, self._commit(snapshot.tip, CONFIG, content, message), CONFIG)
 
     def default_branch(self):
         """Ask the remote for its default branch. The clone's own idea of it can be out of date."""
@@ -202,10 +213,22 @@ class Queue:
 
     def read_branch(self, branch, path="TASKS.md"):
         """Fetch `branch` and return its latest commit and the text of the file at `path`."""
+        commit = self.fetch_branch(branch)
+        return commit, self._git("cat-file", "blob", f"{commit}:{path}")
+
+    def fetch_branch(self, branch):
+        """Fetch `branch` and return its latest commit."""
         self._git("fetch", "--quiet", "--no-tags", self.remote,
                   f"+refs/heads/{branch}:{_TARGET_REF}")
-        commit = self._git("rev-parse", "--verify", f"{_TARGET_REF}^{{commit}}").strip()
-        return commit, self._git("cat-file", "blob", f"{commit}:{path}")
+        return self._git("rev-parse", "--verify", f"{_TARGET_REF}^{{commit}}").strip()
+
+    def push_branch(self, commit, branch):
+        """Create `branch` at `commit`, or move it forward to it."""
+        pushed = self._run("push", "--quiet", self.remote, f"{commit}:refs/heads/{branch}")
+        # As in _push, the branch says what happened, not the error.
+        if pushed.returncode != 0 and not (self.has_branch(branch)
+                                           and self.fetch_branch(branch) == commit):
+            raise GitError(f"git push failed: {_text(pushed.stderr)}")
 
     def has_branch(self, branch):
         """Whether the remote has `branch` now."""
@@ -321,7 +344,12 @@ class Queue:
         """Push one commit that writes one record on top of the snapshot, or raise."""
         if snapshot.claims.get(claim.task) == claim:
             return claim
-        commit = self._commit(snapshot.tip, claim, message)
+        commit = self._commit(snapshot.tip, _path(claim.task), claim.to_json(), message)
+        self._push(snapshot, commit, claim.task)
+        return claim
+
+    def _push(self, snapshot, commit, changed):
+        """Push a commit made on top of the snapshot, or raise. `changed` names what it changes."""
         # A push can fail after the remote took it, and the wording of a rejection varies by
         # server, so what happened is read from the branch and not from the error.
         pushed = self._run("push", "--quiet", self.remote, f"{commit}:refs/heads/{self.branch}")
@@ -329,9 +357,8 @@ class Queue:
             tip = self._fetch()
             if not self._contains(tip, commit):
                 if tip != snapshot.tip:
-                    raise LostRace(f"the queue changed before {claim.task} could be updated")
+                    raise LostRace(f"the queue changed before {changed} could be updated")
                 raise GitError(f"git push failed: {_text(pushed.stderr)}")
-        return claim
 
     def _records(self, tip):
         """Yield the path and bytes of each record, in two Git calls however many there are."""
@@ -351,13 +378,12 @@ class Queue:
             yield path, output[:size]
             output = output[size + 1:]
 
-    def _commit(self, parent, claim, message):
-        blob = self._git("hash-object", "-w", "--stdin", stdin=claim.to_json()).strip()
+    def _commit(self, parent, path, content, message):
+        blob = self._git("hash-object", "-w", "--stdin", stdin=content).strip()
         with tempfile.TemporaryDirectory(prefix="workq-") as directory:
             env = {"GIT_INDEX_FILE": os.path.join(directory, "index")}
             self._git("read-tree", parent, env=env)
-            self._git("update-index", "--add", "--cacheinfo", f"100644,{blob},{_path(claim.task)}",
-                      env=env)
+            self._git("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}", env=env)
             tree = self._git("write-tree", env=env).strip()
         return self._git("commit-tree", tree, "-p", parent, stdin=message + "\n").strip()
 

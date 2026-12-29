@@ -1,14 +1,16 @@
-"""Ask GitHub about pull requests, through the `gh` command and its login."""
+"""Reach GitHub through the `gh` command and its login."""
 import json
+import os
 import re
 import subprocess
 from dataclasses import dataclass
+from urllib.parse import quote
 
 _LIMIT = 1000
 
 
 class GitHubError(Exception):
-    """GitHub could not be asked, so nothing is known about its pull requests."""
+    """GitHub could not be asked, or refused."""
 
 
 @dataclass(frozen=True)
@@ -75,8 +77,7 @@ class PullRequests:
         return int(url.group(1))
 
     def _url(self):
-        # Name the repo, because gh might choose another remote of the clone.
-        return _run("git", "-C", self.repo, "remote", "get-url", self.remote).strip()
+        return _url(self.repo, self.remote)
 
     def _list(self, state):
         if state not in self._lists:
@@ -92,9 +93,117 @@ class PullRequests:
         return self._lists[state]
 
 
-def _run(*command, input=""):
+class Repo:
+    """The branch protection of the GitHub repo that `remote` of the clone at `repo` points to."""
+
+    def __init__(self, repo, remote="origin"):
+        self.repo = repo
+        self.remote = remote
+
+    def is_admin(self):
+        return bool(self._api("").get("permissions", {}).get("admin"))
+
+    def protection(self, branch):
+        """Return the protection of `branch` as `protect` takes it, or None if it has none.
+
+        Raises GitHubError if it has a setting this module does not know how to copy.
+        """
+        try:
+            return _settings(self._api(f"/branches/{quote(branch, safe='')}/protection"))
+        except GitHubError as error:
+            # On a private repo whose plan has no branch protection, no branch is protected.
+            if "Branch not protected" in str(error) or "Upgrade to GitHub" in str(error):
+                return None
+            raise
+
+    def protect(self, branch, settings):
+        """Protect `branch` with `settings`, and check that GitHub reports the same back."""
+        path = f"/branches/{quote(branch, safe='')}/protection"
+        body = {name: value for name, value in settings.items() if name != "required_signatures"}
+        self._api(path, "PUT", body)
+        if settings["required_signatures"]:
+            self._api(f"{path}/required_signatures", "POST")
+        if self.protection(branch) != settings:
+            raise GitHubError(f"GitHub did not protect {branch} as asked; compare its settings")
+
+    def rulesets(self, branch):
+        """Return the IDs of the rulesets that apply to a branch of this name, existing or not."""
+        path = f"/rules/branches/{quote(branch, safe='')}?per_page=100"
+        return {rule["ruleset_id"] for rule in self._api(path, kind=list)}
+
+    def _api(self, path, method="GET", body=None, kind=dict):
+        command = ["gh", "api", f"repos/{{owner}}/{{repo}}{path}", "--method", method]
+        if body is not None:
+            command += ["--input", "-"]
+        # GH_REPO fills in the placeholders.
+        output = _run(*command, input="" if body is None else json.dumps(body),
+                      env={**os.environ, "GH_REPO": _url(self.repo, self.remote)})
+        try:
+            data = json.loads(output)
+        except ValueError as error:
+            raise GitHubError(f"cannot read the output of gh api: {error}") from error
+        if not isinstance(data, kind):
+            raise GitHubError(f"unexpected output of gh api for {path or 'the repo'}")
+        return data
+
+
+_SWITCHES = ("required_linear_history", "allow_force_pushes", "allow_deletions", "block_creations",
+             "required_conversation_resolution", "lock_branch", "allow_fork_syncing")
+_REVIEW_SETTINGS = ("dismiss_stale_reviews", "require_code_owner_reviews",
+                    "require_last_push_approval", "required_approving_review_count")
+
+
+def _settings(data):
+    """Turn what GitHub reports about a branch's protection into what it accepts.
+
+    The two differ: https://docs.github.com/en/rest/branches/branch-protection (read 2026-12-29).
+    `required_signatures` is kept here too, though it is set by a request of its own.
+    """
+    _only_known(data, ("required_status_checks", "required_pull_request_reviews", "restrictions",
+                       "enforce_admins", "required_signatures", *_SWITCHES))
+    checks = data.get("required_status_checks")
+    if checks is not None:
+        _only_known(checks, ("strict", "contexts", "contexts_url", "checks", "enforcement_level"))
+        # -1 accepts the check from any app. Leaving it out would let GitHub pick one.
+        required = sorted(({"context": check["context"], "app_id": check["app_id"] or -1}
+                           for check in checks["checks"]), key=lambda check: check["context"])
+        checks = {"strict": checks["strict"], "checks": required,
+                  "contexts": [check["context"] for check in required]}
+    reviews = data.get("required_pull_request_reviews")
+    if reviews is not None:
+        actors = ("dismissal_restrictions", "bypass_pull_request_allowances")
+        _only_known(reviews, (*_REVIEW_SETTINGS, *actors))
+        reviews = ({name: reviews[name] for name in _REVIEW_SETTINGS if name in reviews}
+                   | {name: _actors(reviews[name]) for name in actors if name in reviews})
+    restrictions = data.get("restrictions")
+    return {"required_status_checks": checks, "required_pull_request_reviews": reviews,
+            "restrictions": None if restrictions is None else _actors(restrictions),
+            **{name: bool(data.get(name, {}).get("enabled"))
+               for name in ("enforce_admins", "required_signatures", *_SWITCHES)}}
+
+
+def _actors(data):
+    _only_known(data, ("users", "teams", "apps", "users_url", "teams_url", "apps_url"))
+    return {"users": sorted(user["login"] for user in data.get("users", [])),
+            "teams": sorted(team["slug"] for team in data.get("teams", [])),
+            "apps": sorted(app["slug"] for app in data.get("apps", []))}
+
+
+def _only_known(data, names):
+    unknown = sorted(data.keys() - {"url", *names})
+    if unknown:
+        raise GitHubError("cannot copy this branch protection, because workq does not know the "
+                          f"setting {', '.join(unknown)}")
+
+
+def _url(repo, remote):
+    # Name the repo, because gh might choose another remote of the clone.
+    return _run("git", "-C", repo, "remote", "get-url", remote).strip()
+
+
+def _run(*command, input="", env=None):
     try:
-        result = subprocess.run(command, input=input, capture_output=True,
+        result = subprocess.run(command, input=input, capture_output=True, env=env,
                                 encoding="utf-8", errors="replace")
     except FileNotFoundError:
         raise GitHubError(f"workq needs `{command[0]}`, which is not installed") from None
