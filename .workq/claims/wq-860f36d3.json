@@ -1,6 +1,6 @@
 {
   "task": "wq-860f36d3",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Protocol"
   ],
@@ -10,6 +10,6 @@
   "attempt": "at-a9ec86ae",
   "branch": "workq/wq-860f36d3/at-a9ec86ae",
   "expires_at": "2026-12-29T16:51:55Z",
-  "pr": null,
+  "pr": 3,
   "reason": null
 }
