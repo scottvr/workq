@@ -31,6 +31,13 @@ class Result:
     merged_at: datetime | None
 
 
+@dataclass(frozen=True)
+class PullRequestDetails(PullRequest):
+    branch: str  # the branch it comes from
+    fork: bool  # whether that branch is in another repo
+    comments: tuple  # the text of each comment
+
+
 class PullRequests:
     """The pull requests of the GitHub repo that `remote` of the clone at `repo` points to.
 
@@ -104,6 +111,26 @@ class PullRequests:
         if not url:
             raise GitHubError(f"gh pr create did not end with a pull request's URL: {output!r}")
         return int(url.group(1))
+
+    def get(self, number):
+        """Ask for the PullRequestDetails of one pull request. This is not remembered."""
+        output = _run("gh", "pr", "view", str(number), "--repo", self._url(), "--json",
+                      "number,state,baseRefName,headRefName,isCrossRepository,comments")
+        try:
+            pull = json.loads(output)
+            return PullRequestDetails(
+                pull["number"], pull["state"].lower(), pull["baseRefName"], pull["headRefName"],
+                pull["isCrossRepository"], tuple(comment["body"] for comment in pull["comments"]))
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            raise GitHubError(f"cannot read the output of gh pr view: {error!r}") from error
+
+    def comment(self, number, body):
+        _run("gh", "pr", "comment", str(number), "--repo", self._url(), "--body-file", "-",
+             input=body)
+
+    def close(self, number):
+        """Close a pull request without merging it. Its branch stays."""
+        _run("gh", "pr", "close", str(number), "--repo", self._url())
 
     def _url(self):
         return _url(self.repo, self.remote)
