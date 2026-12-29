@@ -37,11 +37,23 @@ To do it all by hand, follow the [quick start](docs/quickstart/README.md). [Hand
 
 Your operator asked you to install workq and set up the repo you are in. That means two things: a command on this machine, and a few files, a branch and some settings in **their** repo. Do not clone workq into their repo or copy its source.
 
-1. **Check first.** You are in a clone of the operator's repo, and its `origin` is on GitHub. If it is workq itself, or there is no such repo, stop and ask which repo they mean. You need Python 3.11 or later, `git` 2.29 or later, and `gh`, where `gh auth status` shows a login with admin access to the repo. Report what is missing, and let the operator log in themselves.
-2. **Install the command** with `uv tool install git+https://github.com/scottvr/workq`, or with `pip install git+https://github.com/scottvr/workq` in a virtual environment outside the repo. Check that `workq --help` works.
+1. **Check first.** You are in a clone of the operator's repo, and its `origin` is on GitHub. If it is workq itself, or there is no such repo, stop and ask which repo they mean. You need Python 3.11 or later, `git` 2.29 or later, and `gh`. `gh auth status` shows whether it is logged in, and `gh repo view --json viewerPermission` has to say `ADMIN`. Report what is missing, and let the operator log in themselves.
+2. **Install the command** with `uv tool install git+https://github.com/scottvr/workq`, or with `pip install git+https://github.com/scottvr/workq` in a virtual environment outside the repo. Check that `workq --help` works in a new shell, because workers need the command too. If it is not found, `uv tool update-shell` puts it on the path. With a virtual environment, the operator has to activate it before starting their agent.
 3. **Set up the repo.** Run `workq init`. From an agent it only prints what it would do. Show that to the operator, and run `workq init --yes` when they agree.
 
-   If `workq --help` does not list `init`, this version does not have it yet. Follow the [quick start](https://github.com/scottvr/workq/blob/main/docs/quickstart/README.md) from after the installation up to "Start a worker" instead. Tell the operator first what you will add and change, and wait for a yes. Get the files it names from https://raw.githubusercontent.com/scottvr/workq/main/docs/, and add `TASKS.md` without its example box, because a worker would take that for a real task.
+   If `workq --help` does not list `init`, this version does not have it yet, so do its work yourself. Tell the operator first what you will add and change, and wait for a yes. Keep any of these files that the repo already has.
+
+   | Add to their repo | From `https://raw.githubusercontent.com/scottvr/workq/main/` |
+   |---|---|
+   | `TASKS.md` | `docs/quickstart/TASKS.md`, without its last heading and the example box below that, which a worker would take for a real task |
+   | `docs/CLAIMS.md` | `docs/CLAIMS.md` |
+   | `docs/BOOTSTRAP.md` | `docs/BOOTSTRAP.md` |
+   | `.claude/agents/workq-worker.md` | `docs/quickstart/workq-worker.md` |
+   | a line `/.workers/` in `.gitignore` | |
+
+   Commit these and push them to the default branch, through a pull request if it is protected. Then follow "Create the queue" and "Protect both branches" in the [quick start](https://github.com/scottvr/workq/blob/main/docs/quickstart/README.md), and nothing else there.
+
+   If GitHub refuses to protect the branches because of the repo's plan, carry on without. workq works, but nothing stops a mistaken push. Tell the operator.
 4. **Stop here and report.** Say what you installed, added and changed, and what did not work. Do not write tasks or start workers yet. Ask the operator to open a new session in this repo and paste the second prompt under [Get started](#get-started), and show it to them.
 
 ## When something breaks
