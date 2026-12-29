@@ -2,7 +2,7 @@
 
 The exact format and rules for claims, for anyone writing a worker or acting as one by hand. The reasoning is in the [v0 brief](https://github.com/scottvr/workq/blob/main/workq-v0.md).
 
-`TASKS.md` on the default branch says what the project wants and what it has accepted. The `work-queue` branch says who is working on what. It holds one JSON file per task that has ever been claimed, at `.workq/claims/<task>.json`.
+`TASKS.md` on the [target branch](#the-target-branch), normally the default branch, says what the project wants and what it has accepted. The `work-queue` branch says who is working on what. It holds one JSON file per task that has ever been claimed, at `.workq/claims/<task>.json`.
 
 ## The record
 
@@ -12,14 +12,15 @@ The exact format and rules for claims, for anyone writing a worker or acting as 
   "state": "claimed",
   "heading": ["Parser"],
   "text": "Accept CRLF input. LF and CRLF fixtures should produce identical records.",
-  "base": "<full commit SHA of the default branch when claimed>",
+  "base": "<full commit SHA of the target branch when claimed>",
   "worker": "alice-laptop",
   "attempt": "at-91be04d7",
   "branch": "workq/wq-3f9a1c2e/at-91be04d7",
   "expires_at": "2026-12-29T18:30:00Z",
   "deadline": "2026-12-29T21:30:00Z",
   "pr": null,
-  "reason": null
+  "reason": null,
+  "target": "main"
 }
 ```
 
@@ -32,6 +33,7 @@ Write it as JSON with two-space indentation, the fields in this order, and a fin
 - **deadline**: when the attempt can no longer renew, in UTC. It limits a worker that is alive but not finishing. Set once, when the task is claimed, by default 4 hours later. Records written before this field existed lack it. They have no deadline, and none is added until the task is claimed again.
 - **pr**: the pull request number once submitted.
 - **reason**: why a task was paused or released.
+- **target**: the branch the task was read from, `base` belongs to, and the pull request goes to. Set once, when the task is claimed. Records written before this field existed lack it. Their target is the default branch, and none is added until the task is claimed again.
 
 A record may have fields that are not listed here, written by a newer version. Keep them, after the listed ones, whenever you change the record.
 
@@ -44,6 +46,20 @@ Generate the hex digits with `openssl rand -hex 4`, or `secrets.token_hex(4)` in
 | `paused` | an attempt failed or ran out of budget | nobody until the maintainer releases it |
 | `released` | the task is free again | anyone |
 
+## The target branch
+
+New work comes from one branch, the target. `.workq/config.json` on `work-queue` names it:
+
+```json
+{"target": "sprint/first"}
+```
+
+- Without that file, the target is the remote's default branch.
+- A `target` of `null` offers no work. Claim nothing.
+- If the file cannot be read, has no `target`, or names a branch that does not exist, claim nothing and report it.
+
+Read the file from the same commit of `work-queue` as the records. It decides only what can be claimed. An attempt keeps the `target` in its record, so it can still be renewed, submitted, paused or released after the file changes, and its pull request goes to the branch it started from.
+
 ## Changing a record
 
 Every change is one commit touching one record, pushed to `work-queue` without force. The push is what makes it true.
@@ -54,13 +70,13 @@ Before renewing, submitting, pausing or releasing, fetch and confirm that the re
 
 Renewing sets `expires_at` to one lease from now or to `deadline`, whichever is earlier, and never changes `deadline`. Once `expires_at` equals `deadline`, there is nothing left to renew. After the deadline the task can be taken over like any other expired claim. Until that happens you still hold it, and may submit, pause or release it.
 
-A new attempt on an existing record replaces `heading`, `text` and `base` with current values and sets a new `deadline`.
+A new attempt on an existing record replaces `heading`, `text`, `base` and `target` with current values and sets a new `deadline`.
 
 The maintainer may change any record.
 
 ## Choosing a task
 
-Read `TASKS.md` from the latest default branch, never from a pull request. Find every eligible box, then pick one at random, so that workers starting together rarely want the same one. By hand, number the eligible boxes from 1 and run `python3 -c "import secrets; print(secrets.randbelow(COUNT) + 1)"` with their count. Do not choose by preference. If your push is rejected and your task is still free, claim the same one again.
+`workq claim` applies these rules. Read `TASKS.md` from the latest target branch, never from a pull request. Find every eligible box, then pick one at random, so that workers starting together rarely want the same one. By hand, number the eligible boxes from 1 and run `python3 -c "import secrets; print(secrets.randbelow(COUNT) + 1)"` with their count. Do not choose by preference. If your push is rejected and your task is still free, claim the same one again.
 
 Every unchecked box must be workable on its own, in any order. The maintainer publishes a task only when everything it needs has been merged. A box is any list item GitHub would show with a checkbox. Ignore boxes inside code, HTML comments and block quotes.
 
@@ -74,8 +90,9 @@ Some situations need the maintainer. Report them and do not guess:
 
 - **Two untagged boxes with the same heading and text.** Neither is eligible.
 - **Several records matching one untagged box.** The box is not eligible.
+- **Several boxes for one record.** Boxes that carry the same ID are not eligible. Nor is an untagged box whose matching record belongs to a box that carries its ID.
 - **A record that cannot be read.** Claim nothing until it is fixed.
-- **A record that has lost its box.** It is `claimed`, `submitted` or `paused`, no box carries its ID or matches its locator, and its pull request has not been merged. Someone probably edited the task. Until that is settled, claim only boxes that have an ID or an existing matching record.
+- **A record that has lost its box.** It is `claimed`, `submitted` or `paused`, no box on its own target or the current one carries its ID or matches its locator, and its pull request has not been merged. Someone probably edited the task. Until that is settled, claim only boxes that have an ID or an existing matching record.
 
 ## Finishing
 

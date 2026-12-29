@@ -3,3 +3,74 @@
 A command module defines `register(subparsers)`. It adds its own parser and calls
 `parser.set_defaults(run=function)`, where `function(args)` returns an exit status.
 """
+import argparse
+import functools
+import sys
+
+from workq.claims import MAINTAINER, ClaimsError, LostRace, Queue, retrying
+
+
+def reporting_errors(run):
+    """Make a command's `run` print a refusal or failure and return 1, without a traceback."""
+    @functools.wraps(run)
+    def wrapped(*args):
+        try:
+            return run(*args)
+        except ClaimsError as error:
+            print(f"workq: {error}", file=sys.stderr)
+            return 1
+    return wrapped
+
+
+def add_minutes(parser, option, default, help):
+    """Add an option for a length of time, in minutes."""
+    parser.add_argument(option, type=_minutes, metavar="MINUTES",
+                        default=int(default.total_seconds() // 60),
+                        help=f"{help} (default %(default)s)")
+
+
+def add_stop_arguments(parser):
+    """Add the arguments that `stop` needs."""
+    parser.description = (f"{parser.prog.split()[-1].capitalize()} a task and print its record as "
+                          "JSON. Run it in a clone of the repo.")
+    parser.add_argument("task", metavar="TASK", help="the task ID, such as wq-3f9a1c2e")
+    who = parser.add_mutually_exclusive_group(required=True)
+    who.add_argument("--attempt", metavar="ID", help="your attempt ID, if you hold the task")
+    who.add_argument("--maintainer", action="store_true",
+                     help="act as the maintainer, who may change any record")
+    parser.add_argument("--reason", required=True, type=text, help="why, in one sentence")
+
+
+@reporting_errors
+def stop(args, change):
+    """Pause or release a task with `change`, a method of Queue."""
+    if args.maintainer:
+        queue = Queue(".")
+        seen = queue.load().claims.get(args.task)
+
+        def attempt():
+            try:
+                return change(args.task, MAINTAINER, args.reason)
+            except LostRace:
+                # Nothing else protects a worker that has claimed or submitted it since.
+                if queue.load().claims.get(args.task) != seen:
+                    raise ClaimsError(f"{args.task} has just changed; look at it again") from None
+                raise
+    else:
+        def attempt():
+            return change(args.task, args.attempt, args.reason)
+    print(retrying(attempt).to_json(), end="")
+    return 0
+
+
+def text(value):
+    """An argument that must say something."""
+    if not value.strip():
+        raise argparse.ArgumentTypeError("must not be empty")
+    return value.strip()
+
+
+def _minutes(value):
+    if not value.isdecimal() or not 0 < int(value) <= 60 * 24 * 365:
+        raise argparse.ArgumentTypeError("must be a whole number of minutes, from 1 to a year")
+    return int(value)

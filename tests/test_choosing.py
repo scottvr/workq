@@ -1,0 +1,401 @@
+"""Choosing and the claim commands, against a local bare repo and a stand-in for `gh`."""
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
+
+from workq import choosing, cli
+from workq.choosing import claim_task
+from workq.claims import ClaimsError, LostRace, Queue
+
+BASE = "0123456789abcdef0123456789abcdef01234567"
+LONG_AGO = datetime(2026, 1, 2, tzinfo=timezone.utc)
+
+# Answers `gh pr list` from gh.json beside it, and logs its arguments. With no gh.json it is
+# logged out.
+FAKE_GH = f"""#!{sys.executable}
+import json, pathlib, sys
+here = pathlib.Path(__file__).parent
+args = sys.argv[1:]
+with open(here / "gh.log", "a") as log:
+    log.write(json.dumps(args) + "\\n")
+if not (here / "gh.json").exists():
+    sys.exit("To get started with GitHub CLI, please run: gh auth login")
+assert args[:2] == ["pr", "list"], args
+options = dict(zip(args[2::2], args[3::2]))
+assert options["--json"] == "number,headRefName", args
+pulls = json.loads((here / "gh.json").read_text())
+print(json.dumps([{{"number": number, "headRefName": branch}}
+                  for number, branch, state in pulls if state == options["--state"]]))
+"""
+
+
+def git(directory, *args):
+    return subprocess.run(["git", "-C", str(directory), *args], check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+class ChoosingTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.remote = self.root / "remote.git"
+        subprocess.run(["git", "init", "--quiet", "--bare", "--initial-branch=trunk",
+                        str(self.remote)], check=True)
+        self.repo = self.root / "alice"
+        subprocess.run(["git", "clone", "--quiet", str(self.remote), str(self.repo)], check=True,
+                       capture_output=True)
+        git(self.repo, "config", "user.name", "alice")
+        git(self.repo, "config", "user.email", "alice@example.invalid")
+        self.push("work-queue", "README", "claims")
+        self.queue = Queue(self.repo)
+
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        (self.bin / "gh").write_text(FAKE_GH)
+        (self.bin / "gh").chmod(0o755)
+        self.pulls()
+        path = mock.patch.dict(os.environ,
+                               {"PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"})
+        path.start()
+        self.addCleanup(path.stop)
+
+    def push(self, branch, path, content):
+        """Put one file on a branch of the remote, starting the branch if it is new."""
+        if git(self.repo, "ls-remote", "origin", f"refs/heads/{branch}"):
+            git(self.repo, "fetch", "--quiet", "origin", branch)
+            git(self.repo, "checkout", "--quiet", "--detach", "FETCH_HEAD")
+        else:
+            git(self.repo, "checkout", "--quiet", "--orphan", f"new-{branch.replace('/', '-')}")
+            git(self.repo, "commit", "--quiet", "--allow-empty", "-m", "Start")
+        (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / path).write_text(content)
+        git(self.repo, "add", path)
+        git(self.repo, "commit", "--quiet", "--allow-empty", "-m", f"Edit {path}")
+        git(self.repo, "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}")
+        return git(self.repo, "rev-parse", "HEAD")
+
+    def tasks(self, *boxes, branch="trunk"):
+        return self.push(branch, "TASKS.md", "## Work\n\n" + "\n\n".join(boxes) + "\n")
+
+    def config(self, content):
+        self.push("work-queue", ".workq/config.json", content)
+
+    def pulls(self, *pulls):
+        """Set the pull requests on GitHub, each as (number, branch, state)."""
+        (self.bin / "gh.json").write_text(json.dumps(pulls))
+
+    def gh_calls(self):
+        log = self.bin / "gh.log"
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    def hold(self, text, *, task=None, expired=False, target="trunk"):
+        """Claim a task as bob, whatever TASKS.md says."""
+        return self.queue.claim(self.queue.load(), ["Work"], text, BASE, "bob", task=task,
+                                target=target, now=LONG_AGO if expired else None)
+
+    def tip(self):
+        return git(self.remote, "rev-parse", "work-queue")
+
+    def survey(self):
+        return choosing.survey(self.queue, self.queue.load(), choosing.PullRequests(self.repo))
+
+    def assert_survey(self, eligible, refused):
+        """`refused` maps the text of each refused task to a part of its reason."""
+        found = self.survey()
+        self.assertEqual([task.text for task in found.eligible], eligible)
+        reasons = {task.text: reason for task, reason in found.refused}
+        self.assertEqual(reasons.keys(), refused.keys())
+        for text, part in refused.items():
+            self.assertIn(part, reasons[text])
+        return found
+
+    def workq(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with (contextlib.chdir(self.repo), contextlib.redirect_stdout(out),
+              contextlib.redirect_stderr(err)):
+            status = cli.main(args)
+        return status, out.getvalue(), err.getvalue()
+
+
+class SurveyTest(ChoosingTest):
+    def test_the_state_of_a_record_decides(self):
+        tagged = "wq-0000000a"
+        self.tasks("- [x] Done.", "- [ ] New.", f"- [ ] Reworded. <!-- workq:{tagged} -->",
+                   "- [ ] Released.", "- [ ] Submitted.", "- [ ] Paused.", "- [ ] Running.")
+        self.hold("Before it was reworded.", task=tagged)
+        claim = self.hold("Released.")
+        self.queue.release(claim.task, claim.attempt, "Not now.")
+        claim = self.hold("Submitted.")
+        self.queue.submit(claim.task, claim.attempt, 12)
+        claim = self.hold("Paused.")
+        self.queue.pause(claim.task, claim.attempt, "Out of budget.")
+        self.hold("Running.")
+        found = self.assert_survey(["New.", "Released."], {
+            "Reworded.": "claimed by bob until", "Submitted.": "submitted as PR 12",
+            "Paused.": "Out of budget.", "Running.": "claimed by bob until"})
+        self.assertEqual(found.problems, [])
+        self.assertEqual(self.gh_calls(), [])
+
+    def test_an_open_pull_request_from_any_attempt_reserves_an_expired_claim(self):
+        self.tasks("- [ ] Free.", "- [ ] Reserved.")
+        free = self.hold("Free.", expired=True)
+        reserved = self.hold("Reserved.", expired=True)
+        self.pulls((1, free.branch, "closed"), (2, f"workq/{free.task}/at-00000001", "merged"),
+                   (3, f"workq/{reserved.task}/at-00000002", "open"))
+        self.assert_survey(["Free."], {"Reserved.": "PR 3 is open"})
+        [call] = self.gh_calls()
+        self.assertEqual(call[call.index("--repo") + 1], str(self.remote))
+
+    def test_an_expired_claim_is_left_alone_if_github_cannot_be_asked(self):
+        self.tasks("- [ ] Expired.", "- [ ] New.")
+        self.hold("Expired.", expired=True)
+        (self.bin / "gh.json").unlink()
+        self.assert_survey(["New."], {"Expired.": "gh auth login"})
+        with mock.patch.object(choosing.PullRequests, "open_for",
+                               side_effect=choosing.GitHubError("workq needs `gh`")):
+            self.assert_survey(["New."], {"Expired.": "workq needs `gh`"})
+
+    def test_ambiguous_boxes_are_refused_and_reported(self):
+        self.tasks("- [ ] Twin.", "- [ ] Twin.", "- [ ] Fine.")
+        found = self.survey()
+        self.assertEqual([task.text for task in found.eligible], ["Fine."])
+        self.assertEqual([task.line for task, _ in found.refused], [3, 5])
+        self.assertEqual(len(found.problems), 2)
+
+        self.tasks("- [ ] One. <!-- workq:wq-0000000a -->",
+                   "- [ ] Two. <!-- workq:wq-0000000a -->", "- [ ] Fine.")
+        self.assert_survey(["Fine."], {"One.": "several boxes", "Two.": "several boxes"})
+
+    def test_an_untagged_box_cannot_share_the_record_of_a_tagged_one(self):
+        self.tasks("- [ ] Same. <!-- workq:wq-0000000a -->", "- [ ] Same.")
+        claim = self.hold("Same.", task="wq-0000000a")
+        self.queue.release(claim.task, claim.attempt, "Not now.")
+        found = self.survey()
+        self.assertEqual([task.id for task in found.eligible], ["wq-0000000a"])
+        self.assertIn("ID of another box", found.refused[0][1])
+
+    def test_several_records_for_one_box_refuse_only_that_box(self):
+        self.tasks("- [ ] Same.", "- [ ] Fine.")
+        self.hold("Same.", task="wq-0000000a")
+        self.hold("Same.", task="wq-0000000b")
+        found = self.assert_survey(["Fine."], {"Same.": "several records match"})
+        self.assertEqual(len(found.problems), 1)
+
+    def test_a_record_without_a_box_holds_back_boxes_that_could_be_it(self):
+        self.tasks("- [ ] Edited text.", "- [ ] Tagged. <!-- workq:wq-0000000a -->",
+                   "- [ ] Known.")
+        known = self.hold("Known.")
+        self.queue.release(known.task, known.attempt, "Not now.")
+        lost = self.hold("Original text.")
+        found = self.assert_survey(["Tagged.", "Known."], {"Edited text.": lost.task})
+        self.assertIn(lost.task, found.problems[0])
+
+        (self.bin / "gh.json").unlink()
+        self.assert_survey(["Tagged.", "Known."], {"Edited text.": "gh auth login"})
+
+        self.pulls((4, lost.branch, "merged"))
+        self.assert_survey(["Edited text.", "Tagged.", "Known."], {})
+        self.queue.submit(lost.task, lost.attempt, 5)
+        self.assert_survey(["Tagged.", "Known."], {"Edited text.": lost.task})
+        self.pulls((5, lost.branch, "merged"))
+        self.assert_survey(["Edited text.", "Tagged.", "Known."], {})
+
+    def test_a_record_that_cannot_be_read_stops_everything(self):
+        self.tasks("- [ ] New.")
+        self.push("work-queue", ".workq/claims/wq-0000000a.json", "{}")
+        with self.assertRaises(ClaimsError):
+            claim_task(self.repo, "alice")
+
+
+class TargetTest(ChoosingTest):
+    def test_without_a_config_file_the_target_is_the_default_branch(self):
+        base = self.tasks("- [ ] On trunk.")
+        self.tasks("- [ ] Elsewhere.", branch="sprint/first")
+        _, claim = claim_task(self.repo, "alice")
+        self.assertEqual((claim.target, claim.base, claim.text), ("trunk", base, "On trunk."))
+
+    def test_tasks_and_base_come_from_the_configured_branch(self):
+        self.tasks("- [ ] On trunk.")
+        base = self.tasks("- [ ] In the sprint.", branch="sprint/first")
+        self.config('{"target": "sprint/first"}')
+        _, claim = claim_task(self.repo, "alice")
+        self.assertEqual((claim.target, claim.base, claim.text),
+                         ("sprint/first", base, "In the sprint."))
+
+    def test_an_attempt_outlives_a_change_of_target(self):
+        self.tasks("- [ ] In the sprint.", branch="sprint/first")
+        self.tasks("- [ ] On trunk.")
+        self.config('{"target": "sprint/first"}')
+        _, claim = claim_task(self.repo, "alice")
+        # Its box is still on its own target, so it does not count as lost.
+        self.config('{"target": "trunk"}')
+        self.assert_survey(["On trunk."], {})
+        self.config('{"target": null}')
+        for args in (["renew", claim.task, "--lease", "90"],
+                     ["pause", claim.task, "--reason", "Stuck."]):
+            status, out, _ = self.workq(*args, "--attempt", claim.attempt)
+            self.assertEqual(status, 0)
+            self.assertEqual(json.loads(out)["target"], "sprint/first")
+
+    def test_a_null_target_offers_nothing(self):
+        self.tasks("- [ ] On trunk.")
+        self.config('{"target": null}')
+        before = self.tip()
+        status, out, err = self.workq("claim", "--worker", "alice")
+        self.assertEqual((status, out), (3, ""))
+        self.assertIn("null", err)
+        self.assertEqual(self.tip(), before)
+
+    def test_a_config_that_cannot_be_followed_claims_nothing(self):
+        self.tasks("- [ ] On trunk.")
+        for content in ("{", "[]", "{}", '{"target": 1}', '{"target": "a:b"}',
+                        '{"target": "missing"}'):
+            with self.subTest(content):
+                self.config(content)
+                before = self.tip()
+                status, out, err = self.workq("claim", "--worker", "alice")
+                self.assertEqual((status, out), (1, ""))
+                self.assertTrue(err.startswith("workq: "))
+                self.assertEqual(self.tip(), before)
+
+
+class ClaimCommandTest(ChoosingTest):
+    def test_claim_prints_only_the_record_it_wrote(self):
+        self.tasks("- [ ] Only.")
+        status, out, err = self.workq("claim", "--worker", "alice", "--lease", "10",
+                                      "--deadline", "20")
+        self.assertEqual((status, err), (0, ""))
+        record = json.loads(out)
+        path = f"work-queue:.workq/claims/{record['task']}.json"
+        self.assertEqual(git(self.remote, "show", path), out.strip())
+        times = [datetime.fromisoformat(record[name]) for name in ("expires_at", "deadline")]
+        self.assertEqual(times[1] - times[0], timedelta(minutes=10))
+
+    def test_the_choice_is_random_among_eligible_tasks_only(self):
+        self.tasks("- [ ] One.", "- [ ] Two.", "- [x] Three.")
+        with mock.patch.object(choosing.secrets, "choice", side_effect=lambda seq: seq[-1]) as pick:
+            _, claim = claim_task(self.repo, "alice")
+        self.assertEqual([task.text for task in pick.call_args.args[0]], ["One.", "Two."])
+        self.assertEqual(claim.text, "Two.")
+
+    def test_an_expired_claim_is_retaken_under_the_same_id(self):
+        self.tasks("- [ ] Expired.")
+        old = self.hold("Expired.", expired=True, target="sprint/old")
+        _, claim = claim_task(self.repo, "alice")
+        self.assertEqual((claim.task, claim.target), (old.task, "trunk"))
+        self.assertNotEqual(claim.attempt, old.attempt)
+
+    def race(self, *texts):
+        """Claim as alice while bob takes each of `texts` just before one of her pushes."""
+        self.tasks("- [ ] One.", "- [ ] Two.", "- [ ] Three.")
+        rivals, publish, lost = list(texts), Queue._publish, []
+
+        def interrupted(queue, snapshot, claim, message):
+            if claim.worker == "alice" and rivals:
+                self.hold(rivals.pop(0))
+            return publish(queue, snapshot, claim, message)
+
+        def choose(tasks):
+            """Alice picks "Two." at first. If she has to pick again, she picks "Three."."""
+            wanted = "Three." if lost else "Two."
+            return next(task for task in tasks if task.text == wanted)
+
+        with (mock.patch.object(Queue, "_publish", interrupted),
+              mock.patch.object(choosing.secrets, "choice", side_effect=choose)):
+            _, claim = claim_task(self.repo, "alice", on_lost_race=lost.append)
+        self.assertEqual([type(error) for error in lost], [LostRace] * len(texts))
+        return claim
+
+    def test_after_a_lost_race_the_same_task_is_claimed_if_it_is_free(self):
+        self.assertEqual(self.race("One.").text, "Two.")
+
+    def test_after_a_lost_race_another_task_is_claimed_if_it_is_not(self):
+        self.assertEqual(self.race("Two.").text, "Three.")
+
+    def test_nothing_eligible_gives_a_reason_for_each_unchecked_box(self):
+        self.tasks("- [x] Done.", "- [ ] Running.", "- [ ] Twin.", "- [ ] Twin.")
+        self.hold("Running.")
+        status, out, err = self.workq("claim", "--worker", "alice")
+        self.assertEqual((status, out), (3, ""))
+        for line in ("line 5, 'Running.': ", "line 7, 'Twin.': ", "line 9, 'Twin.': "):
+            self.assertIn(line, err)
+        self.assertNotIn("Done.", err)
+
+        self.tasks("- [x] Done.")
+        status, _, err = self.workq("claim", "--worker", "alice")
+        self.assertEqual(status, 3)
+        self.assertIn("no unchecked boxes", err)
+
+
+class HolderCommandTest(ChoosingTest):
+    def setUp(self):
+        super().setUp()
+        self.claim = self.hold("Task.")
+
+    def record(self):
+        return self.queue.load().claims[self.claim.task]
+
+    def test_a_worker_that_does_not_hold_the_task_is_refused(self):
+        before = self.tip()
+        for args in (["renew"], ["pause", "--reason", "x"], ["release", "--reason", "x"]):
+            status, out, err = self.workq(args[0], self.claim.task, "--attempt", "at-00000000",
+                                          *args[1:])
+            self.assertEqual((status, out), (1, ""))
+            self.assertIn("belongs to", err)
+        self.assertEqual(self.tip(), before)
+
+    def test_the_maintainer_can_pause_and_release_a_task_in_any_state(self):
+        self.queue.submit(self.claim.task, self.claim.attempt, 7)
+        for command, state in (("pause", "paused"), ("release", "released")):
+            status, out, _ = self.workq(command, self.claim.task, "--maintainer",
+                                        "--reason", "Closed PR 7.")
+            self.assertEqual(status, 0)
+            self.assertEqual((self.record().state, self.record().reason), (state, "Closed PR 7."))
+            self.assertEqual(out, self.record().to_json())
+
+    def test_who_and_why_must_be_given(self):
+        for args in (["--reason", "x"], ["--maintainer"], ["--maintainer", "--reason", " "],
+                     ["--maintainer", "--attempt", "at-00000000", "--reason", "x"]):
+            with self.subTest(args), self.assertRaises(SystemExit):
+                self.workq("release", self.claim.task, *args)
+
+    def interrupt(self, change):
+        """Run `change` just before the next push to the queue."""
+        publish, pending = Queue._publish, [change]
+
+        def interrupted(queue, *args):
+            if pending:
+                pending.pop()()
+            return publish(queue, *args)
+        return mock.patch.object(Queue, "_publish", interrupted)
+
+    def test_a_change_that_loses_a_race_to_another_task_is_made_again(self):
+        with self.interrupt(lambda: self.hold("Another.")):
+            status, _, _ = self.workq("renew", self.claim.task, "--attempt", self.claim.attempt,
+                                      "--lease", "120")
+        self.assertEqual(status, 0)
+        self.assertGreater(self.record().expires_at, self.claim.expires_at)
+        with self.interrupt(lambda: self.hold("A third.")):
+            status, _, _ = self.workq("release", self.claim.task, "--maintainer", "--reason", "x")
+        self.assertEqual((status, self.record().state), (0, "released"))
+
+    def test_the_maintainer_looks_again_if_the_task_itself_changed(self):
+        with self.interrupt(
+                lambda: self.queue.submit(self.claim.task, self.claim.attempt, 7)):
+            status, _, err = self.workq("release", self.claim.task, "--maintainer",
+                                        "--reason", "x")
+        self.assertEqual((status, self.record().state), (1, "submitted"))
+        self.assertIn("just changed", err)
+
+
+if __name__ == "__main__":
+    unittest.main()

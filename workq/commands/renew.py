@@ -1,0 +1,24 @@
+"""`workq renew`: keep a claim."""
+from datetime import timedelta
+
+from workq.claims import DEFAULT_LEASE, Queue, retrying
+from workq.commands import add_minutes, reporting_errors
+
+
+def register(subparsers):
+    parser = subparsers.add_parser(
+        "renew", help="keep a task you have claimed",
+        description="Extend your lease from now, up to the attempt's deadline, and print the "
+                    "record as JSON. If this fails because the task is no longer yours, stop work.")
+    parser.add_argument("task", metavar="TASK", help="the task ID, such as wq-3f9a1c2e")
+    parser.add_argument("--attempt", required=True, metavar="ID", help="your attempt ID")
+    add_minutes(parser, "--lease", DEFAULT_LEASE, "how long the claim lasts from now")
+    parser.set_defaults(run=run)
+
+
+@reporting_errors
+def run(args):
+    claim = retrying(lambda: Queue(".").renew(args.task, args.attempt,
+                                              lease=timedelta(minutes=args.lease)))
+    print(claim.to_json(), end="")
+    return 0
