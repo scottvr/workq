@@ -18,6 +18,67 @@ Only tasks whose prerequisites are on `main` appear here. The rest are in the [v
 
 - [x] Keep one claim per worker. If a worker already holds an unexpired or expired claim that nobody has retaken, `workq claim` renews it if its deadline allows, prints that record and says so, instead of taking a second task. This is how a worker finds its work again after a crash. State the rule in `docs/CLAIMS.md`. Tests cover a crash just after a claim was pushed, a claim past its deadline, and a claim that another worker has retaken. <!-- workq:wq-0b23800b -->
 
+- [ ] Let a task contain ordered steps. Boxes nested in another box are the steps of one task, and one worker does all of them:
+
+  ```markdown
+  ## Import
+
+  - [ ] Support CSV input. `import data.csv` gives the same records as the JSON fixture.
+    - [ ] Read the format, with quoted fields and CRLF line endings.
+    - [ ] Add the `import` command, using the reader.
+    - [ ] Document the command.
+
+  - [ ] Speed up startup. `--help` answers in under 100 ms.
+  ```
+
+  This is two tasks. The first has three steps. Today `workq/tasks.py` reads it as five tasks that five workers could take. Change that, and everything that relies on it.
+
+  **What nesting means.** It is Markdown list nesting, exactly as GitHub displays it. Our reader already agrees with GitHub about it.
+
+  - A box needs a list marker: `-`, `*`, `+` or a number. Without one, GitHub shows plain text, and so it is not a task.
+  - A box is nested if it is indented at least to where its parent's text starts: two spaces under `- `, three under `1. `. One space makes a sibling. Four or more spaces past that point makes it part of the parent's text and not a box. Document two spaces per level with `-` as the way to write it.
+  - A task is a box with no other box around it. Headings and plain bullets do not count as parents, so a box under a plain bullet is a task.
+  - Steps go one level deep, and are done from top to bottom. A box nested in a step is not supported, because it is unclear whether it is a part of the step or has to come before it. Say so in the documentation.
+  - A blank line is required between tasks, including after the last step of one, because different workers change them. Between steps it is optional, because only one worker does.
+
+  **How a group behaves.**
+
+  - One claim, attempt, branch and pull request cover the whole task. Only the outer box gets an ID.
+  - The claim record's `text` covers the steps too, so that a reworded, added or removed step counts as a change to the task. Whether a step is checked does not. A task without steps keeps the same `text` as now, so that existing records still match.
+  - The worker checks a step's box when it is done, commits and pushes, and then starts the next. A step that is already checked is skipped.
+  - `workq submit` refuses while a step is unchecked, and checks the outer box last. A worker that cannot finish pauses the task, as for any other.
+  - A follow-up goes beneath the whole group. `workq tidy` and `workq sprint close` move the whole group as one entry.
+  - `workq status` shows how many steps are finished on the result branch.
+  - Report these to the maintainer, and do not offer the task: a checked outer box with an unchecked step, a step that carries an ID or has a claim record of its own, a box nested in a step, and text in a task that looks like a box but is indented too far to be one.
+  - There is no limit on the number of steps.
+
+  Specify all of this in `docs/CLAIMS.md`, and tell workers about steps in `docs/BOOTSTRAP.md`. Add a section to the quick start on how to split up work, with the example above. It explains these choices and leaves them to the maintainer: separate tasks for speed, steps to keep the context with one worker, small tasks and frequent pushes in case a worker disappears, a sprint to review related work as a whole, and each contributor's own caps for what they can afford.
+
+  Tests cover each rule above, the five boxes of the example read as two tasks, and claiming, submitting, showing and moving a task with steps.
+
+- [ ] Let a task wait for other tasks. A task can have a name, and can list the tasks it needs:
+
+  ```markdown
+  - [ ] (reader) Read the CSV format.
+
+  - [ ] (fixtures) Add sample files.
+
+  - [ ] Add the import command.
+    Needs: reader, fixtures
+  ```
+
+  The first two can be done at the same time by different workers. The third becomes eligible when both are finished, whoever did them. This is different from steps nested in a task, which one worker does in order.
+
+  - A name is in parentheses at the start of the task's text, made of letters, digits and hyphens. Only a task that others need has to have one. An ID such as `wq-3f9a1c2e` works in place of a name.
+  - `Needs:` starts a line of its own inside the task, followed by names or IDs separated by commas. It is part of the task's text.
+  - A needed task is finished when its box is checked on the target branch or it is in `COMPLETED.md` there. A pull request in review is not enough, because the new attempt starts from the target branch and must find the work in it.
+  - A name means the task in `TASKS.md` that has it. If none does, it means the latest entry in `COMPLETED.md` that has it.
+  - `workq claim` never takes a task that is waiting, and `workq status` shows it as waiting and says for what.
+  - Report these to the maintainer, and do not offer the task: a name that no task has or that several unfinished or finished boxes in `TASKS.md` share, and tasks that need each other in a circle.
+  - Whether a claim that is already running may continue does not change if the tasks it needed change.
+
+  The rule that every open box can be worked on by itself becomes: every eligible box can. Update it in `docs/CLAIMS.md`, `workq-v0.md` and the quick start, and update the hand rules for choosing a task. Tests cover the example at each stage, a needed task that has moved to `COMPLETED.md`, one whose pull request was rejected, a missing name, a shared name, and a circle.
+
 ## Spending
 
 - [x] Reserve spending before it happens. `workq/ledger.py` keeps a durable local ledger outside the repo. A caller reserves an upper bound for a repo, task and attempt, then settles it with actual usage. A reservation that would pass the daily cap or the per-task cap is refused, and the per-task cap covers all attempts on that task. Tests show that an unsettled reservation still counts after a restart, that a retry shares its task's cap, and that two processes reserving at once cannot together pass a cap. <!-- workq:wq-5849c760 -->
@@ -44,9 +105,17 @@ Only tasks whose prerequisites are on `main` appear here. The rest are in the [v
 
 - [ ] Set up a repo with one command. `workq init` replaces the manual steps in `docs/quickstart/README.md`: it adds the starter files, creates `work-queue`, and protects both branches. It checks everything first, shows what it will do, never overwrites a file, and can be run again after a failure. Files reach a protected default branch through a pull request. Where the GitHub plan has no branch protection, it says what that means and carries on. Update the quick start to use it. Tests use local bare repos and a stand-in for `gh`, and cover an empty repo, one that has some of the files, one that is already set up, and a failure between each pair of steps.
 
-- [ ] Look up finished tasks. `workq show` lists every finished task with its ID, pull request, worker and date. `workq show ID` shows one task in full, finished or not, including earlier attempts from the history of `work-queue`. It reads the claim records, `TASKS.md`, `COMPLETED.md` if there is one, and GitHub, and still works for a task whose box has been removed. `--json` prints the same facts. It changes nothing. Tests use local bare repos and a stand-in for `gh`.
+- [x] Look up finished tasks. `workq show` lists every finished task with its ID, pull request, worker and date. `workq show ID` shows one task in full, finished or not, including earlier attempts from the history of `work-queue`. It reads the claim records, `TASKS.md`, `COMPLETED.md` if there is one, and GitHub, and still works for a task whose box has been removed. `--json` prints the same facts. It changes nothing. Tests use local bare repos and a stand-in for `gh`. <!-- workq:wq-8032f8e1 -->
 
 - [x] Move finished tasks out of `TASKS.md`. As described under Finished tasks in `workq-v0.md`, `workq sprint close` moves checked boxes to `COMPLETED.md` in the sprint's final pull request, and a command does the same through a pull request in a repo without sprints. Unchecked boxes and all other text stay exactly as they were. A box that is checked but has no ID or no merged pull request stays where it is and is reported. Specify the format of an entry in `docs/CLAIMS.md`. Tests cover running it twice, a task whose text spans several paragraphs, and that claims, `workq status` and `workq claim` still behave after their boxes have moved. <!-- workq:wq-0212fc8a -->
+
+- [ ] List sprints. `workq sprint` without an action shows the open sprint with how many of its tasks are available, claimed, in review, paused and finished, a sprint that is closing with what it is waiting for, and past sprints with their pull requests, latest first. `--reverse` shows the past sprints oldest first. It says so if there has never been one. `--json` prints the same facts. It changes nothing. Tests use local bare repos and a stand-in for `gh`.
+
+- [ ] Move finished tasks without touching their neighbors. When `workq tidy` or `workq sprint close` takes a box out of `TASKS.md`, it now also removes one of the blank lines around it. Git then sees a change that touches the next box, which conflicts if a result in review checks that box. Keep the blank line next to each neighbor and remove only what is between them, so that a gap never grows past two blank lines however often tasks move. Then remove the warnings about this conflict from `workq tidy` and `docs/CLAIMS.md`. Tests merge the result with branches that check the box above and the box below, after moving one box and several in a row.
+
+- [ ] Reverse a list. As in `git log`, `--reverse` prints a list in time order the other way around. `workq show` lists finished tasks latest first, so there it puts the oldest first. `workq show ID` does the same with the attempts at a task, and `workq ledger` with open reservations, which both start with the oldest. The default orders stay as they are. Entries without a date stay at the end either way. `--json` follows the same order. The help of each command says which order is the default. `workq status` and `workq prices` are not in time order and do not get the option. Tests cover each list in both orders, as text and as JSON, and finished tasks without a date.
+
+- [ ] Show a pull request that was never recorded. If a worker stops after opening its pull request and before recording it, `workq status` shows the task as claimed and does not mention the pull request. Show its number while the claim still runs, and say that running `workq submit` again will record it. Tests cover a running and an expired claim.
 
 ## Project
 

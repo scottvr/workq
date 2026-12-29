@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 from dataclasses import dataclass
+from datetime import datetime
 from urllib.parse import quote
 
 _LIMIT = 1000
@@ -18,6 +19,16 @@ class PullRequest:
     number: int
     state: str  # "open", "merged", or "closed" if it was closed without merging
     base: str  # the branch it would be merged into
+
+
+@dataclass(frozen=True)
+class Result:
+    """A pull request as the outcome of an attempt."""
+
+    number: int
+    branch: str
+    state: str  # as for PullRequest
+    merged_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -81,6 +92,24 @@ class PullRequests:
                     for pull in json.loads(output) if not pull["isCrossRepository"]]
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             raise GitHubError(f"cannot read the output of gh pr list: {error!r}") from error
+
+    def results(self):
+        """Return a Result for every pull request that is not from a fork, whatever its state."""
+        if "results" not in self._lists:
+            output = _run("gh", "pr", "list", "--repo", self._url(), "--state", "all",
+                          "--limit", str(_LIMIT), "--json",
+                          "number,headRefName,state,mergedAt,isCrossRepository")
+            try:
+                pulls = json.loads(output)
+                results = [Result(pull["number"], pull["headRefName"], pull["state"].lower(),
+                                  pull["mergedAt"] and datetime.fromisoformat(pull["mergedAt"]))
+                           for pull in pulls if not pull["isCrossRepository"]]
+            except (ValueError, KeyError, TypeError, AttributeError) as error:
+                raise GitHubError(f"cannot read the output of gh pr list: {error!r}") from error
+            if len(pulls) >= _LIMIT:
+                raise GitHubError("there are too many pull requests to check them all")
+            self._lists["results"] = results
+        return self._lists["results"]
 
     def create(self, branch, base, title, body):
         """Open a pull request from `branch`, already pushed, into `base`. Return its number.

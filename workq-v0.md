@@ -33,6 +33,8 @@ The worker polls GitHub, picks an eligible task at random, and runs one attempt 
 
 **One command per job.** When a person has to take several steps to start or finish something in workq, those steps belong in a single command where possible. It checks what it needs before changing anything, and running it again after a failure finishes the job without repeating work.
 
+**A bare command shows the state.** A command that has actions, such as `workq prices` or `workq sprint`, shows how things stand when it is run without one. Only its actions change anything.
+
 **Requirements.** For now, workq needs Python 3.11 or later, `git`, and the GitHub CLI `gh`, logged in as the person running it. workq uses that login and never asks for or stores a GitHub token. Contributors need write access to the repo, because a claim is a push. Maintainer commands that protect branches need admin access. A command that needs `gh` says so clearly when it is missing, logged out, or lacks the access.
 
 ## Shared state and ownership
