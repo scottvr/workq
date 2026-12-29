@@ -4,7 +4,8 @@ import sys
 import unittest
 
 from tests import test_choosing
-from tests.test_choosing import BASE, git
+from tests.repos import git, link_script
+from tests.test_choosing import BASE
 from workq.claims import MAINTAINER
 from workq.github import PullRequests
 from workq.showing import list_finished, show_task
@@ -13,7 +14,7 @@ ID = "wq-0000000a"
 
 # Answers `gh pr list` from gh.json beside it, with the fields asked for, and logs its arguments.
 # With no gh.json it is logged out.
-FAKE_GH = f"""#!{sys.executable}
+FAKE_GH = f"""#!{sys.executable} -IS
 import json, pathlib, sys
 here = pathlib.Path(__file__).parent
 args = sys.argv[1:]
@@ -33,7 +34,7 @@ print(json.dumps([{{name: pull[name] for name in options["--json"].split(",")}}
 class ShowingTest(test_choosing.ChoosingTest):
     def setUp(self):
         super().setUp()
-        (self.bin / "gh").write_text(FAKE_GH)
+        link_script(self.bin / "gh", FAKE_GH)
 
     def pulls(self, *pulls):
         """Set the pull requests on GitHub, each as (number, branch, state), and the day in January
@@ -45,7 +46,7 @@ class ShowingTest(test_choosing.ChoosingTest):
 
     def submit(self, text, pr, **options):
         claim = self.hold(text, **options)
-        return self.queue.submit(claim.task, claim.attempt, pr)
+        return self.write(claim, state="submitted", pr=pr)
 
     def listed(self):
         return list_finished(self.queue, PullRequests(self.repo)).tasks
@@ -155,7 +156,7 @@ class ShowTest(ShowingTest):
                                   take_expired=True)
         self.queue.submit(second.task, second.attempt, 5)
         self.queue.release(second.task, MAINTAINER, "Not this way.")
-        third = self.submit("One.", 6)
+        third = self.submit("One.", 6, task=first.task)
         self.pulls((5, second.branch, "closed"), (6, third.branch, "merged", 9))
         self.tasks(f"- [x] One. <!-- workq:{first.task} -->")
         details = self.show(first.task)
@@ -214,9 +215,7 @@ class ShowTest(ShowingTest):
         claim = self.submit("One.", 1)
         path = f".workq/claims/{claim.task}.json"
         self.push("work-queue", path, "{broken")
-        git(self.repo, "rm", "--quiet", path)
-        git(self.repo, "commit", "--quiet", "-m", "Delete a record")
-        git(self.repo, "push", "--quiet", "origin", "HEAD:refs/heads/work-queue")
+        self.push("work-queue", path, None)
         self.pulls((1, claim.branch, "merged", 9))
         details = self.show(claim.task)
         self.assertEqual((details.state, details.text, details.unreadable), ("finished", "One.", 1))

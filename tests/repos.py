@@ -86,18 +86,24 @@ def copy_prepared(prepare, root):
 def commit_file(remote, branch, path, content):
     """Commit one file straight to a branch of a bare repo, starting the branch if it is new.
 
+    The file is deleted if `content` is None.
     It stands for somebody else's push: no clone has the commit until it fetches, and no hook runs.
     Returns the commit.
     """
     ref = f"refs/heads/{branch}"
     # Were the branch packed instead, Git would refuse to replace it with an unrelated commit.
     parent = f"from {ref}^0\n" if (Path(remote) / ref).exists() else ""
-    message, data = f"Edit {path}".encode(), content.encode()
+    message = f"Edit {path}".encode()
+    if content is None:
+        change = f"D {path}\n".encode()
+    else:
+        data = content.encode()
+        change = f"M 100644 inline {path}\ndata {len(data)}\n".encode() + data + b"\n"
     stream = b"".join((
         f"commit {ref}\nmark :1\n".encode(),
         f"committer test <test@example.invalid> {int(time.time())} +0000\n".encode(),
         f"data {len(message)}\n".encode(), message, b"\n", parent.encode(),
-        f"M 100644 inline {path}\ndata {len(data)}\n".encode(), data, b"\nget-mark :1\n"))
+        change, b"get-mark :1\n"))
     return subprocess.run(["git", "-C", str(remote), "fast-import", "--quiet"], input=stream,
                           check=True, capture_output=True).stdout.decode().strip()
 

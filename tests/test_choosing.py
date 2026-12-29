@@ -67,7 +67,7 @@ class ChoosingTest(unittest.TestCase):
         self.addCleanup(path.stop)
 
     def push(self, branch, path, content):
-        """Put one file on a branch of the remote, starting the branch if it is new.
+        """Put one file on a branch of the remote, or delete it if `content` is None.
 
         The clone does not have the commit until it fetches it.
         """
