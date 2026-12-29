@@ -91,7 +91,7 @@ class _Box:
                         break
             parts.append(part)
         text = _collapse("\n".join(reversed(parts)))
-        return Task(self.heading, text, self.checked, task_id, self.line, self._needs())
+        return Task(self.heading, text, self.checked, task_id, self.line, needs=self._needs())
 
     def _needs(self):
         found = []

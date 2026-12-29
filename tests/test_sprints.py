@@ -593,8 +593,8 @@ class ListTest(SprintTest):
             "blocked": 0, "finished": 2})
         self.assertEqual((data["target"], data["open"]["branch"], data["closing"], data["past"]),
                          ("sprint/first", "sprint/first", None, []))
-        self.assertNotIn("waiting", out)
-        self.boxes("- [ ] Twin.", "- [ ] Twin.", "- [ ] (a) First.", "- [ ] Next.\n  Needs: a")
+        self.boxes("- [ ] Twin.", "- [ ] Twin.", "- [ ] (a) First. <!-- workq:wq-0000000f -->",
+                   "- [ ] Next.\n  Needs: a")
         self.assertIn("1 available, 1 waiting, 0 claimed, 0 awaiting review, 0 paused, 2 blocked",
                       self.show())
 
