@@ -292,6 +292,24 @@ class SendTest(EndpointTest):
         self.assertEqual(self.cost(completion("gpt-4o-mini", usage=usage(prompt_tokens_details={})),
                                    model="openai/gpt-4o-mini"), Decimal("0.003"))
 
+    def test_bifrost_counts_cache_writes_by_lifetime(self):
+        # The form that Bifrost gives them in, with zeros for what it does not know.
+        details = {"cached_read_tokens": 0, "cached_write_tokens": 300, "cached_tokens": 0,
+                   "cache_write_tokens": 300, "cached_write_token_details": {
+                       "cached_write_tokens_5m": 100, "cached_write_tokens_30m": 200,
+                       "cached_write_tokens_1h": 0, "cached_write_tokens_12h": 0}}
+        self.assertEqual(self.cost(completion(usage=usage(prompt_tokens_details=details))),
+                         self.cost(completion(written=300)))
+        details["cached_write_token_details"]["cached_write_tokens_1h"] = 1
+        self.assert_no_cost(completion(usage=usage(prompt_tokens_details=details)),
+                            "cached_write_tokens_1h")
+
+    def test_the_key_is_not_repeated_from_a_reply(self):
+        for answer in (completion(service_tier=KEY), completion(KEY),
+                       completion(usage=usage(completion_tokens=KEY)),
+                       completion(usage=usage(prompt_tokens_details={KEY: 1}))):
+            self.assert_no_cost(answer, r"\[API key\]")
+
     def test_a_long_prompt_costs_more_from_the_first_token(self):
         long = {**HELLO, "messages": [{"role": "user", "content": "x" * 25_000}]}
         for prompt, times in ((20_000, 1), (20_001, 2)):

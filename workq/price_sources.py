@@ -17,8 +17,10 @@ adapter needs, but names models as people do. The IDs come from the documented f
 name, major and minor version, with a dated ID as well for models before 4.6:
 https://platform.claude.com/docs/en/about-claude/models/model-ids-and-versions
 
-**OpenAI.** Read on 2026-12-29. Its documentation has no list of prices meant for programs, so the
-reader uses the Markdown form of the pricing page. It takes the Standard prices of the flagship
+**OpenAI.** Checked on 2026-12-29 for prices meant for programs. The Models API gives only an ID,
+a date and an owner (https://developers.openai.com/api/reference/resources/models/methods/list), and
+the index at https://developers.openai.com/llms.txt lists nothing else. So the reader uses the
+Markdown form of the pricing page. It takes the Standard prices of the flagship
 models and nothing else on that page. A dash means that there is no such price. A model without one
 for cached input charges it as input, and models before GPT-5.6 have "no additional cache-write
 charge": https://developers.openai.com/api/docs/guides/prompt-caching
@@ -231,11 +233,14 @@ _OPENAI_RATES = ("input", "output", "cached_input", "cache_write")
 _OPENAI_MODEL = re.compile(r"(gpt-[a-z0-9.-]+)(?: \(<(\d+)K context length\))?")
 _OPENAI_LONG_RULE = re.compile(
     r"^For models and service tiers with \*\*Long\*\* rates, use \*\*Short\*\* for requests with "
-    r"up to ([\d,]+) input tokens, including cached input\. Above ([\d,]+) input tokens, Long rates "
-    r"apply to all input and output tokens in that request\.$", re.MULTILINE)
+    r"up to ([\d,]+) input tokens, including cached input\. Above ([\d,]+) input tokens, Long "
+    r"rates apply to all input and output tokens in that request\.$", re.MULTILINE)
 _OPENAI_REGIONAL = re.compile(
     r"^Regional processing \(data residency\) adds (\d+)% for models released on or after "
-    r"[A-Z][a-z]+ \d+, \d{4}\. ", re.MULTILINE)
+    r"[A-Z][a-z]+ \d+, \d{4}\. FedRAMP adds \d+%\. For \S+ \w+, the total premium is \d+% when "
+    r"both apply\. \[Private Inference\]\(\S+\) \(alpha\) adds \d+% to standard token rates and uses "
+    r"confidential computing to help protect prompts and responses during processing\.$",
+    re.MULTILINE)
 # What may stand beside the two tables. Anything else could be a condition on their prices.
 _OPENAI_BESIDE = re.compile(
     r"|Fast|<a id=\"[\w-]+\"></a>|For GPT.*, model token rates for \[eligible background requests\]"
@@ -247,7 +252,8 @@ def parse_openai(text):
     """Read the Standard prices of the flagship models from the pricing page.
 
     The page says which models regional processing costs more for by their release dates, which it
-    does not give. So all of them get the multiplier.
+    does not give. So all of them get the multiplier. The surcharges for FedRAMP and for Private
+    Inference are left out: both need an arrangement with OpenAI.
     """
     text = text.replace("\r\n", "\n")
     limits = _OPENAI_LONG_RULE.findall(text)
@@ -310,7 +316,8 @@ _CATALOG_RATES = {"input_cost_per_token": "input", "output_cost_per_token": "out
                   "input_cost_per_token_cache_hit": "cached_input",
                   "cache_creation_input_token_cost": "cache_write"}
 _CATALOG_RATE = re.compile(rf"({'|'.join(_CATALOG_RATES)})(?:_above_(\d+)k_tokens)?")
-# The endpoint could be in a region. The reply does not say, so the highest of these applies.
+# The endpoint could be in a region. The reply does not say, so the highest of these applies. They are
+# not added up, although for some models a FedRAMP endpoint in a region costs both.
 _CATALOG_REGIONAL = {"regional_processing_uplift_multiplier_us", "fedramp_uplift_multiplier",
                      "regional_processing_uplift_multiplier_eu", "inference_geo_us_multiplier",
                      "regional_endpoint_uplift_multiplier"}
@@ -345,7 +352,7 @@ _KNOWN_CATALOG_NOTE = re.compile(
 
 
 def parse_bifrost(text, models):
-    """Read the prices of `models` from Bifrost's catalog. Any that it does not have are left out."""
+    """Read the prices of `models` from Bifrost's catalog, leaving out any that it does not have."""
     try:
         # Decimal keeps every digit. A float could be a little less than what was published.
         data = json.loads(text, parse_float=Decimal, parse_int=Decimal, parse_constant=_no_constant,
@@ -368,7 +375,7 @@ def parse_bifrost(text, models):
                 raise Unrecognized(f"the catalog lists {name} twice")
             try:
                 found[name] = _catalog_price(entry)
-            except ValueError as error:
+            except (ValueError, TypeError, AttributeError) as error:
                 raise Unrecognized(f"{name}: {error}. Its price can be set by hand") from error
     return found
 

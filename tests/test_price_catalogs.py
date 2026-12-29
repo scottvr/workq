@@ -88,6 +88,7 @@ class OpenAIPageTest(unittest.TestCase):
             "a rule for long prompts that differs": edited("Above 272,000", "Above 200,000"),
             "no rule for long prompts": edited("use **Short** for", "Short is for"),
             "a lower price for long prompts": edited("$0.20 | $0.75", "$0.01 | $0.75"),
+            "another surcharge": edited("FedRAMP adds 10%.", "FedRAMP adds 10%. Mondays add 5%."),
             "other terms for regional processing": edited("adds 10% for models",
                                                            "adds a fee for models"),
         }.items():
@@ -170,6 +171,9 @@ class CatalogTest(unittest.TestCase):
                                                "output_cost_per_token_above_200k_tokens": 1e-7},
             "a higher price at night": {"off_peak_cost_multiplier": 1.5},
             "another option": {"provider_specific_entry": {"moon": 1.1}},
+            "scheduled prices in another form": {"scheduled_pricing": {"input_cost_per_token": 1}},
+            "scheduled prices that are words": {"scheduled_pricing": ["soon"]},
+            "scheduled prices that are a number": {"scheduled_pricing": 1},
             "a note on a promotion": {"comment": "These are promotional rates."},
             "a guess": {"metadata": {"notes": "Released in May. PROVISIONAL: same as last year."}},
         }.items():

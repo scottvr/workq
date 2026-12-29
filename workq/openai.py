@@ -66,6 +66,7 @@ cannot know that it:
 - charges more than its catalog, or than the price set by hand, without reporting a cost
 - tried several times and was billed for the attempts that failed, or ran out of time
 - made other paid calls for the request, such as embeddings for a cache, or guardrails
+- reports 0 cache writes because the provider did not say. Bifrost does not tell those apart
 - added text or tools of its own. More than fits the bound raises BoundExceeded.
 
 Set limits at the gateway and at the provider as well.
@@ -93,8 +94,9 @@ OPTIONAL_RATES = {"cached_input", "cache_write"}
 _GLOBAL_HOST = "api.openai.com"
 _TIER = "default"
 # No gateway tool may be added to a request: tools add input, and Bifrost can run some by itself and
-# call the model again. A name that no client or tool has leaves none. The pages also say that an
-# empty value does, but an empty header is easily lost on the way.
+# call the model again. The pages say that an empty value leaves none, but an empty header is easily
+# lost on the way. Bifrost reads an empty value as a name that nothing has, so this does the same:
+# https://github.com/maximhq/bifrost/blob/main/transports/bifrost-http/lib/ctx.go
 _BIFROST_HEADERS = {"x-bf-mcp-include-clients": "workq-none",
                     "x-bf-mcp-include-tools": "workq-none",
                     "x-bf-prompt-cache-auto-inject": "false"}
@@ -116,7 +118,11 @@ _DATE = re.compile(r"-(?:\d{4}-\d{2}-\d{2}|\d{8})")
 # The counts in `usage` that have a price. Any other that is not 0 has none.
 _CACHED = ("cached_tokens", "cached_read_tokens")  # OpenAI's name and Bifrost's
 _WRITTEN = ("cache_write_tokens", "cached_write_tokens")
-_PROMPT_COUNTS = {"text_tokens", "cache_write_tokens_details", *_CACHED, *_WRITTEN}
+# Writes by lifetime, and the lifetimes that the price of a write is for. Bifrost's names are in
+# https://github.com/maximhq/bifrost/blob/main/core/schemas/chatcompletions.go
+_LIFETIMES = {"cache_write_tokens_details": {"ttl_30m_tokens"},
+              "cached_write_token_details": {"cached_write_tokens_5m", "cached_write_tokens_30m"}}
+_PROMPT_COUNTS = {"text_tokens", *_LIFETIMES, *_CACHED, *_WRITTEN}
 _OUTPUT_COUNTS = {"text_tokens", "reasoning_tokens", "accepted_prediction_tokens",
                   "rejected_prediction_tokens"}
 
@@ -178,6 +184,8 @@ class OpenAIAdapter(Adapter):
         except (ValueError, LookupError, TypeError, AttributeError) as error:
             raise ApiError("the reply is not a completion that can be priced: "
                            + self._scrub(repr(error))) from None
+        except ApiError as error:
+            raise ApiError(self._scrub(str(error))) from None
         return Reply(message, message["usage"], cost)
 
     def _body(self, request):
@@ -228,9 +236,8 @@ class OpenAIAdapter(Adapter):
                 price = next(filter(None, map(self._price, self._names(provider, model))), None)
                 if price is None:
                     name = model if provider is None else f"{model} from {provider}"
-                    raise ApiError(self._scrub(
-                        f"the reply names the model {name}, which has no known price for "
-                        f"{self.provider}. {self.model} was asked for"))
+                    raise ApiError(f"the reply names the model {name}, which has no known price "
+                                   f"for {self.provider}. {self.model} was asked for")
                 found.append(price)
         return found
 
@@ -263,8 +270,9 @@ def _tokens_cost(price, usage):
     unpriced = [name for given, known in ((details, _PROMPT_COUNTS),
                                           (output_details, _OUTPUT_COUNTS))
                 for name, count in given.items() if name not in known and _any_count(count)]
-    lifetimes = details.get("cache_write_tokens_details") or {}
-    unpriced += [name for name, count in lifetimes.items() if name != "ttl_30m_tokens" and count]
+    unpriced += [name for holder, known in _LIFETIMES.items()
+                 for name, count in (details.get(holder) or {}).items()
+                 if name not in known and _any_count(count)]
     if unpriced:
         raise ApiError(f"the reply counts tokens that have no known price: {', '.join(unpriced)}")
     prompt, output = _count(usage["prompt_tokens"]), _count(usage["completion_tokens"])
