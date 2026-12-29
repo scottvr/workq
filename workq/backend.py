@@ -37,6 +37,22 @@ class Unsettled(Exception):
         self.reply = reply
 
 
+class BoundExceeded(Exception):
+    """The call cost more than its bound, so the adapter's prices or its bound are wrong.
+
+    The cost is recorded and counts towards the caps. Stop calling this adapter until it is fixed,
+    because its other bounds cannot be trusted either. `reply` is what came back, or None if the
+    call failed.
+    """
+
+    def __init__(self, reservation, cost, *, usage=None, reply=None):
+        super().__init__(f"the call cost ${cost}, more than its bound of ${reservation.bound}")
+        self.reservation = reservation
+        self.cost = cost
+        self.usage = usage
+        self.reply = reply
+
+
 @dataclass(frozen=True)
 class Reply:
     """What came back. `usage` is what the provider reported, as a JSON-serializable value."""
@@ -89,24 +105,28 @@ class Backend:
         """Send `request` and return the Reply.
 
         CannotBound and OverCap mean that the request was declined. CallFailed means that it
-        failed at a known cost, now settled. Unsettled means that it may have been billed. Any other
-        Exception, such as a LedgerError, was raised before anything was sent.
+        failed at a known cost, now settled. BoundExceeded means that it cost more than was
+        reserved, also settled. Unsettled means that it may have been billed. Any other Exception,
+        such as a LedgerError, was raised before anything was sent.
         """
         reservation = self.ledger.reserve(usd=self.adapter.bound(request), **self._context)
         # From here on, only a cost the adapter vouches for may close the reservation.
-        reply = None
+        reply = failure = None
         try:
             try:
                 reply = self.adapter.send(request)
-            except CallFailed as failure:
-                self.ledger.settle(reservation.id, failure.cost, usage=failure.usage)
-                raise
-            self.ledger.settle(reservation.id, reply.cost, usage=reply.usage)
-        except CallFailed:
-            raise
+            except CallFailed as error:
+                failure = error
+            result = reply if failure is None else failure
+            self.ledger.settle(reservation.id, result.cost, usage=result.usage)
         except Exception as error:
             raise Unsettled(f"reservation {reservation.id} of ${reservation.bound} stays open: "
                             f"{error!r}", reservation, reply) from error
+        if Decimal(result.cost) > reservation.bound:
+            raise BoundExceeded(reservation, result.cost, usage=result.usage,
+                                reply=reply) from failure
+        if failure is not None:
+            raise failure
         return reply
 
 

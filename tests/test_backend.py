@@ -9,7 +9,8 @@ from decimal import Decimal
 from pathlib import Path
 from unittest import mock
 
-from workq.backend import Backend, CallFailed, CannotBound, FakeAdapter, Reply, Unsettled
+from workq.backend import (Backend, BoundExceeded, CallFailed, CannotBound, FakeAdapter, Reply,
+                           Unsettled)
 from workq.ledger import Ledger, LedgerError, OverCap
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -157,6 +158,30 @@ class FailureTest(BackendTest):
         reply = Reply("hi", None, 1)
         with mock.patch.object(self.ledger, "settle", side_effect=LedgerError("disk full")):
             self.assertIs(self.assert_unsettled(reply).reply, reply)
+
+
+class BoundExceededTest(BackendTest):
+    def test_a_cost_above_the_bound_is_recorded_and_raised(self):
+        reply = Reply("hi", {"output_tokens": 9}, "1.000001")
+        with self.assertRaises(BoundExceeded) as caught:
+            self.call(FakeAdapter(1, reply))
+        self.assertIs(caught.exception.reply, reply)
+        self.assertEqual((caught.exception.cost, caught.exception.usage),
+                         ("1.000001", {"output_tokens": 9}))
+        self.assertEqual(self.costs(), [Decimal("1.000001")])
+        self.assert_declined(OverCap, 1, task_cap=2)
+
+    def test_a_failure_above_the_bound_is_recorded_and_raised(self):
+        failure = CallFailed("cut off", cost=2)
+        with self.assertRaises(BoundExceeded) as caught:
+            self.call(FakeAdapter(1, failure))
+        self.assertIs(caught.exception.__cause__, failure)
+        self.assertIsNone(caught.exception.reply)
+        self.assertEqual(self.costs(), [2])
+
+    def test_a_cost_equal_to_the_bound_is_fine(self):
+        self.call(FakeAdapter("0.0000001", Reply("hi", None, "0.0000001")))
+        self.call(FakeAdapter(1, Reply("hi", None, "1.00")))
 
 
 class CapTest(BackendTest):
