@@ -1,0 +1,16 @@
+{
+  "task": "wq-dfa51748",
+  "state": "claimed",
+  "heading": [
+    "Spending"
+  ],
+  "text": "Make tool loops affordable to bound. A request that sends thinking back is now bounded by the model's whole context window, about $4.40 a call on Opus 5.6, so no tool loop fits a small per-task cap. In `workq/anthropic.py`, bound returned thinking by the output tokens billed for the reply it came from, which the adapter already saw, and fall back to the context window for thinking it cannot trace to such a reply. Support prompt caching too, with cache writes and reads bounded and priced, because a tool loop resends its history on every call. Take the rules from Anthropic's current official documentation, link each page with the date you read it, and explain why each bound still holds. Tests use a local HTTP server and include a tool loop of several turns under a $0.75 cap. Do not look for a real key or call the real API.",
+  "base": "96366abb7aaebf8fb40f4298e06ec2a85ee566fa",
+  "worker": "sim-c",
+  "attempt": "at-ae32748a",
+  "branch": "workq/wq-dfa51748/at-ae32748a",
+  "expires_at": "2026-12-29T17:58:43Z",
+  "deadline": "2026-12-29T20:58:43Z",
+  "pr": null,
+  "reason": null
+}
