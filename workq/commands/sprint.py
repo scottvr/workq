@@ -6,7 +6,7 @@ from workq.claims import TIME_FORMAT, Queue
 from workq.commands import reporting_errors, text
 from workq.github import PullRequests, Repo
 from workq.sprints import close_sprint, list_sprints, open_sprint
-from workq.status import BLOCKED
+from workq.status import BLOCKED, WAITING
 
 UNFINISHED = 3
 
@@ -90,9 +90,9 @@ def _refuse_list_options(args):
 def _show_sprints(sprints):
     if sprints.open:
         print(f"open: {_opened(sprints.open)}")
-        # Every task is in one of these. Being blocked is rare, so it shows only when it happens.
+        # Every task is in one of these. Few sprints have waiting or blocked ones.
         print("  " + ", ".join(f"{count} {state}" for state, count in sprints.open.tasks.items()
-                               if count or state != BLOCKED))
+                               if count or state not in (WAITING, BLOCKED)))
     elif not (sprints.closing or sprints.past):
         print("there has never been a sprint")
     else:

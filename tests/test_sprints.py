@@ -589,12 +589,14 @@ class ListTest(SprintTest):
         self.assertNotIn("past", out)
         data = self.show("--json")
         self.assertEqual(data["open"]["tasks"], {
-            "available": 3, "claimed": 1, "awaiting review": 1, "paused": 1, "blocked": 0,
-            "finished": 2})
+            "available": 3, "waiting": 0, "claimed": 1, "awaiting review": 1, "paused": 1,
+            "blocked": 0, "finished": 2})
         self.assertEqual((data["target"], data["open"]["branch"], data["closing"], data["past"]),
                          ("sprint/first", "sprint/first", None, []))
-        self.boxes("- [ ] Twin.", "- [ ] Twin.")
-        self.assertIn("2 blocked", self.show())
+        self.assertNotIn("waiting", out)
+        self.boxes("- [ ] Twin.", "- [ ] Twin.", "- [ ] (a) First.", "- [ ] Next.\n  Needs: a")
+        self.assertIn("1 available, 1 waiting, 0 claimed, 0 awaiting review, 0 paused, 2 blocked",
+                      self.show())
 
     def test_a_closing_sprint_says_what_it_is_waiting_for(self):
         claim = self.hold("One.", target="sprint/first")

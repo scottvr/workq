@@ -16,7 +16,8 @@ from datetime import datetime
 from workq.claims import CONFIG, TIME_FORMAT, ClaimsError, LostRace, NotAvailable
 from workq.completed import MOVED, TASKS, move_finished, report_kept
 from workq.github import GitHubError
-from workq.status import AVAILABLE, BLOCKED, CLAIMED, IN_REVIEW, PAUSED, read_status
+from workq.status import (AVAILABLE, BLOCKED, CLAIMED, IN_REVIEW, PAUSED, WAITING,
+                          read_status)
 from workq.tasks import parse_tasks
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -250,7 +251,8 @@ def _count_tasks(queue, pulls, snapshot, branch):
     claimed from the sprint, because the branch starts with those finished before it.
     """
     status = read_status(queue, pulls, snapshot=snapshot)
-    counts = dict.fromkeys((AVAILABLE, CLAIMED, IN_REVIEW, PAUSED, BLOCKED, "finished"), 0)
+    counts = dict.fromkeys((AVAILABLE, WAITING, CLAIMED, IN_REVIEW, PAUSED, BLOCKED,
+                            "finished"), 0)
     for entry in status.tasks:
         counts[entry.state] += 1
     for task in parse_tasks(queue.read_file(status.base, TASKS)):

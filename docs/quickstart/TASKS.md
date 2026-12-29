@@ -1,6 +1,6 @@
 # Tasks
 
-Unchecked boxes are work this project wants. A box is checked by the pull request that does the work, and counts once that is merged. Workers pick an available box at random, so every unchecked box must be workable on its own, in any order.
+Unchecked boxes are work this project wants. A box is checked by the pull request that does the work, and counts once that is merged. Workers pick an available box at random. If a task depends on others, start each of those with a name in parentheses, such as `(reader)`, and give the task a line of its own that lists them, such as `Needs: reader, fixtures`. It waits until they are merged. Every other box must be workable on its own, in any order.
 
 Write the outcome, and how a reviewer can tell it was achieved. Leave a blank line between boxes. To reword a task somebody has already claimed, talk to them first.
 

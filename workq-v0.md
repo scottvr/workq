@@ -22,7 +22,7 @@ Example:
 - [ ] Preserve empty fields at the end of a record.
 ```
 
-Read completion status from the default branch. An unchecked box can be available, claimed, or awaiting review. A checked box means the project accepted the result. A worker checks (replaces the space with an 'x') the box in the same PR that delivers the code, test, report, or benchmark. It can propose newly discovered work by adding an unchecked box to that PR. A follow-up becomes eligible when it lands on the default branch.
+Read completion status from the default branch. An unchecked box can be available, waiting for other tasks, claimed, or awaiting review. A checked box means the project accepted the result. A worker checks (replaces the space with an 'x') the box in the same PR that delivers the code, test, report, or benchmark. It can propose newly discovered work by adding an unchecked box to that PR. A follow-up becomes eligible when it lands on the default branch.
 
 ```sh
 workq worker --repo owner/project --daily-usd 3 --per-task-usd 0.75
@@ -30,6 +30,8 @@ workq status
 ```
 
 The worker polls GitHub, picks an eligible task at random, and runs one attempt at a time. Status runs in a clone of the repo, like the claim commands, and joins the target branch's checkboxes, live claims, and submitted PRs. An add command is optional. Editing Markdown must always suffice.
+
+**Tasks that need others.** Every eligible task can be worked on by itself, in any order. One that depends on others lists them on a line that starts with `Needs:`, by the name in parentheses at the start of their text or by ID. It becomes eligible when all of them are finished on the target branch, whoever did them. The rules are in [docs/CLAIMS.md](docs/CLAIMS.md#tasks-that-need-other-tasks).
 
 **One command per job.** When a person has to take several steps to start or finish something in workq, those steps belong in a single command where possible. It checks what it needs before changing anything, and running it again after a failure finishes the job without repeating work.
 
@@ -51,17 +53,17 @@ Give each task a stable ID carried in a trailing HTML comment. To support ordina
 
 ## Sprints
 
-A sprint is a batch of independent tasks that reaches the default branch as one pull request. The maintainer can review the finished batch as a whole, and unfinished work stays off the default branch.
+A sprint is a batch of tasks that reaches the default branch as one pull request. The maintainer can review the finished batch as a whole, and unfinished work stays off the default branch.
 
 - **The target branch** is where workers read `TASKS.md`, take their base commit, and send their pull requests. `.workq/config.json` on `work-queue` names it: `{"target": "sprint/first"}`. Without that file, the target is the default branch. A `target` of `null` offers no work.
 - **One at a time.** There is one target, so a new sprint opens only after the last one has closed: nothing is still claimed or submitted on it, and its pull request, if it has one, is merged or closed. If the maintainer closed it without merging, the next sprint starts without that work.
 - **Opening.** `workq sprint open NAME` creates `sprint/NAME` from the default branch, protects it the same way, and sets the target. A name is used once. Protection by rulesets is not copied: if one covers the default branch but not `sprint/NAME`, the command stops and says so. The maintainer then publishes the sprint's tasks to its `TASKS.md`.
-- **During.** A claim records its target, so an attempt finishes against the branch it started from even if the target changes. A proposed follow-up joins the sprint when its pull request is merged, if it can be worked on its own. Otherwise the maintainer holds it for a later sprint.
+- **During.** A claim records its target, so an attempt finishes against the branch it started from even if the target changes. A proposed follow-up joins the sprint when its pull request is merged. If it depends on tasks that are not finished, it has to list them.
 - **Closing.** `workq sprint close` sets the target to `null` so that nothing new is claimed, and lists what is still claimed or submitted. A paused task does not hold it up. Once nothing is left, it merges the sprint and the default branch on a separate branch, `sprint-close/NAME`, moves the finished tasks to `COMPLETED.md`, runs the repo's tests on the result, and opens the pull request to the default branch from there. The sprint branch is protected like the default branch, so the merge cannot be pushed to it. If the two conflict, the maintainer merges the default branch into the sprint through a pull request and runs the command again. Merging the final pull request is the maintainer's decision. The test command is given as `--test COMMAND` and is never read from the repo or the queue, because it runs on the maintainer's machine. Unchecked boxes stay in `TASKS.md` for the next sprint.
 - **Listing.** `workq sprint` shows the open sprint with how many of its tasks are in each state, a closing one with what it is waiting for, and past ones with their pull requests. Which sprints there were comes from the history of `.workq/config.json`, because a sprint with nothing to deliver has no pull request. A finished task counts toward the sprint it was claimed from.
 - **Editing tasks.** While a sprint is open, its tasks are edited only on its own branch. Changing or adding beside them on the default branch conflicts when the sprint is delivered. Ideas for later go in a separate section on the default branch, where workers will not claim them.
 
-Work that depends on the current sprint waits for the next one. Until the first sprint opens, everything targets the default branch.
+Work that depends on a task in the current sprint can be in the same sprint, if it lists that task as needed. Work that depends on the sprint as a whole waits for the next one. Until the first sprint opens, everything targets the default branch.
 
 ## Finished tasks
 
@@ -89,7 +91,7 @@ Reported costs are kept only on `work-queue`, never on the default branch or in 
 
 ## Construction plan
 
-`TASKS.md` is the live list. These are the tasks in the order they can be published. A stage goes into `TASKS.md` when everything it needs has been merged, and individual tasks can go earlier if their own prerequisites are in. Stage 1 is already there. Use a fake backend for coordination and spend tests.
+`TASKS.md` is the live list. These are the tasks in the order they can be published. A stage goes into `TASKS.md` when everything it needs has been merged, and individual tasks can go earlier if their own prerequisites are in, or are in `TASKS.md` too and listed as needed. Stage 1 is already there. Use a fake backend for coordination and spend tests.
 
 **Stage 1: independent pieces.** Read tasks from Markdown. Read and change claim records. Reserve spending before it happens.
 
@@ -98,7 +100,7 @@ Reported costs are kept only on `work-queue`, never on the default branch or in 
 - Edit TASKS.md: check a box, add an ID comment, or insert a follow-up beneath a task, leaving every other byte unchanged. Needs the task reader.
 - `workq claim`, `renew`, `pause` and `release`, including the target branch described under Sprints. `claim` applies the selection rules in `docs/CLAIMS.md`, including duplicates, expired claims with an open PR, and records that lost their box. Needs the task reader and claims.
 - The backend interface and a fake backend. Every call goes through the ledger, and a call that cannot be bounded is declined. Needs the ledger.
-- `workq status`: which unchecked tasks are available, running, awaiting review, or paused, and why. Needs the claim commands.
+- `workq status`: which unchecked tasks are available, waiting, running, awaiting review, or paused, and why. Needs the claim commands.
 
 **Stage 3: one complete attempt.**
 

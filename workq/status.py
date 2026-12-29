@@ -14,6 +14,7 @@ AVAILABLE = "available"
 CLAIMED = "claimed"
 IN_REVIEW = "awaiting review"
 PAUSED = "paused"
+WAITING = "waiting"  # for other tasks that it needs
 BLOCKED = "blocked"  # the maintainer has to settle something before anyone can claim it
 
 
@@ -64,6 +65,8 @@ def read_status(queue, pulls, now=None, snapshot=None):
         reason = reasons.get(task.line)
         if reason is None:
             status.tasks.append(Entry(AVAILABLE, _why_free(claim), task, claim))
+        elif task.line in found.waiting:
+            status.tasks.append(Entry(WAITING, reason, task, claim))
         elif claim is None or task.line in found.unclear:
             status.tasks.append(Entry(BLOCKED, reason, task, claim))
         else:
