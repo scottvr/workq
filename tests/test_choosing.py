@@ -88,12 +88,13 @@ class ChoosingTest(unittest.TestCase):
         log = self.bin / "gh.log"
         return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 
-    def hold(self, text, *, task=None, expired=False, target="trunk", worker="bob", now=None):
+    def hold(self, text, *, task=None, expired=False, target="trunk", worker="bob", base=BASE,
+             now=None):
         """Write a new claim, by default as bob, whatever TASKS.md and the queue say."""
         now = (LONG_AGO if expired else now or datetime.now(timezone.utc)).replace(microsecond=0)
         task, attempt = task or f"wq-{secrets.token_hex(4)}", f"at-{secrets.token_hex(4)}"
         return self.write(Claim(
-            task=task, state="claimed", heading=("Work",), text=text, base=BASE, worker=worker,
+            task=task, state="claimed", heading=("Work",), text=text, base=base, worker=worker,
             attempt=attempt, branch=f"workq/{task}/{attempt}", expires_at=now + DEFAULT_LEASE,
             deadline=now + DEFAULT_DEADLINE, target=target))
 

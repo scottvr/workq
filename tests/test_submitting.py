@@ -8,7 +8,6 @@ from unittest import mock
 
 from tests import test_choosing
 from tests.repos import git
-from tests.test_choosing import LONG_AGO
 from workq import cli, submitting
 from workq.claims import LostRace, Queue
 from workq.github import GitHubError, PullRequests
@@ -58,9 +57,8 @@ class SubmittingTest(test_choosing.ChoosingTest):
     def start(self, *, target="trunk", expired=False, text=TEXT, box=None):
         """Claim a task as bob and commit some work for it in the clone."""
         base = self.tasks(box or f"- [ ] {text}", "- [ ] Another task.", branch=target)
-        self.claim = self.queue.claim(
-            self.queue.load(), ["Work"], text, base, "bob", target=target,
-            task=box and box.split("workq:")[1][:11], now=LONG_AGO if expired else None)
+        self.claim = self.hold(text, task=box and box.split("workq:")[1][:11], expired=expired,
+                               target=target, base=base)
         git(self.repo, "fetch", "--quiet", "origin", target)
         git(self.repo, "checkout", "--quiet", "-b", self.claim.branch, base)
         self.work("parser.py")
