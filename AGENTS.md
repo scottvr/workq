@@ -2,7 +2,11 @@
 
 - Python 3.11 or later, standard library only. Shell out to `git` and `gh` for repository and
   GitHub operations. Adding a dependency is the maintainer's decision.
-- Run the tests from the repo root: `python3 -m unittest discover -s tests -t .`
+- Run the tests from the repo root: `python3 -m tests.parallel`. It uses one process per CPU, or as
+  many as `-j` says, and fails unless every test runs and passes, so it also fails on a skipped
+  test. `python3 -m unittest discover -s tests -t .` runs the same tests in one process.
+- Starting `git` takes most of the test time. Start from a prepared repo and set the scene with the
+  helpers in `tests/repos.py`, and run other `git` commands only for what the test checks.
 - Run the CLI from a checkout without installing it: `python3 -m workq --help`
 - Tests need no network, credentials, or model calls. Use a local bare repo as the remote, set a
   Git identity inside each test repo, and use the fake backend for anything that would cost money.
