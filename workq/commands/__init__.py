@@ -8,6 +8,7 @@ import functools
 import sys
 
 from workq.claims import MAINTAINER, ClaimsError, LostRace, Queue, retrying
+from workq.github import GitHubError
 
 
 def reporting_errors(run):
@@ -16,7 +17,7 @@ def reporting_errors(run):
     def wrapped(*args):
         try:
             return run(*args)
-        except ClaimsError as error:
+        except (ClaimsError, GitHubError) as error:
             print(f"workq: {error}", file=sys.stderr)
             return 1
     return wrapped

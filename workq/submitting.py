@@ -1,0 +1,170 @@
+"""Submit an attempt's result, by the rules under "Changing a record" in `docs/CLAIMS.md`.
+
+Each step first looks at whether it has been done, so after a failure anywhere the whole thing can
+be run again. What was done is read from the branch, GitHub and the record, never remembered.
+"""
+import os
+import re
+import subprocess
+
+from workq.claims import ClaimsError, GitError, Queue, retrying
+from workq.github import PullRequests
+from workq.tasks import add_id, check_box, parse_tasks
+
+TASKS = "TASKS.md"
+_TITLE_LIMIT = 100
+
+
+class NotReady(ClaimsError):
+    """The result cannot be submitted as things stand. Nothing was pushed or recorded."""
+
+
+def submit_task(repo, task, attempt, description, *, note=lambda message: None):
+    """Submit the result in the attempt's checkout at `repo`, and return the claim record.
+
+    `description` is the text of the pull request, to which the task and attempt IDs are added. It
+    is not used if the pull request is already open. `note` is told what was already done.
+    """
+    if not description.strip():
+        raise NotReady("the pull request needs a description")
+    queue = Queue(repo)
+    pulls = PullRequests(repo)
+    snapshot = queue.load()
+    claim = snapshot.claims.get(task)
+    recorded = claim and claim.attempt == attempt and claim.state == "submitted"
+    if not recorded:
+        claim = snapshot.held(task, attempt)
+    pull = _existing(pulls, claim)
+    if recorded:
+        note(f"{task} was already submitted as PR {claim.pr}; nothing was changed")
+        return claim
+    target = claim.target or queue.default_branch()
+    if pull and pull.base != target:
+        raise NotReady(f"PR {pull.number} goes to {pull.base}, but {task} was claimed from "
+                       f"{target}: the base of the pull request must be changed")
+    if pull and pull.state == "merged":
+        note(f"PR {pull.number} was already merged; only the record was missing")
+        return retrying(lambda: queue.submit(task, attempt, pull.number))
+
+    checkout = _Checkout(repo)
+    edited = checkout.check(claim)
+    _check_target(queue, claim, target)
+    checkout.finish_task(claim, edited)
+    checkout.push(claim.branch)
+    if pull:
+        note(f"PR {pull.number} was already open; its description was not changed")
+        number = pull.number
+    else:
+        queue.load().held(task, attempt)  # the push may have taken a while
+        number = pulls.create(claim.branch, target, _title(claim.text),
+                              _body(claim, description))
+    return retrying(lambda: queue.submit(task, attempt, number))
+
+
+def _existing(pulls, claim):
+    """Return the attempt's pull request, or None. Refuse if it was closed without merging."""
+    found = {pull.state: pull for pull in pulls.from_branch(claim.branch)}
+    pull = found.get("open") or found.get("merged") or found.get("closed")
+    if pull and pull.state == "closed":
+        raise NotReady(f"PR {pull.number} for {claim.task} was closed without merging, so another "
+                       "one was not opened: the maintainer must release or pause the task")
+    return pull
+
+
+def _check_target(queue, claim, target):
+    """Refuse unless the task still stands, unchecked and word for word, on its target branch."""
+    _, source = queue.read_branch(target, TASKS)
+    locator = (claim.heading, claim.text)
+    matches = [task for task in parse_tasks(source) if (
+        task.id == claim.task if task.id else (tuple(task.heading), task.text) == locator)]
+    where = f"{TASKS} on {target}"
+    if len(matches) != 1:
+        raise NotReady(f"{len(matches)} boxes in {where} match {claim.task}, not exactly one: "
+                       "the task may have been edited or removed since it was claimed")
+    if (tuple(matches[0].heading), matches[0].text) != locator:
+        raise NotReady(f"{claim.task} has changed in {where} since it was claimed")
+    if matches[0].checked:
+        raise NotReady(f"{claim.task} is already checked in {where}")
+
+
+class _Checkout:
+    """The working tree that holds an attempt's result."""
+
+    def __init__(self, repo):
+        self.top = os.fspath(repo)
+        self.top = self._git("rev-parse", "--show-toplevel").decode().removesuffix("\n")
+
+    def check(self, claim):
+        """Refuse a checkout that is not ready. Return whether TASKS.md has been edited but not
+        committed, which is how a failed commit leaves it."""
+        branch = self._run("symbolic-ref", "--quiet", "--short", "HEAD").stdout.decode().strip()
+        if branch != claim.branch:
+            raise NotReady(f"run this in the attempt's checkout: {self.top} is on "
+                           f"{branch or 'no branch'}, not {claim.branch}")
+        if self._git("rev-parse", "HEAD").decode().strip() == claim.base:
+            raise NotReady(f"{branch} has no commits, so there is nothing to submit")
+        if self._run("merge-base", "--is-ancestor", claim.base, "HEAD").returncode:
+            raise NotReady(f"{branch} does not contain {claim.base}, the commit it was claimed at")
+        done = _finished(self._git("cat-file", "blob", f"HEAD:{TASKS}"), claim)
+        changes = self._git("status", "--porcelain", "-z", "--untracked-files=normal").decode(
+            errors="replace")
+        if not changes:
+            return False
+        if changes in (f" M {TASKS}\0", f"M  {TASKS}\0"):
+            # Compare as Git would store them, whatever line endings the working tree uses.
+            if self._git("hash-object", "--", TASKS) == self._git("hash-object", "--stdin",
+                                                                  stdin=done):
+                return True
+        names = "\n".join(f"  {line}" for line in changes.split("\0") if line)
+        raise NotReady(f"commit or remove these changes first:\n{names}")
+
+    def finish_task(self, claim, edited):
+        """Check the box, add the ID, and commit that, unless it is there already."""
+        if not edited:
+            path = os.path.join(self.top, TASKS)
+            with open(path, "rb") as file:
+                before = file.read()
+            after = _finished(before, claim)
+            if after == before:
+                return
+            with open(path, "wb") as file:
+                file.write(after)
+        self._git("commit", "--quiet", "-m", f"Check off {claim.task}", "--", TASKS)
+
+    def push(self, branch):
+        self._git("push", "--quiet", "origin", f"HEAD:refs/heads/{branch}")
+
+    def _run(self, *args, stdin=b""):
+        return subprocess.run(["git", "-C", self.top, *args], input=stdin, capture_output=True,
+                              env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+
+    def _git(self, *args, stdin=b""):
+        result = self._run(*args, stdin=stdin)
+        if result.returncode != 0:
+            error = result.stderr.decode(errors="replace").strip()
+            raise GitError(f"git {args[0]} failed: {error}")
+        return result.stdout
+
+
+def _finished(content, claim):
+    """Return the bytes of a TASKS.md with the claimed task checked and carrying its ID."""
+    locator = claim.task, claim.heading, claim.text
+    try:
+        return add_id(check_box(content.decode(), *locator), *locator).encode()
+    except ValueError as error:
+        raise NotReady(f"cannot check the box in this checkout's {TASKS}: {error}") from error
+
+
+def _title(text):
+    """Return the first sentence of a task, which is what it is called."""
+    sentence = re.match(r".+?[.!?](?=\s|$)", text)
+    title = (sentence.group() if sentence else text).removesuffix(".")
+    return title if len(title) <= _TITLE_LIMIT else title[:_TITLE_LIMIT - 3] + "..."
+
+
+def _body(claim, description):
+    """Add each ID on a line of its own, unless the description has that line."""
+    lines = [line.strip() for line in description.splitlines()]
+    missing = [line for line in (f"Task: {claim.task}", f"Attempt: {claim.attempt}")
+               if line not in lines]
+    return "\n".join(missing) + ("\n\n" if missing else "") + description.strip() + "\n"
