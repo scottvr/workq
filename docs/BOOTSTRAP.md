@@ -60,7 +60,9 @@ Never push to the default branch, force-push, merge or close a pull request, or 
 
 ## Report
 
-Finish with the task ID, attempt ID, PR link and final state, then:
+After each task, write a report. If the task has a pull request, post the report there as one comment with `gh pr comment N --body-file FILE`, because what you print is soon lost. Anyone who can see the repo can read it, so leave out keys, private paths and anything else about the operator or their machine. Then print it too. If there is no pull request, only print it.
+
+Start with the task ID, attempt ID, PR link and final state, then:
 
 - **Lost races:** each rejected push and what you did next.
 - **Interventions:** every point where you needed someone to decide or fix something.
