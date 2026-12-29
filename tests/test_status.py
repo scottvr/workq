@@ -1,0 +1,274 @@
+"""`workq status`, against a local bare repo and a stand-in for `gh`."""
+import json
+import os
+from datetime import datetime, timedelta, timezone
+from unittest import mock
+
+from tests import test_choosing
+from tests.test_choosing import LONG_AGO, git
+from workq.github import PullRequests
+from workq.status import read_status
+
+START = datetime(2026, 1, 5, 12, tzinfo=timezone.utc)
+
+
+def at(time):
+    """Make Git commit at `time`."""
+    return mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": time.isoformat()})
+
+
+class StatusTest(test_choosing.ChoosingTest):
+    def status(self, now=None):
+        return read_status(self.queue, PullRequests(self.repo), now)
+
+    def states(self, entries):
+        return {entry.task.text: entry.state for entry in entries}
+
+    def show(self):
+        """Return what the command prints as text, after checking that it succeeds."""
+        code, out, err = self.workq("status")
+        self.assertEqual((code, err), (0, ""))
+        return out
+
+    def push_result(self, claim, time):
+        git(self.repo, "checkout", "--quiet", "--orphan", claim.attempt)
+        with at(time):
+            git(self.repo, "commit", "--quiet", "--allow-empty", "-m", "Work")
+        git(self.repo, "push", "--quiet", "origin", f"HEAD:refs/heads/{claim.branch}")
+
+
+class TaskStateTest(StatusTest):
+    def test_each_unchecked_task_has_its_state_and_reason(self):
+        self.tasks("- [x] Done.", "- [ ] New.", "- [ ] Released.", "- [ ] Submitted.",
+                   "- [ ] Paused.", "- [ ] Running.", "- [ ] Expired.")
+        claim = self.hold("Released.")
+        self.queue.release(claim.task, claim.attempt, "Not now.")
+        submitted = self.hold("Submitted.")
+        self.queue.submit(submitted.task, submitted.attempt, 12)
+        self.pulls((12, submitted.branch, "open"))
+        claim = self.hold("Paused.")
+        self.queue.pause(claim.task, claim.attempt, "Out of budget.")
+        self.hold("Running.")
+        self.hold("Expired.", expired=True)
+        status = self.status()
+        self.assertEqual(self.states(status.tasks), {
+            "New.": "available", "Released.": "available", "Submitted.": "awaiting review",
+            "Paused.": "paused", "Running.": "claimed", "Expired.": "available"})
+        reasons = {entry.task.text: entry.reason for entry in status.tasks}
+        self.assertIsNone(reasons["New."])
+        for text, part in {"Released.": "Not now.", "Submitted.": "PR 12",
+                           "Paused.": "Out of budget.", "Running.": "claimed by bob",
+                           "Expired.": "claim by bob has expired"}.items():
+            self.assertIn(part, reasons[text])
+        self.assertEqual((status.problems, status.elsewhere), ([], []))
+        self.assertLessEqual(len(self.gh_calls()), 1)
+
+    def test_an_expired_claim_with_an_open_pull_request_awaits_review(self):
+        self.tasks("- [ ] Expired.")
+        claim = self.hold("Expired.", expired=True)
+        self.pulls((3, claim.branch, "open"))
+        [entry] = self.status().tasks
+        self.assertEqual(entry.state, "awaiting review")
+        self.assertIn("PR 3 is open", entry.reason)
+
+    def test_a_busy_worker_can_be_told_from_a_stuck_one(self):
+        self.tasks("- [ ] Busy.", "- [ ] Stuck.")
+        claims = {}
+        for text in ("Busy.", "Stuck."):
+            with at(START):
+                claims[text] = self.queue.claim(self.queue.load(), ["Work"], text,
+                                                test_choosing.BASE, "bob", now=START)
+        later = START + timedelta(minutes=50)
+        for claim in claims.values():
+            with at(later):
+                self.queue.renew(claim.task, claim.attempt, now=later)
+        self.push_result(claims["Busy."], START + timedelta(minutes=80))
+        busy, stuck = self.status(START + timedelta(minutes=90)).tasks
+        self.assertEqual(busy.renewed_at, later)
+        self.assertEqual(stuck.renewed_at, later)
+        self.assertEqual(busy.branch_changed_at, START + timedelta(minutes=80))
+        self.assertIsNone(stuck.branch_changed_at)
+
+        with mock.patch("workq.status.datetime", wraps=datetime) as clock:
+            clock.now.return_value = START + timedelta(minutes=90)
+            with mock.patch("workq.claims.datetime", wraps=datetime) as other:
+                other.now.return_value = START + timedelta(minutes=90)
+                out = self.show()
+        for line in ("last renewed: 40m ago", "result branch last changed: 10m ago",
+                     "result branch last changed: no work pushed", "lease: 20m left",
+                     "deadline: 2h 30m left"):
+            self.assertIn(line, out)
+
+    def test_a_branch_pushed_without_work_does_not_look_busy(self):
+        base = self.tasks("- [ ] Running.")
+        claim = self.queue.claim(self.queue.load(), ["Work"], "Running.", base, "bob")
+        git(self.repo, "push", "--quiet", "origin", f"{base}:refs/heads/{claim.branch}")
+        [entry] = self.status().tasks
+        self.assertIsNone(entry.branch_changed_at)
+
+
+class MaintainerTest(StatusTest):
+    def submit(self, text, pr):
+        claim = self.hold(text)
+        self.queue.submit(claim.task, claim.attempt, pr)
+        return claim
+
+    def test_ambiguous_boxes_are_blocked_and_keep_showing_their_claim(self):
+        self.tasks("- [ ] Twin.", "- [ ] Twin.", "- [ ] Fine.")
+        self.hold("Twin.")
+        status = self.status()
+        self.assertEqual([entry.state for entry in status.tasks],
+                         ["blocked", "blocked", "available"])
+        self.assertEqual(status.tasks[0].claim.worker, "bob")
+        self.assertIsNotNone(status.tasks[0].renewed_at)
+        self.assertEqual(len(status.problems), 2)
+
+    def test_a_record_without_a_box_is_reported_even_if_no_task_is_new(self):
+        self.tasks("- [ ] Tagged. <!-- workq:wq-0000000a -->")
+        lost = self.hold("Original text.")
+        status = self.status()
+        self.assertEqual(self.states(status.tasks), {"Tagged.": "available"})
+        [problem] = status.problems
+        self.assertIn(lost.task, problem)
+
+        self.tasks("- [ ] Edited text.")
+        status = self.status()
+        self.assertEqual(self.states(status.tasks), {"Edited text.": "blocked"})
+        self.assertEqual(status.problems, [problem])
+
+        self.pulls((4, lost.branch, "merged"))
+        self.assertEqual(self.status().problems, [])
+
+    def test_results_that_nobody_will_finish_are_reported(self):
+        self.tasks("- [ ] Closed.", "- [ ] Merged.", "- [ ] Open.")
+        closed, merged, opened = (self.submit(text, number) for text, number in
+                                  (("Closed.", 1), ("Merged.", 2), ("Open.", 3)))
+        self.pulls((1, closed.branch, "closed"), (2, merged.branch, "merged"),
+                   (3, opened.branch, "open"))
+        first, second = self.status().problems
+        self.assertIn("closed without merging", first)
+        self.assertIn(closed.task, first)
+        self.assertIn("box is unchecked", second)
+        self.assertIn(merged.task, second)
+
+    def test_an_open_pull_request_from_an_earlier_attempt_is_reported(self):
+        self.tasks("- [ ] Task.")
+        claim = self.hold("Task.")
+        self.pulls((8, f"workq/{claim.task}/at-00000001", "open"), (9, claim.branch, "open"))
+        status = self.status()
+        self.assertEqual(self.states(status.tasks), {"Task.": "claimed"})
+        [problem] = status.problems
+        self.assertIn("PR 8", problem)
+
+    def test_without_github_the_rest_is_shown_and_the_command_fails(self):
+        self.tasks("- [ ] New.", "- [ ] Submitted.", "- [ ] Expired.")
+        self.submit("Submitted.", 1)
+        self.hold("Expired.", expired=True)
+        (self.bin / "gh.json").unlink()
+        code, out, err = self.workq("status", "--json")
+        self.assertEqual(code, 1)
+        self.assertIn("gh auth login", err)
+        data = json.loads(out)
+        self.assertIn("gh auth login", data["github_error"])
+        self.assertEqual(data["problems"], [])
+        self.assertEqual([task["state"] for task in data["tasks"]],
+                         ["available", "awaiting review", "claimed"])
+
+
+class OtherTargetTest(StatusTest):
+    def setUp(self):
+        super().setUp()
+        boxes = ("- [ ] Running.", "- [ ] Submitted.", "- [x] Finished.")
+        self.tasks(*boxes, branch="sprint/old")
+        self.running = self.hold("Running.", target="sprint/old")
+        pulls = []
+        for text, number, state in (("Submitted.", 5, "open"), ("Finished.", 6, "merged")):
+            claim = self.hold(text, target="sprint/old")
+            self.queue.submit(claim.task, claim.attempt, number)
+            pulls.append((number, claim.branch, state))
+        self.pulls(*pulls)
+        self.tasks("- [ ] On trunk.")
+
+    def test_unfinished_claims_on_another_target_are_listed(self):
+        status = self.status()
+        self.assertEqual(self.states(status.tasks), {"On trunk.": "available"})
+        self.assertEqual(self.states(status.elsewhere),
+                         {"Running.": "claimed", "Submitted.": "awaiting review"})
+        self.assertEqual(status.problems, [])
+        out = self.show()
+        self.assertIn("unfinished on other targets:", out)
+        self.assertIn("target: sprint/old", out)
+        self.assertIn(f"worker: bob ({self.running.attempt})", out)
+
+    def test_a_null_target_still_shows_what_is_unfinished(self):
+        self.config('{"target": null}')
+        status = self.status()
+        self.assertEqual((status.target, status.tasks), (None, []))
+        self.assertEqual(self.states(status.elsewhere),
+                         {"Running.": "claimed", "Submitted.": "awaiting review"})
+        self.assertIn("no work is offered", self.show())
+
+    def test_a_result_merged_without_checking_its_box_there_is_reported(self):
+        claim = self.queue.load().find(["Work"], "Submitted.")
+        self.pulls((5, claim.branch, "merged"))
+        [problem] = self.status().problems
+        self.assertIn("box is unchecked", problem)
+
+    def test_a_result_merged_into_another_target_is_not_a_problem(self):
+        self.tasks("- [ ] Submitted.")
+        claim = self.queue.load().find(["Work"], "Submitted.")
+        self.pulls((5, claim.branch, "merged"))
+        status = self.status()
+        self.assertEqual(status.problems, [])
+        self.assertIn("merged into sprint/old", status.tasks[0].reason)
+
+
+class CommandTest(StatusTest):
+    def test_json_has_every_fact(self):
+        base = self.tasks("- [ ] Running.")
+        claim = self.hold("Running.")
+        pushed = START + timedelta(minutes=3)
+        self.push_result(claim, pushed)
+        code, out, err = self.workq("status", "--json")
+        self.assertEqual((code, err), (0, ""))
+        data = json.loads(out)
+        self.assertEqual((data["target"], data["base"], data["other_targets"], data["problems"],
+                          data["github_error"]), ("trunk", base, [], [], None))
+        [task] = data["tasks"]
+        self.assertEqual((task["state"], task["task"], task["heading"], task["text"], task["line"]),
+                         ("claimed", claim.task, ["Work"], "Running.", 3))
+        record, held = json.loads(claim.to_json()), task["claim"]
+        for name in ("worker", "attempt", "branch", "target", "pr", "expires_at", "deadline"):
+            self.assertEqual(held[name], record[name])
+        self.assertEqual(held["branch_changed_at"], "2026-01-05T12:03:00Z")
+        self.assertIsNotNone(held["renewed_at"])
+
+    def test_it_changes_nothing(self):
+        self.tasks("- [ ] Running.", "- [ ] Expired.", "- [ ] New.")
+        running = self.hold("Running.")
+        self.push_result(running, LONG_AGO)
+        # Pushing from this clone left a tracking ref, which would hide one written by a fetch.
+        git(self.repo, "update-ref", "-d", f"refs/remotes/origin/{running.branch}")
+        self.hold("Expired.", expired=True)
+
+        def everything():
+            return (git(self.remote, "for-each-ref"), git(self.repo, "for-each-ref", "refs/heads"),
+                    git(self.repo, "for-each-ref", "refs/remotes"),
+                    git(self.repo, "rev-parse", "HEAD"), git(self.repo, "status", "--porcelain"))
+        before = everything()
+        self.show()
+        self.workq("status", "--json")
+        self.assertEqual(everything(), before)
+        self.assertTrue(all(call[:2] == ["pr", "list"] for call in self.gh_calls()))
+
+    def test_no_unchecked_tasks(self):
+        self.tasks("- [x] Done.")
+        self.assertIn("no unchecked tasks", self.show())
+        self.assertEqual(self.gh_calls(), [])
+
+    def test_a_record_that_cannot_be_read_is_named(self):
+        self.tasks("- [ ] New.")
+        self.push("work-queue", ".workq/claims/wq-0000000a.json", "{}")
+        code, out, err = self.workq("status")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("wq-0000000a.json", err)

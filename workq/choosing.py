@@ -22,6 +22,9 @@ class Survey:
     eligible: list[Task] = field(default_factory=list)
     refused: list[tuple[Task, str]] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
+    tasks: list[Task] = field(default_factory=list)  # every box, checked or not
+    records: dict = field(default_factory=dict)  # by the line of its box, each record in use
+    unclear: set[int] = field(default_factory=set)  # lines of the boxes among the problems
 
 
 def survey(queue, snapshot, pulls, now=None):
@@ -31,7 +34,7 @@ def survey(queue, snapshot, pulls, now=None):
         return Survey(None)
     base, source = queue.read_branch(target)
     tasks = parse_tasks(source)
-    result = Survey(target, base)
+    result = Survey(target, base, tasks=tasks)
     boxes = Counter(_identity(task) for task in tasks)
     tagged = {task.id for task in tasks if task.id}
     new = []  # untagged tasks without a record
@@ -49,8 +52,11 @@ def survey(queue, snapshot, pulls, now=None):
                        "several untagged boxes have this heading and text")
         elif claim and not task.id and claim.task in tagged:
             problem = f"its record is {claim.task}, which is the ID of another box"
+        if claim and (task.id or claim.task not in tagged):
+            result.records[task.line] = claim
         if problem:
             reason = problem
+            result.unclear.add(task.line)
             result.problems.append(f"line {task.line}: {problem}")
         elif claim is None:
             if not task.id:
@@ -73,8 +79,7 @@ def survey(queue, snapshot, pulls, now=None):
             if lost:
                 reason = ("it may be an edited task, because no box matches the record of "
                           + ", ".join(claim.task for claim in lost))
-                result.problems += [f"{claim.task} is {claim.state} by {claim.worker} but no box "
-                                    "matches its record" for claim in lost]
+                result.problems += [describe_lost(claim) for claim in lost]
         if reason:
             result.eligible = [task for task in result.eligible if task not in new]
             result.refused += [(task, reason) for task in new]
@@ -130,20 +135,40 @@ def _held(claim, pulls, now):
 
 def _lost(queue, snapshot, target, tasks, pulls):
     """Return the unfinished records that no box matches and whose results were not merged."""
+    _, lost = without_box(queue, snapshot, target, tasks)
+    return [claim for claim in lost if not pulls.merged(claim)]
+
+
+def describe_lost(claim):
+    return f"{claim.task} is {claim.state} by {claim.worker} but no box matches its record"
+
+
+def without_box(queue, snapshot, target, tasks):
+    """Sort the unreleased records that match none of `tasks`, the boxes of `target`.
+
+    Returns those with a box on their own target, each as a pair with that box, and then those
+    without one. Results that were merged are not left out.
+    """
     lost = [claim for claim in snapshot.claims.values()
-            if claim.state != "released" and not _has_box(claim, tasks)]
+            if claim.state != "released" and not _box(claim, tasks)]
+    elsewhere = []
     if not lost:
-        return []
+        return elsewhere, lost
     # An attempt keeps its target, so its box may be on a branch that no longer takes new work.
     default = queue.default_branch()
     for branch in sorted({claim.target or default for claim in lost} - {target}):
         if queue.has_branch(branch):
             others = parse_tasks(queue.read_branch(branch)[1])
-            lost = [claim for claim in lost
-                    if (claim.target or default) != branch or not _has_box(claim, others)]
-    return [claim for claim in lost if not pulls.merged(claim)]
+            found = [(claim, _box(claim, others)) for claim in lost
+                     if (claim.target or default) == branch]
+            elsewhere += [(claim, box) for claim, box in found if box]
+            lost = [claim for claim in lost if (claim, None) in found
+                    or (claim.target or default) != branch]
+    return elsewhere, lost
 
 
-def _has_box(claim, tasks):
-    return any(task.id == claim.task if task.id else
-               (tuple(task.heading), task.text) == (claim.heading, claim.text) for task in tasks)
+def _box(claim, tasks):
+    """Return the first box that `claim` is the record of, or None."""
+    return next((task for task in tasks if (
+        task.id == claim.task if task.id else
+        (tuple(task.heading), task.text) == (claim.heading, claim.text))), None)

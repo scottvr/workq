@@ -20,10 +20,10 @@ Read completion status from the default branch. An unchecked box can be availabl
 
 ```sh
 workq worker --repo owner/project --daily-usd 3 --per-task-usd 0.75
-workq status --repo owner/project
+workq status
 ```
 
-The worker polls GitHub, picks an eligible task at random, and runs one attempt at a time. Status joins the default-branch checkboxes, live claims, and submitted PRs. An add command is optional. Editing Markdown must always suffice.
+The worker polls GitHub, picks an eligible task at random, and runs one attempt at a time. Status runs in a clone of the repo, like the claim commands, and joins the target branch's checkboxes, live claims, and submitted PRs. An add command is optional. Editing Markdown must always suffice.
 
 **One command per job.** When a person has to take several steps to start or finish something in workq, those steps belong in a single command where possible. It checks what it needs before changing anything, and running it again after a failure finishes the job without repeating work.
 
