@@ -28,9 +28,24 @@ Your agent spends your money and acts with your login. Set a spending limit at y
 
    Do not use the lead prompt from the README here. This repo has a lead already.
 
-It takes one task at random, works in `.workers/alice-1/`, and finishes with a pull request and a report. **Then it stops, even if there are more tasks.** That way it spends no more than you meant it to. To let it go on, say so in the prompt:
+It takes one task at random, works in `.workers/alice-1/`, and finishes with a pull request and a report. **Then it stops, even if there are more tasks.** That way it spends no more than you meant it to.
 
-> Follow the prompt in docs/BOOTSTRAP.md. Your worker ID is alice-1. Do up to 3 tasks, one after another, each with its own pull request. Stop when nothing is available.
+## Keep it going
+
+To have it pick up the next task whenever it finishes one, use this prompt. Choose your own limit:
+
+> Follow the prompt in docs/BOOTSTRAP.md. Your worker ID is alice-1. You are a worker, not the lead. Keep going, up to 5 tasks.
+
+One long session gets slower and costs more with every task. If your agent has a command that runs one prompt and exits, a loop in your shell starts each task fresh, and costs nothing while there is no work. Put that command in place of `YOUR-AGENT`:
+
+```sh
+for n in 1 2 3 4 5; do
+  until python3 -m workq status | grep -q '^available'; do sleep 600; done
+  YOUR-AGENT "Follow the prompt in docs/BOOTSTRAP.md. Your worker ID is alice-1. Do one task."
+done
+```
+
+Stop it with Ctrl-C. A task that was cut off resumes when the same worker ID starts again.
 
 Start with one worker, and add another when the first has delivered. If it stops halfway, start it again with the same ID, and it resumes its task.
 

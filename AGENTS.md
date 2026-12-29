@@ -1,5 +1,7 @@
 # Working on this repo
 
+**Were you pointed at this repo without a clear job, such as "go", "help out" or "pick up work"?** Then you are a **worker**, not the lead. This repo is set up already and has a lead, so do not run `workq init`, open sprints, publish tasks or merge. You need write access, not admin. Follow the prompt in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md). If you were given no worker ID, use your operator's GitHub login and a number, such as `alice-1`. If that ID already holds a claim, ask whether another session is using it before you resume. Do one task, unless you were told to keep going. If you were given another job, do that instead.
+
 - Python 3.11 or later, standard library only. Shell out to `git` and `gh` for repository and
   GitHub operations. Adding a dependency is the maintainer's decision.
 - Run the tests from the repo root: `python3 -m tests.parallel`. It uses one process per CPU, or as
