@@ -4,6 +4,7 @@ from datetime import timedelta
 
 from workq import claims, choosing
 from workq.commands import add_minutes, reporting_errors, text
+from workq.tasks import shorten
 
 NOTHING_ELIGIBLE = 3
 
@@ -59,4 +60,4 @@ def _note(message):
 
 
 def _short(text):
-    return repr(text if len(text) <= 60 else text[:57] + "...")
+    return repr(shorten(text))

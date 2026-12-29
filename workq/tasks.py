@@ -4,8 +4,11 @@ A task is a list item that starts with a checkbox. Block structure follows Commo
 GitHub shows as a checkbox is a task, and a box in a code block or an HTML comment is not. Boxes
 inside block quotes are not tasks either.
 
-A task's text is the whole list item, including indented paragraphs and plain bullets beneath it.
-A checkbox nested under another is a task of its own and is left out of the outer task's text.
+A checkbox nested in another is a step of that task, not a task. Plain bullets do not count, so a
+box under one is a task unless there is a box further out.
+
+A task's text is the whole list item, including indented paragraphs, plain bullets and steps
+beneath it. Each step's box is written as unchecked, so checking one does not change the text.
 
 The editing functions take the whole text and return it changed, with everything else as it was.
 Read and write the file as bytes, or with `newline=""`, or Python will change its line endings.
@@ -24,6 +27,10 @@ _RULE = re.compile(r"([-*_])[ \t]*(?:\1[ \t]*){2,}$")
 _FENCE = re.compile(r"(`{3,})[^`]*$|(~{3,})")
 _ITEM = re.compile(r"([-*+]|\d{1,9}[.)])( +|$)")
 _BOX = re.compile(r"\[([ xX])\](?:\s+|$)")
+# A line that would hold a box if it were not indented so far that it is code or wrapped text.
+_LOOKS_LIKE_BOX = re.compile(r"(?:(?:[-*+]|\d{1,9}[.)]) +)+\[[ xX]\]\s+\S")
+# Where a step starts in the text of a task.
+_STEP = re.compile(r" (?:[-*+]|\d{1,9}[.)]) \[ \] ")
 _ID = re.compile(r"<!--\s*workq:(wq-[0-9a-f]{8})\s*-->")
 # Code spans are matched too, so that an ID comment quoted in backticks is not taken for a real one.
 _SPAN_OR_COMMENT = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)|<!--.*?-->", re.DOTALL)
@@ -38,14 +45,56 @@ class EditRefused(ValueError):
 
 
 @dataclass(frozen=True)
+class Step:
+    """A checkbox nested in a task. Its text is what it would have as a task of its own."""
+
+    text: str
+    checked: bool
+    id: str | None = None  # a step should not have one
+    line: int = field(default=0, compare=False)
+
+
+@dataclass(frozen=True)
 class Task:
-    """One checkbox. `heading` is a list so that it compares equal to a claim record's."""
+    """One checkbox with no other around it, and the steps nested in it.
+
+    `heading` is a list so that it compares equal to a claim record's.
+    """
 
     heading: list[str]
     text: str
     checked: bool
     id: str | None
     line: int  # 1-based line of the checkbox
+    steps: tuple[Step, ...] = ()
+    own_text: str = field(default="", compare=False)  # `text` without the steps
+    nested: tuple[int, ...] = field(default=(), compare=False)  # lines of boxes nested in a step
+    hidden: tuple[int, ...] = field(default=(), compare=False)  # lines that only look like boxes
+
+    def unchecked(self):
+        """Return the steps that are not finished."""
+        return [step for step in self.steps if not step.checked]
+
+    def problems(self):
+        """Say what about its steps the maintainer must settle before anyone can do the task."""
+        found = []
+        if self.checked and self.unchecked():
+            found.append(f"its box is checked, but not its step on {_lines(self.unchecked())}")
+        tagged = [step for step in self.steps if step.id]
+        if tagged:
+            found.append(f"its step on {_lines(tagged)} has an ID, which only a task can have")
+        if self.nested:
+            found.append(f"the box on {_lines(self.nested)} is nested in a step, but steps cannot "
+                         "have steps")
+        if self.hidden:
+            found.append(f"the text on {_lines(self.hidden)} looks like a box, but is indented "
+                         "too far to be one")
+        return found
+
+
+def _lines(places):
+    numbers = [str(getattr(place, "line", place)) for place in places]
+    return ("line " if len(numbers) == 1 else "lines ") + ", ".join(numbers)
 
 
 @dataclass
@@ -53,9 +102,13 @@ class _Box:
     heading: list[str]
     checked: bool
     line: int
-    chunks: list[tuple[str, list[str]]] = field(default_factory=list)  # (kind, lines)
+    marker: str  # its bullet or number
+    outer: "_Box | None"  # the box it is nested in
+    chunks: list[tuple[str, list]] = field(default_factory=list)  # (kind, lines or the step's box)
     prose: list[int] = field(default_factory=list)  # lines of its own text, outside code
+    hidden: list[int] = field(default_factory=list)  # lines that look like a box and are not
     end: int = 0  # last line of the list item, including any boxes nested in it
+    task: Task | None = None  # what it reads as, once it is finished
 
     def add(self, kind, line, number, new=False):
         if kind == "text":
@@ -64,9 +117,28 @@ class _Box:
             self.chunks.append((kind, []))
         self.chunks[-1][1].append(line)
 
+    def says_nothing(self):
+        """Whether it has neither text nor an ID, so that it does not count as a box."""
+        return not (self.task.own_text or self.task.id)
+
     def finish(self):
-        parts, task_id = [], None
+        """Set `task`. The boxes nested in this one must be finished already."""
+        parts, own, task_id = [], [], None
+        steps, nested, hidden = [], [], list(self.hidden)
         for kind, lines in reversed(self.chunks):
+            if kind == "step":
+                [box] = lines
+                step = box.task
+                nested += step.nested
+                hidden += step.hidden
+                if box.says_nothing():  # what is nested in it belongs to this box
+                    parts.append(step.text)
+                    steps += reversed(step.steps)
+                else:
+                    parts.append(f"{box.marker} [ ] {step.text}")
+                    steps.append(Step(step.text, step.checked, step.id, step.line))
+                    nested += [inner.line for inner in step.steps]
+                continue
             part = "\n".join(lines)
             if task_id is None and kind != "code":
                 for match in reversed(list(_SPAN_OR_COMMENT.finditer(part))):
@@ -76,8 +148,11 @@ class _Box:
                         part = part[:match.start()] + part[match.end():]
                         break
             parts.append(part)
-        text = _collapse("\n".join(reversed(parts)))
-        return Task(self.heading, text, self.checked, task_id, self.line)
+            own.append(part)
+        text, own_text = (_collapse("\n".join(reversed(some))) for some in (parts, own))
+        self.task = Task(self.heading, text, self.checked, task_id, self.line,
+                         tuple(reversed(steps)), own_text, tuple(sorted(nested)),
+                         tuple(sorted(hidden)))
 
 
 def parse_tasks(source):
@@ -85,10 +160,26 @@ def parse_tasks(source):
     return [task for task, _ in _read(source)]
 
 
+def shorten(text, limit=60):
+    """Return a task's text up to its first step, cut to `limit` characters."""
+    text = _STEP.split(text, maxsplit=1)[0]
+    return text if len(text) <= limit else text[:limit - 3] + "..."
+
+
+def matching(tasks, task_id, heading, text):
+    """Return those of `tasks` that a claim record with this ID, heading and text can be for."""
+    locator = (list(heading), text)
+    return [task for task in tasks
+            if (task.id == task_id if task.id else (task.heading, task.text) == locator)]
+
+
 def check_box(source, task_id, heading, text):
-    """Check a task's box. One that is already checked stays as it is."""
+    """Check a task's box, which comes after all its steps. A checked one stays as it is."""
     entries, index = _find(source, task_id, heading, text)
     task, _ = entries[index]
+    if task.unchecked():
+        steps = "; ".join(f"line {step.line}, {shorten(step.text)!r}" for step in task.unchecked())
+        raise EditRefused(f"{task_id} has unchecked steps: {steps}")
     if task.checked:
         return source
     start, _ = _line_spans(source)[task.line - 1]
@@ -102,7 +193,7 @@ def add_id(source, task_id, heading, text):
     """Add a task's ID comment. A task that already has this ID stays as it is.
 
     The comment ends the last line of the task's own text that can take one, so it never lands in
-    a nested task or a code block.
+    a step or a code block.
     """
     entries, index = _find(source, task_id, heading, text)
     task, box = entries[index]
@@ -125,7 +216,7 @@ def add_id(source, task_id, heading, text):
 
 
 def insert_follow_up(source, task_id, heading, text, follow_up):
-    """Insert `follow_up` as an unchecked box beneath a task and everything nested in it.
+    """Insert `follow_up` as an unchecked box beneath a task and all its steps.
 
     It gets the task's indentation and kind of bullet, so it is the next item of the same list.
     `follow_up` is Markdown without a box or ID. Its later lines are indented to belong to it.
@@ -160,15 +251,13 @@ def insert_follow_up(source, task_id, heading, text, follow_up):
 
 
 def cut_task(source, task_id, heading, text):
-    """Remove a task's list item. Return the text without it, and the item's lines.
+    """Remove a task's list item, steps and all. Return the text without it, and the item's lines.
 
-    The lines lose their endings and the item's own indentation. An item with another task nested
-    in it is refused. Where blank lines above and below the item meet, the longer run is kept.
+    The lines lose their endings and the item's own indentation. Where blank lines above and below
+    the item meet, the longer run is kept.
     """
     entries, index = _find(source, task_id, heading, text)
     task, box = entries[index]
-    if any(task.line < other.line <= box.end for other, _ in entries):
-        raise EditRefused(f"{task_id} has another task nested in it")
     spans = _line_spans(source)
     lines = [source[start:end] for start, end in spans]
     first, end = task.line - 1, box.end  # the item is lines[first:end]
@@ -201,9 +290,8 @@ def _find(source, task_id, heading, text):
     if not _TASK_ID.fullmatch(task_id):
         raise ValueError(f"not a task ID: {task_id!r}")
     entries = _read(source)
-    locator = (list(heading), text)
     matches = [index for index, (task, _) in enumerate(entries)
-               if (task.id == task_id if task.id else (task.heading, task.text) == locator)]
+               if matching([task], task_id, heading, text)]
     if len(matches) != 1:
         raise EditRefused(f"{len(matches)} tasks match {task_id}, not exactly one")
     return entries, matches[0]
@@ -248,6 +336,10 @@ def _read(source):
             headings.pop()
         headings.append((level, _collapse(text)))
 
+    def note_hidden(rest):
+        if owner() and _LOOKS_LIKE_BOX.match(rest):
+            owner().hidden.append(number)
+
     for number, raw in enumerate(_LINE_END.split(source.removeprefix("\ufeff")), start=1):
         line = raw.expandtabs(4)
         rest = line.lstrip(" ")
@@ -289,15 +381,26 @@ def _read(source):
             # A wrapped line needs no indentation. Accept an ID comment on a line of its own too.
             same_item = kept == len(items) and not quoted
             wraps = nested_code or not _starts_block(rest, same_item)
-            if wraps or _ID.fullmatch(rest.rstrip()):
+            tags = not wraps and _ID.fullmatch(rest.rstrip())
+            if tags and kept < len(items) and owner() and owner().outer:
+                # Below the last step and not indented as part of it, so it is the task's own.
+                task = next(index for index, (_, box) in enumerate(items) if box)
+                del items[max(kept, task + 1):]
+                paragraph = None
+                add("comment", raw, new=True)
+                continue
+            if wraps or tags:
                 paragraph.append(raw)
                 add("text", raw)
+                if nested_code:
+                    note_hidden(rest)
                 continue
 
         del items[kept:]
         paragraph = None
         if nested_code:
             add("code", raw)
+            note_hidden(rest)
             continue
 
         # Open any list items on this line. What follows their markers is an ordinary block.
@@ -314,7 +417,10 @@ def _read(source):
                 is_box = True
                 rest = rest[box.end():]
                 path = [text for level, text in headings if level > 1]
-                boxes.append(_Box(path, box.group(1) != " ", number))
+                outer = owner()
+                boxes.append(_Box(path, box.group(1) != " ", number, marker, outer))
+                if outer:
+                    add("step", boxes[-1], new=True)
             else:
                 add("text", marker, new=True)  # a plain bullet is part of the task around it
             items.append((column, boxes[-1] if is_box else None))
@@ -327,6 +433,7 @@ def _read(source):
             empty_item = True
         elif rest[0] == " ":
             add("code", rest, new=True)
+            note_hidden(rest.lstrip())
         elif not items and (heading := _HEADING.match(rest)):
             set_heading(len(heading.group(1)), _CLOSING_HASHES.sub("", heading.group(2) or ""))
         elif _HEADING.match(rest) or _RULE.match(rest):
@@ -342,9 +449,16 @@ def _read(source):
             paragraph = [rest]
             add("text", rest, new=True)
 
-    # A box with neither text nor an ID says nothing to do.
-    entries = [(box.finish(), box) for box in boxes]
-    return [(task, box) for task, box in entries if task.text or task.id]
+    for box in reversed(boxes):
+        box.finish()
+    return [(box.task, box) for box in boxes if not box.says_nothing() and not _is_step(box)]
+
+
+def _is_step(box):
+    outer = box.outer
+    while outer and outer.says_nothing():
+        outer = outer.outer
+    return outer is not None
 
 
 def _starts_block(rest, same_item):

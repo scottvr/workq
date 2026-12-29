@@ -17,7 +17,7 @@ from workq.claims import CONFIG, TIME_FORMAT, ClaimsError, LostRace, NotAvailabl
 from workq.completed import MOVED, TASKS, move_finished, report_kept
 from workq.github import GitHubError
 from workq.status import AVAILABLE, BLOCKED, CLAIMED, IN_REVIEW, PAUSED, read_status
-from workq.tasks import parse_tasks
+from workq.tasks import parse_tasks, shorten
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _PREFIX = "sprint/"
@@ -381,7 +381,7 @@ def _merge(directory, commit, name, message, branch, default):
 
 def _describe(snapshot, branch, default, test, pulls, moved):
     lines = [f"The work of `{branch}`, merged with `{default}`.", ""]
-    lines += [f"- {claim.task}{f' (#{claim.pr})' if claim.pr else ''}: {claim.text[:100]}"
+    lines += [f"- {claim.task}{f' (#{claim.pr})' if claim.pr else ''}: {shorten(claim.text, 100)}"
               for claim in snapshot.claims.values()
               if claim.target == branch and pulls.merged(claim)]
     if moved:

@@ -210,6 +210,57 @@ class SurveyTest(ChoosingTest):
         self.pulls((5, lost.branch, "merged"))
         self.assert_survey(["Edited text.", "Tagged.", "Known."], {})
 
+    def test_steps_are_not_offered(self):
+        self.tasks("- [ ] One.\n  - [x] First.\n  - [ ] Second.", "- [ ] Two.")
+        self.assert_survey(["One. - [ ] First. - [ ] Second.", "Two."], {})
+        self.assertEqual(self.survey().problems, [])
+
+    def test_a_reworded_step_is_a_change_to_its_task(self):
+        self.tasks("- [ ] One.\n  - [x] First.")
+        self.hold("One. - [ ] First.")
+        self.assert_survey([], {"One. - [ ] First.": "claimed by bob"})
+        self.tasks("- [ ] One.\n  - [ ] Reworded.")
+        self.assert_survey([], {"One. - [ ] Reworded.": "it may be an edited task"})
+
+    def test_steps_that_make_no_sense_refuse_only_their_task(self):
+        for box, reason in (
+            ("- [ ] One.\n  - [ ] In. <!-- workq:wq-0000000a -->", "line 4 has an ID"),
+            ("- [ ] One.\n  - [ ] In.\n    - [ ] Deep.", "line 5 is nested in a step"),
+            ("- [ ] One.\n      - [ ] In.", "line 4 looks like a box"),
+        ):
+            with self.subTest(box):
+                self.tasks(box, "- [ ] Two.")
+                found = self.survey()
+                self.assertEqual([task.text for task in found.eligible], ["Two."])
+                [(_, refusal)] = found.refused
+                self.assertIn(reason, refusal)
+                self.assertEqual(found.problems, [f"line 3: {refusal}"])
+
+    def test_a_checked_box_with_an_unchecked_step_is_reported(self):
+        self.tasks("- [x] One.\n  - [ ] In.", "- [x] Fine.\n  - [x] In.", "- [ ] Two.")
+        self.assert_survey(["Two."], {})
+        self.assertEqual(self.survey().problems,
+                         ["line 3: its box is checked, but not its step on line 4"])
+
+    def test_a_step_with_a_claim_record_of_its_own(self):
+        self.tasks("- [ ] One.\n  - [ ] In.", "- [ ] Two.")
+        claim = self.hold("In.")
+        for state in ("claimed", "released"):
+            self.write(claim, state=state)
+            found = self.survey()
+            self.assertEqual([task.text for task in found.eligible], ["Two."])
+            self.assertEqual(found.problems, [
+                f"line 3: its step on line 4 has a claim record of its own, {claim.task}"])
+
+    def test_a_step_may_read_the_same_as_an_earlier_task(self):
+        claim = self.write(self.hold("In."), state="submitted", pr=1)
+        done = f"- [x] In. <!-- workq:{claim.task} -->"
+        self.tasks("- [ ] One.\n  - [ ] In.", done)
+        self.assert_survey(["One. - [ ] In."], {})
+        self.tasks("- [ ] One.\n  - [ ] In.")
+        self.push("trunk", "COMPLETED.md", f"## trunk\n\n### An entry\n\n{done}\n")
+        self.assert_survey(["One. - [ ] In."], {})
+
     def test_a_record_that_cannot_be_read_stops_everything(self):
         self.tasks("- [ ] New.")
         self.push("work-queue", ".workq/claims/wq-0000000a.json", "{}")
@@ -280,6 +331,12 @@ class ClaimCommandTest(ChoosingTest):
         self.assertEqual(git(self.remote, "show", path), out.strip())
         times = [datetime.fromisoformat(record[name]) for name in ("expires_at", "deadline")]
         self.assertEqual(times[1] - times[0], timedelta(minutes=10))
+
+    def test_a_task_is_claimed_with_its_steps(self):
+        self.tasks("- [ ] One.\n  - [x] First.\n  - [ ] Second.")
+        code, out, _ = self.workq("claim", "--worker", "alice")
+        self.assertEqual((code, json.loads(out)["text"]), (0, "One. - [ ] First. - [ ] Second."))
+        self.assertEqual(self.workq("claim", "--worker", "bob")[0], 3)
 
     def test_the_choice_is_random_among_eligible_tasks_only(self):
         self.tasks("- [ ] One.", "- [ ] Two.", "- [x] Three.")
