@@ -1,0 +1,16 @@
+{
+  "task": "wq-133f6690",
+  "state": "claimed",
+  "heading": [
+    "Spending"
+  ],
+  "text": "Call Anthropic models within the caps. `workq/anthropic.py` is an adapter for the Messages API using only the standard library. Take request fields, billing rules, prices and limits from Anthropic's current official documentation, not from memory, and link each source with the date you read it. An estimate of input tokens is not a bound: explain why yours is one. Decline a model with no known price and any request feature whose cost the adapter does not account for. Never retry inside `send`. Treat a failure as free only where the documentation supports it. Change `workq/backend.py` so that a cost above its bound is recorded and also raised to the caller, since it means the prices or the bound are wrong. Add `workq check-backend`, which makes one small call through the ledger with a model and caps that must be given explicitly, then prints the bound, usage and cost. It reads the key from `ANTHROPIC_API_KEY` and never prints or stores it. Tests use a local HTTP server. Do not look for a real key or call the real API: the maintainer makes the first paid call.",
+  "base": "e67b3932520c1489bf12031ef0d2fe41378d15fb",
+  "worker": "sim-b",
+  "attempt": "at-efb5b75d",
+  "branch": "workq/wq-133f6690/at-efb5b75d",
+  "expires_at": "2026-12-29T17:40:49Z",
+  "deadline": "2026-12-29T20:40:49Z",
+  "pr": null,
+  "reason": null
+}
