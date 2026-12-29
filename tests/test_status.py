@@ -72,6 +72,31 @@ class TaskStateTest(StatusTest):
         self.assertEqual(entry.state, "awaiting review")
         self.assertIn("PR 3 is open", entry.reason)
 
+    def test_a_pull_request_that_was_never_recorded_is_shown(self):
+        self.tasks("- [ ] Running.", "- [ ] Expired.", "- [ ] Recorded.", "- [ ] Not submitted.")
+        running = self.hold("Running.")
+        expired = self.hold("Expired.", expired=True)
+        recorded = self.write(self.hold("Recorded."), state="submitted", pr=5)
+        self.hold("Not submitted.")
+        self.pulls((3, running.branch, "open"), (4, expired.branch, "open"),
+                   (5, recorded.branch, "open"))
+        status = self.status()
+        self.assertEqual(self.states(status.tasks), {
+            "Running.": "claimed", "Expired.": "awaiting review", "Recorded.": "awaiting review",
+            "Not submitted.": "claimed"})
+        self.assertEqual(status.problems, [])
+
+        hint = "is open but not recorded: running `workq submit` again will record it"
+        _, *shown = self.show().split("\n\n")
+        self.assertEqual([hint in entry for entry in shown], [True, True, False, False])
+        self.assertIn(f"PR 3 {hint}", shown[0])
+        self.assertIn(f"PR 4 {hint}", shown[1])
+
+        _, out, _ = self.workq("status", "--json")
+        held = [task["claim"] for task in json.loads(out)["tasks"]]
+        self.assertEqual([claim["unrecorded_pr"] for claim in held], [3, 4, None, None])
+        self.assertEqual([claim["pr"] for claim in held], [None, None, 5, None])
+
     def test_a_busy_worker_can_be_told_from_a_stuck_one(self):
         self.tasks("- [ ] Busy.", "- [ ] Stuck.")
         claims = {}
@@ -158,6 +183,10 @@ class MaintainerTest(StatusTest):
         self.assertEqual(self.states(status.tasks), {"Task.": "claimed"})
         [problem] = status.problems
         self.assertIn("PR 8", problem)
+        # Submitting again would record only the pull request of the latest attempt.
+        self.assertEqual(status.tasks[0].unrecorded_pr, 9)
+        self.pulls((8, f"workq/{claim.task}/at-00000001", "open"))
+        self.assertIsNone(self.status().tasks[0].unrecorded_pr)
 
     def test_without_github_the_rest_is_shown_and_the_command_fails(self):
         self.tasks("- [ ] New.", "- [ ] Submitted.", "- [ ] Expired.")

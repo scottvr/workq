@@ -27,6 +27,7 @@ class Entry:
     claim: Claim | None = None
     renewed_at: datetime | None = None  # when it was claimed, if it has not been renewed
     branch_changed_at: datetime | None = None  # None if no work has been pushed
+    unrecorded_pr: int | None = None  # open from the claim's own branch, but not in its record
 
 
 @dataclass
@@ -115,6 +116,8 @@ def _check_pulls(entry, pulls, status, now):
     for number, branch in pulls.all_open(claim.task):
         if number == claim.pr or branch == claim.branch:
             own = True
+            if claim.state == "claimed":
+                entry.unrecorded_pr = number
             if entry.state == CLAIMED and claim.expired(now):
                 entry.state = IN_REVIEW
                 entry.reason = f"{claim.task} has an expired claim, but PR {number} is open"
@@ -140,6 +143,7 @@ def _entry_data(entry):
         data["claim"] = {
             "state": claim.state, "worker": claim.worker, "attempt": claim.attempt,
             "branch": claim.branch, "target": claim.target, "pr": claim.pr,
+            "unrecorded_pr": entry.unrecorded_pr,
             "renewed_at": _time(entry.renewed_at),
             "branch_changed_at": _time(entry.branch_changed_at),
             "expires_at": _time(claim.expires_at), "deadline": _time(claim.deadline)}
