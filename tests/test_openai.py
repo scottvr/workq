@@ -413,7 +413,7 @@ class SendTest(EndpointTest):
         self.assert_no_cost((500, KEY.encode()), r"HTTP 500: \[API key\]")
         self.assert_no_cost((302, b""), "HTTP 302")
         count = len(self.received)
-        self.assert_no_cost(None, "RemoteDisconnected")
+        self.assert_no_cost(None, "without response")
         self.assertEqual(len(self.received), count + 1)  # and nothing was sent twice
 
     def test_a_timeout_leaves_the_reservation_open(self):
