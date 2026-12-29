@@ -1,0 +1,17 @@
+{
+  "task": "wq-690d610a",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Warn about a conflict when submitting. While a worker is busy, other results are merged into its target branch, and its pull request can then open with conflicts that nobody told it about. `workq submit` checks whether the attempt's branch merges cleanly with the latest target. If it does not, it names the files that conflict, says how to settle them (merge the target into the attempt's branch, run the tests, and submit again), and exits without pushing or opening anything. Running it again after that works. An attempt whose pull request is already open or merged can still be recorded, conflict or not. The check changes neither the checkout nor any branch, and works with `git` 2.29, which lacks `git merge-tree --write-tree`. Update `docs/BOOTSTRAP.md` if a step there changes. Tests use local bare repos and the stand-in for `gh`, and cover a clean merge, a conflict, submitting again after it is settled, and a pull request that is already open.",
+  "base": "c586ad272d275e317e4d39f222cb45c8cfc5563b",
+  "worker": "pi-jmasseo",
+  "attempt": "at-df42abd8",
+  "branch": "workq/wq-690d610a/at-df42abd8",
+  "expires_at": "2026-12-30T00:36:55Z",
+  "deadline": "2026-12-30T03:36:55Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/guests"
+}
