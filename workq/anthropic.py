@@ -73,15 +73,13 @@ Anything else that is billed by something other than its bytes, or at another ra
 images, documents, server tools, fast mode. So is every field not known here, because its cost is
 not known either.
 """
-import http.client
 import json
-import re
-import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
-from urllib.parse import urlsplit
 
 from workq.backend import Adapter, CallFailed, CannotBound, Reply
+from workq.calling import (MTOK, ApiError, check_key, check_url, listed, most_text_tokens, only,
+                           post)
 
 BASE_URL = "https://api.anthropic.com"
 API_VERSION = "2026-10-21"
@@ -90,8 +88,6 @@ ADDED_TOKENS = 5_000
 CACHE_WRITE = {"5m": "cache_write_5m", "1h": "cache_write_1h"}  # the rate for each lifetime
 US_ONLY = "us_only"  # the multiplier for every rate when inference is kept in the US
 
-_MTOK = 10**6
-_LOCAL_HOSTS = ("127.0.0.1", "::1", "localhost")
 _RATES = {"input", "output", "cache_read", *CACHE_WRITE.values()}
 
 
@@ -154,10 +150,6 @@ _BLOCK_FIELDS = {
 _THINKING = {"thinking": "signature", "redacted_thinking": "data"}
 
 
-class ApiError(Exception):
-    """The API answered with an error, or with something that cannot be priced."""
-
-
 @dataclass
 class _Found:
     """What a request contains that its bytes do not price."""
@@ -178,12 +170,8 @@ class AnthropicAdapter(Adapter):
     provider = "anthropic"
 
     def __init__(self, model, api_key, prices, *, base_url=None, timeout=TIMEOUT):
-        # http.client puts a header it rejects into its exception, so reject a bad key first.
-        if not isinstance(api_key, str) or not re.fullmatch(r"[!-~]+", api_key):
-            raise ValueError("the API key is empty or has characters that no key has")
-        url = urlsplit(BASE_URL if base_url is None else base_url)
-        if url.scheme != "https" and not (url.scheme == "http" and url.hostname in _LOCAL_HOSTS):
-            raise ValueError("the API key may only be sent over HTTPS")
+        check_key(api_key)
+        url = check_url(BASE_URL if base_url is None else base_url)
         self.model = model
         self._key = api_key
         self._prices = prices
@@ -199,7 +187,7 @@ class AnthropicAdapter(Adapter):
         input_tokens = limits.window
         thinking_tokens = self._thinking_tokens(found.thinking)
         if thinking_tokens is not None:
-            text = _most_text_tokens(self._body(_without_thinking(request)))
+            text = most_text_tokens(self._body(_without_thinking(request)))
             input_tokens = min(input_tokens, text + thinking_tokens + ADDED_TOKENS)
         lifetimes = found.lifetimes | ({"5m"} if found.thinking else set())
         rates = {"input", "cache_read", *(CACHE_WRITE[lifetime] for lifetime in lifetimes)}
@@ -215,30 +203,14 @@ class AnthropicAdapter(Adapter):
         pages do not say whether other errors are billed, not even 401 or 429, so they leave the
         reservation open.
         """
-        body = self._body(request).encode()
-        address = (self._url.hostname, self._url.port)
-        if self._url.scheme == "https":
-            connection = http.client.HTTPSConnection(*address, timeout=self._timeout)
-        else:
-            connection = http.client.HTTPConnection(*address, timeout=self._timeout)
-        try:
-            try:
-                connection.connect()
-            except OSError as error:
-                raise CallFailed(f"cannot connect to {self._url.hostname}: {error}") from error
-            # http.client neither retries nor follows redirects.
-            connection.request("POST", "/v1/messages", body, {
-                "Authorization": f"Bearer {self._key}",
-                "anthropic-version": API_VERSION,
-                "content-type": "application/json",
-            })
-            response = connection.getresponse()
-            answer = response.read()
-        finally:
-            connection.close()
-        if response.status != 200:
-            message = f"HTTP {response.status}: {self._describe(answer)}"
-            raise CallFailed(message) if response.status == 413 else ApiError(message)
+        status, _, answer = post(self._url, "/v1/messages", self._body(request).encode(), {
+            "Authorization": f"Bearer {self._key}",
+            "anthropic-version": API_VERSION,
+            "content-type": "application/json",
+        }, self._timeout)
+        if status != 200:
+            message = f"HTTP {status}: {self._describe(answer)}"
+            raise CallFailed(message) if status == 413 else ApiError(message)
         message = json.loads(answer)
         reply = Reply(message, message["usage"], self._cost(message))
         self._remember(message)
@@ -324,33 +296,33 @@ def _cost(price, tokens, *, us_only):
     """Price a call from its tokens by rate. All but the output make up the prompt's length."""
     rates = price.rates(sum(tokens.values()) - tokens["output"])
     multiplier = price.multipliers.get(US_ONLY, 1) if us_only else 1
-    return sum(count * rates[rate] for rate, count in tokens.items()) * multiplier / _MTOK
+    return sum(count * rates[rate] for rate, count in tokens.items()) * multiplier / MTOK
 
 
 def _check(request, model_id, limits):
     """Raise CannotBound for anything in `request` whose cost is unknown, or return a _Found."""
     if not isinstance(request, dict):
         raise CannotBound("a request must be a dict")
-    _only(request, _REQUEST_FIELDS, "the request")
+    only(request, _REQUEST_FIELDS, "the request")
     if request.get("model", model_id) != model_id:
         raise CannotBound(f"the request is for {request['model']!r}, not {model_id!r}")
     most = request.get("max_tokens")
     if type(most) is not int or not 1 <= most <= limits.max_output:
         raise CannotBound(f"max_tokens must be from 1 to {limits.max_output}, not {most!r}")
     for name, allowed in _OPTION_FIELDS.items():
-        _only(request.get(name) or {}, allowed, name)
+        only(request.get(name) or {}, allowed, name)
     if request.get("inference_geo") not in (None, "global", "us"):
         raise CannotBound(f"no known price for inference_geo {request['inference_geo']!r}")
     found = _Found()
     _check_marker(request, found)
-    for tool in _list(request.get("tools") or [], "tools"):
-        _only(tool, _TOOL_FIELDS, "a tool")
+    for tool in listed(request.get("tools") or [], "tools"):
+        only(tool, _TOOL_FIELDS, "a tool")
         if tool.get("type") not in (None, "custom"):
             raise CannotBound(f"no known cost for the tool type {tool['type']!r}")
         _check_marker(tool, found)
     _check_content(request.get("system") or [], {"text"}, found)
-    for message in _list(request.get("messages"), "messages"):
-        _only(message, {"role", "content"}, "a message")
+    for message in listed(request.get("messages"), "messages"):
+        only(message, {"role", "content"}, "a message")
         _check_content(message.get("content"), _BLOCK_FIELDS, found)
     return found
 
@@ -359,11 +331,11 @@ def _check_content(content, kinds, found):
     """Check text or a list of blocks, and add what needs pricing to `found`."""
     if isinstance(content, str):
         return
-    for block in _list(content, "content"):
+    for block in listed(content, "content"):
         kind = block.get("type") if isinstance(block, dict) else None
         if not isinstance(kind, str) or kind not in kinds:
             raise CannotBound(f"no known cost for a content block of type {kind!r}")
-        _only(block, _BLOCK_FIELDS[kind], f"a {kind} block")
+        only(block, _BLOCK_FIELDS[kind], f"a {kind} block")
         # Replies carry these two, and are sent back as they are. Other values involve features
         # that are declined.
         if block.get("citations") or block.get("caller") not in (None, {"type": "direct"}):
@@ -380,7 +352,7 @@ def _check_marker(holder, found):
     marker = holder.get("cache_control")
     if marker is None:
         return
-    _only(marker, _OPTION_FIELDS["cache_control"], "cache_control")
+    only(marker, _OPTION_FIELDS["cache_control"], "cache_control")
     lifetime = "5m" if marker.get("ttl") is None else marker["ttl"]
     # A list, because a value that cannot be hashed cannot be looked up in a dict.
     if marker.get("type") != "ephemeral" or lifetime not in list(CACHE_WRITE):
@@ -405,26 +377,3 @@ def _without_thinking(request):
                 for block in content]
     return {**request, "messages": [{**message, "content": reduced(message["content"])}
                                     for message in request["messages"]]}
-
-
-def _only(value, allowed, where):
-    if not isinstance(value, dict):
-        raise CannotBound(f"{where} must be a dict")
-    unknown = [str(name) for name in value if name not in allowed]
-    if unknown:
-        raise CannotBound(f"no known cost for {', '.join(unknown)} in {where}")
-
-
-def _list(value, where):
-    if not isinstance(value, list):
-        raise CannotBound(f"{where} must be a list")
-    return value
-
-
-def _most_text_tokens(body):
-    """The bytes of a JSON body, or of its text in compatibility form if that is longer.
-
-    Some tokenizers normalize text first, and a few characters then become many.
-    """
-    text = unicodedata.normalize("NFKC", json.dumps(json.loads(body), ensure_ascii=False))
-    return max(len(body), len(text.encode(errors="surrogatepass")))

@@ -29,4 +29,5 @@ What to expect today:
 - [What it is for, and why](docs/PROJECT.md)
 - [How v0 is meant to work](workq-v0.md), including parts that are not built yet
 - [The rules for claims](docs/CLAIMS.md)
+- [Models, prices and gateways](docs/BACKENDS.md)
 - [How workq is being built with itself](docs/DOGFOOD.md)

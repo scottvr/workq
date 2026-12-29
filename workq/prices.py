@@ -15,6 +15,10 @@ directory, and replace the copy with the `prices.json` that this writes.
 - A refresh takes everything the provider published, or nothing. A model that is no longer listed
   keeps its price and its date.
 - Prices expire some days after they were checked, unless the contributor extends them.
+- Some providers publish more prices than anyone needs. For those, `add` names the models to keep,
+  and a refresh reads only the ones already in the table.
+- A price set by hand always applies, and a refresh leaves it alone. It expires like the others,
+  and then has to be set again.
 
 A worker calls `ready` before each task, gives the prices it returns to the adapter, and keeps them
 until the task ends. Nothing here is checked during a task. All dates are UTC.
@@ -35,6 +39,7 @@ FORMAT = 1
 LIFETIME = 30  # days
 MOST_DAYS = 3650
 SHIPPED = Path(__file__).with_name("prices.json")
+BY_HAND = "set by hand"  # the source of a price that a contributor gave
 
 
 class PriceError(Exception):
@@ -48,6 +53,10 @@ class Entry:
     price: Price
     source: str
     checked: date
+
+    @property
+    def by_hand(self):
+        return self.source == BY_HAND
 
 
 @dataclass
@@ -124,7 +133,8 @@ def load():
         known = table.entries.setdefault(provider, {})
         for model, entry in entries.items():
             # A shipped price from the future says that a clock is wrong, not that it is newer.
-            if model not in known or not entry.checked < known[model].checked <= day:
+            if model not in known or entry.by_hand \
+                    or not entry.checked < known[model].checked <= day:
                 known[model] = entry
     return table
 
@@ -135,13 +145,17 @@ def ready(provider, model):
     Call it before a task and never during one. If the price of `model` has expired, this refreshes
     the provider's prices first. It never applies a decrease. Prices that have expired are left
     out. So is a model that has none, which the adapter then declines. A provider that is not in
-    the table, such as a free local model, has nothing to check.
+    the table has nothing to check.
     """
     refreshed, table = None, load()
     if model in table.entries.get(provider, {}) and table.expired(provider, model, today()):
         advice = ("Paid calls are refused until `workq prices refresh` works, or until you accept "
                   "the old prices for a time with `workq prices extend DAYS`.")
         expired = f"the price of {provider}/{model} expired on {table.expires(provider, model)}"
+        if table.entries[provider][model].by_hand:
+            raise PriceError(f"{expired}, and it was set by hand. Paid calls are refused until "
+                             "you check it and set it again with `workq prices set`, or accept it "
+                             "for a time with `workq prices extend DAYS`.")
         try:
             refreshed = refresh(provider)
         except PriceError as error:
@@ -154,22 +168,75 @@ def ready(provider, model):
     return Ready(prices, refreshed)
 
 
-def refresh(provider):
+def add(provider, model):
+    """Start to keep the published price of `model`, and refresh the provider's others.
+
+    This is for a provider that publishes too many to keep them all. Return a Refresh.
+    """
+    source = _source(provider)
+    if not source.asked:
+        raise PriceError(f"all the models that {provider} publishes are kept already. "
+                         "`workq prices refresh` looks for new ones")
+    entry = load().entries.get(provider, {}).get(model)
+    if entry is not None and entry.by_hand:
+        raise PriceError(f"the price of {model} was set by hand. "
+                         "Remove it first to use the published one")
+    return refresh(provider, model)
+
+
+def set_by_hand(provider, model, rates):
+    """Give a model a price that no refresh changes. `rates` is a dict of Decimal by name."""
+    if not provider or not model:
+        raise ValueError("the provider and the model need names")
+    if provider == "anthropic":
+        raise ValueError("Anthropic's prices have parts that cannot be set by hand")
+    _save_entries(provider, {model: Entry(Price({0: rates}, {}), BY_HAND, today())})
+
+
+def remove(provider, model):
+    """Forget a contributor's own entry for a model. Return whether a shipped price is left."""
+    own = _own()
+    if model not in own.entries.get(provider, {}):
+        raise PriceError(f"you have no price of your own for {model} from {provider}")
+    del own.entries[provider][model]
+    if not own.entries[provider]:
+        del own.entries[provider]
+    _write(own)
+    return model in load().entries.get(provider, {})
+
+
+def refreshable():
+    """The providers whose prices a refresh can read, without those where no model was added."""
+    entries = load().entries
+    return [provider for provider, source in price_sources.SOURCES.items()
+            if not source.asked or _published(entries.get(provider, {}))]
+
+
+def refresh(provider, new_model=None):
     """Read what `provider` publishes and save it, except for decreases. Return a Refresh.
 
-    If that fails, raise PriceError and leave the table as it was.
+    If that fails, raise PriceError and leave the table as it was. `new_model` is one to look for
+    as well, if the provider publishes too many to keep.
     """
-    source = price_sources.SOURCES.get(provider)
-    if source is None:
-        raise PriceError(f"workq cannot read the prices of {provider}")
+    source = _source(provider)
     day = today()
     try:
-        published = source.parse(price_sources.fetch(source.url))
+        text = price_sources.fetch(source.url)
+        if source.asked:
+            asked = {*_published(load().entries.get(provider, {})), *filter(None, [new_model])}
+            published = source.parse(text, asked)
+        else:
+            published = source.parse(text)
     except (OSError, http.client.HTTPException, Unrecognized) as error:
         raise PriceError(f"the prices at {source.url} could not be used: "
                          f"{error or type(error).__name__}") from error
+    if new_model is not None and new_model not in published:
+        raise PriceError(f"{source.url} has no price for {new_model}")
     # Loaded after fetching, so that a slower worker with an older page can only see decreases.
-    known = load().entries.get(provider, {})
+    entries = load().entries.get(provider, {})
+    known = _published(entries)
+    published = {model: price for model, price in published.items()
+                 if model in known or model not in entries}
     changes, applied = [], {}
     for model, new in published.items():
         if model not in known:
@@ -212,6 +279,18 @@ def set_lifetime(days):
     own = _own()
     own.lifetime = _days(days)
     _write(own)
+
+
+def _source(provider):
+    source = price_sources.SOURCES.get(provider)
+    if source is None:
+        raise PriceError(f"workq cannot read the prices of {provider}")
+    return source
+
+
+def _published(entries):
+    """The entries that did not come from the contributor."""
+    return {model: entry for model, entry in entries.items() if not entry.by_hand}
 
 
 def _merge(model, old, new):
