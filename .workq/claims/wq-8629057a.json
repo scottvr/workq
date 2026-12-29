@@ -1,6 +1,6 @@
 {
   "task": "wq-8629057a",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Project"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-8629057a/at-d14c42a4",
   "expires_at": "2026-12-29T21:26:06Z",
   "deadline": "2026-12-29T22:05:15Z",
-  "pr": null,
+  "pr": 34,
   "reason": null,
   "target": "main"
 }
