@@ -109,7 +109,8 @@ class ListTest(ShowingTest):
         self.assertIn("\n\nOne. More.\n\nsteps:\n  [x] First.\n  [x] Second.\n\nattempts:",
                       self.workq("show", claim.task)[1])
         self.assertEqual(self.show(claim.task).to_data()["steps"],
-                         [{"text": "First.", "checked": True}, {"text": "Second.", "checked": True}])
+                         [{"text": "First.", "checked": True},
+                          {"text": "Second.", "checked": True}])
 
     def test_a_removed_box_counts_only_if_its_result_was_merged(self):
         merged, closed = self.submit("Merged.", 1), self.submit("Closed.", 2)

@@ -206,7 +206,8 @@ def without_box(queue, snapshot, target, tasks):
     """Sort the unreleased records that match none of `tasks`, the boxes of `target`.
 
     Returns those with a box on their own target, each as a pair with that box, and then those
-    without one. A record of a step is in neither, because `survey` reports it. Tasks that were moved to COMPLETED.md are left out, but not every merged result.
+    without one. A record of a step is in neither, because `survey` reports it. Tasks that were
+    moved to COMPLETED.md are left out, but not every merged result.
     """
     lost = [claim for claim in snapshot.claims.values()
             if claim.state != "released" and not _box(claim, tasks)
