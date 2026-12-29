@@ -13,7 +13,8 @@ def register(subparsers):
         "status", help="show the state of every unchecked task",
         description="Show whether each unchecked task is available, claimed, awaiting review, "
                     "paused, or blocked until the maintainer settles something. Also show "
-                    "unfinished claims on other targets. Run it in a clone of the repo. It changes "
+                    "unfinished claims on other targets, and pull requests that were opened but "
+                    "not recorded. Run it in a clone of the repo. It changes "
                     "nothing. If pull requests cannot be checked, it shows the rest and exits with "
                     "status 1.")
     parser.add_argument("--json", action="store_true", help="print the same facts as JSON")
@@ -61,6 +62,9 @@ def _show_entry(entry, status):
         print(f"  {entry.reason}")
     if claim and claim.target not in (None, status.target):
         print(f"  target: {claim.target}")
+    if entry.unrecorded_pr:
+        print(f"  PR {entry.unrecorded_pr} is open but not recorded: running `workq submit` again "
+              "will record it")
     if entry.renewed_at is None:
         return
     pushed = (f"{_length(now - entry.branch_changed_at)} ago" if entry.branch_changed_at
