@@ -31,6 +31,8 @@ workq status
 
 The worker polls GitHub, picks an eligible task at random, and runs one attempt at a time. Status runs in a clone of the repo, like the claim commands, and joins the target branch's checkboxes, live claims, and submitted PRs. An add command is optional. Editing Markdown must always suffice.
 
+**Steps.** Boxes nested in another box are ordered steps of one task. One worker does them all under one claim, and delivers them in one pull request. This is for work whose parts build on each other, where a second worker would first have to learn what the first one knew. Steps go one level deep. The rules are in [docs/CLAIMS.md](docs/CLAIMS.md#tasks-and-steps).
+
 **Tasks that need others.** Every eligible task can be worked on by itself, in any order. One that depends on others lists them on a line that starts with `Needs:`, by the name in parentheses at the start of their text or by ID. It is waiting, a state of its own beside those above, and becomes eligible when all of them are finished on the target branch, whoever did them. The rules are in [docs/CLAIMS.md](docs/CLAIMS.md#tasks-that-need-other-tasks).
 
 **One command per job.** When a person has to take several steps to start or finish something in workq, those steps belong in a single command where possible. It checks what it needs before changing anything, and running it again after a failure finishes the job without repeating work.

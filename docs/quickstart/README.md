@@ -59,6 +59,33 @@ If a task depends on others, give those a name in parentheses, and list the name
 
 Two workers can do the first two at the same time. The third waits until you have merged both. `workq status` shows what each waiting task waits for, and tells you about a name that no task has, one that several tasks share, and tasks that need each other in a circle. Nobody can claim those until you fix them. The exact rules are in [CLAIMS.md](../CLAIMS.md#tasks-that-need-other-tasks).
 
+### How to split up work
+
+Boxes nested in another box are the steps of one task. One worker does all of them, from top to bottom, and delivers them in one pull request:
+
+```markdown
+## Import
+
+- [ ] Support CSV input. `import data.csv` gives the same records as the JSON fixture.
+  - [ ] Read the format, with quoted fields and CRLF line endings.
+  - [ ] Add the `import` command, using the reader.
+  - [ ] Document the command.
+
+- [ ] Speed up startup. `--help` answers in under 100 ms.
+```
+
+This is two tasks, which two workers can do at the same time. The first has three steps.
+
+Indent steps by two spaces and start them with `-`. Leave a blank line between tasks, including after the last step of one. Steps cannot have steps of their own. [CLAIMS.md](../CLAIMS.md#tasks-and-steps) has the exact rules. `workq status` lists steps that nobody can work on as written, such as one nested in another.
+
+How to divide the work is your choice:
+
+- **Separate tasks are faster**, because several workers can do them at once. Each must make sense by itself, since its worker knows nothing of the others.
+- **Steps keep the context with one worker.** Use them when each part builds on the one before. They take longer than separate tasks would, and you review them together.
+- **Small tasks lose less when a worker disappears.** The next worker starts the task again. Workers push after every step, so what was done can still be read on the old branch, but a long task has more to lose.
+- **A sprint lets you review related work as a whole.** Its tasks are still done separately, by any number of workers, and reach your default branch as one pull request. Start one with `workq sprint open NAME`.
+- **Each contributor has their own caps.** A task that costs more than a contributor is willing to spend will not be finished by them, so think of the smallest budget among you.
+
 ## 3. Start a worker
 
 A worker should not be able to start other agents. It reads your repo's documents, and one that mistakes setup instructions like these for its own could start more workers, each spending money to look for tasks.

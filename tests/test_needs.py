@@ -173,8 +173,9 @@ class NeedsTest(test_choosing.ChoosingTest):
     def test_a_list_that_cannot_be_read(self):
         self.tasks("- [x] (a) Done.", "- [ ] One.\n  Needs: a,", "- [ ] Two.\n  Needs: a and b",
                    "- [ ] Three.\n  Needs:")
-        self.assert_blocked([], {"One. Needs: a,": "empty entry", "Two. Needs: a and b": "'a and b'",
-                                 "Three. Needs:": "empty entry"})
+        self.assert_blocked([], {
+            "One. Needs: a,": "empty entry", "Two. Needs: a and b": "'a and b'",
+            "Three. Needs:": "empty entry"})
 
     def test_a_shared_name(self):
         for boxes in (("- [ ] (a) One.", "- [ ] (a) Two."), ("- [x] (a) One.", "- [ ] (a) Two."),
@@ -184,6 +185,15 @@ class NeedsTest(test_choosing.ChoosingTest):
                 # The tasks with the name are not affected, and may only look as if they had one.
                 self.assert_blocked([box[6:] for box in boxes if "[ ]" in box],
                                     {"Next. Needs: a": "several boxes: lines 3, 5"})
+
+    def test_a_task_with_steps(self):
+        self.tasks("- [x] (a) A.\n  - [ ] (b) Step.", "- [ ] C.\n  - [ ] Step.\n    Needs: a",
+                   "- [ ] D.\n  Needs: b")
+        found = self.survey()
+        self.assertEqual({task.own_text: reason for task, reason in found.refused}, {
+            "C.": "waits for a (line 3)", "D. Needs: b": "it needs b, which no task has"})
+        self.tasks("- [x] (a) A.\n  - [x] Step.", "- [ ] C.\n  - [ ] Step.\n    Needs: a")
+        self.assertEqual([task.own_text for task in self.survey().eligible], ["C."])
 
     def test_a_circle(self):
         self.tasks("- [ ] (a) A.\n  Needs: b", "- [ ] (b) B.\n  Needs: c",

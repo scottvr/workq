@@ -6,6 +6,7 @@ from workq.claims import CONFIG, Queue
 from workq.commands import reporting_errors
 from workq.github import PullRequests
 from workq.status import read_status
+from workq.tasks import shorten
 
 
 def register(subparsers):
@@ -13,7 +14,7 @@ def register(subparsers):
         "status", help="show the state of every unchecked task",
         description="Show whether each unchecked task is available, claimed, awaiting review, "
                     "paused, waiting for tasks that it needs, or blocked until the maintainer "
-                    "settles something. Also show "
+                    "settles something. Show how many steps of a task are finished. Also show "
                     "unfinished claims on other targets, and pull requests that were opened but "
                     "not recorded. Run it in a clone of the repo. It changes "
                     "nothing. If pull requests cannot be checked, it shows the rest and exits with "
@@ -57,12 +58,15 @@ def _show(status):
 def _show_entry(entry, status):
     task, claim, now = entry.task, entry.claim, status.checked_at
     name = claim.task if claim else task.id or "no ID yet"
-    text = task.text if len(task.text) <= 60 else task.text[:57] + "..."
-    print(f"\n{entry.state}: {text} (line {task.line}, {name})")
+    print(f"\n{entry.state}: {shorten(task.text)} (line {task.line}, {name})")
     if entry.reason:
         print(f"  {entry.reason}")
     if claim and claim.target not in (None, status.target):
         print(f"  target: {claim.target}")
+    if task.steps:
+        done = "unknown" if entry.steps_done is None else entry.steps_done
+        where = " on the result branch" if entry.steps_on_branch else ""
+        print(f"  steps: {done} of {len(task.steps)} finished{where}")
     if entry.unrecorded_pr:
         print(f"  PR {entry.unrecorded_pr} is open but not recorded: running `workq submit` again "
               "will record it")

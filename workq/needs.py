@@ -42,11 +42,11 @@ def check_needs(tasks, snapshot, read_completed):
                 lines = ", ".join(str(other.line) for other in found)
                 problems[task.line].append(f"it needs {entry}, which is on several boxes: "
                                            f"lines {lines}")
-            elif found and found[0].checked:
+            elif found and _finished(found[0]):
                 pass
             else:
                 if completed is None:
-                    completed = {key for done in read_completed() if done.checked
+                    completed = {key for done in read_completed() if _finished(done)
                                  for key in (done.id, done.name)}
                 # A name in TASKS.md means that task, even if an earlier one had it too.
                 if entry in completed and (not found or _ID.fullmatch(entry)):
@@ -68,6 +68,10 @@ def check_needs(tasks, snapshot, read_completed):
                                               for entry, task in pending)
                for line, pending in unfinished.items() if pending and line not in problems}
     return waiting, {line: "; ".join(found) for line, found in problems.items()}
+
+
+def _finished(task):
+    return task.checked and not task.unchecked()
 
 
 def _recorded_id(task, tasks, snapshot):

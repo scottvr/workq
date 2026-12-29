@@ -7,8 +7,9 @@ from datetime import datetime, timezone
 
 from workq.choosing import describe_lost, survey, without_box
 from workq.claims import TIME_FORMAT, Claim
+from workq.completed import TASKS
 from workq.github import GitHubError
-from workq.tasks import Task
+from workq.tasks import Task, matching, parse_tasks
 
 AVAILABLE = "available"
 CLAIMED = "claimed"
@@ -29,6 +30,8 @@ class Entry:
     renewed_at: datetime | None = None  # when it was claimed, if it has not been renewed
     branch_changed_at: datetime | None = None  # None if no work has been pushed
     unrecorded_pr: int | None = None  # open from the claim's own branch, but not in its record
+    steps_done: int | None = 0  # None if the result branch no longer has the task as claimed
+    steps_on_branch: bool = False  # whether they were counted there, not on the target
 
 
 @dataclass
@@ -88,11 +91,36 @@ def read_status(queue, pulls, now=None, snapshot=None):
     status.problems = list(dict.fromkeys(status.problems))
     running = [entry for entry in status.tasks + status.elsewhere
                if entry.claim and entry.claim.state == "claimed"]
-    changed = queue.results_changed_at([entry.claim for entry in running])
+    # A new attempt starts from the target, so what a released one did no longer counts.
+    stepped = [entry for entry in status.tasks + status.elsewhere
+               if entry.task.steps and entry.claim and entry.claim.state != "released"]
+    results = queue.results([entry.claim for entry in running + stepped])
     for entry in running:
         entry.renewed_at = queue.changed_at(snapshot, entry.claim.task)
-        entry.branch_changed_at = changed.get(entry.claim.attempt)
+        if entry.claim.attempt in results:
+            entry.branch_changed_at = queue.committed_at(results[entry.claim.attempt])
+    for entry in status.tasks + status.elsewhere:
+        entry.steps_done = _done(entry.task)
+    for entry in stepped:
+        if entry.claim.attempt in results:
+            entry.steps_on_branch = True
+            entry.steps_done = _done_on_branch(queue, results[entry.claim.attempt], entry.claim)
     return status
+
+
+def _done(task):
+    return len(task.steps) - len(task.unchecked())
+
+
+def _done_on_branch(queue, commit, claim):
+    """Count the finished steps in a result, or return None if it lacks the task as claimed."""
+    try:
+        tasks = parse_tasks(queue.read_file(commit, TASKS) or "")
+    except UnicodeDecodeError:
+        return None  # one bad result must not hide the rest of the queue
+    found = [task for task in matching(tasks, claim.task, claim.heading, claim.text)
+             if task.text == claim.text]
+    return _done(found[0]) if len(found) == 1 else None
 
 
 def _state(claim):
@@ -144,7 +172,9 @@ def _check_pulls(entry, pulls, status, now):
 def _entry_data(entry):
     task, claim = entry.task, entry.claim
     data = {"state": entry.state, "reason": entry.reason, "task": claim.task if claim else task.id,
-            "heading": task.heading, "text": task.text, "line": task.line, "claim": None}
+            "heading": task.heading, "text": task.text, "line": task.line,
+            "steps": len(task.steps), "steps_done": entry.steps_done,
+            "steps_on_branch": entry.steps_on_branch, "claim": None}
     if claim:
         data["claim"] = {
             "state": claim.state, "worker": claim.worker, "attempt": claim.attempt,

@@ -100,6 +100,8 @@ class Details:
         done = self.finished
         return {"task": self.id, "state": self.state, "reason": self.reason,
                 "heading": self.heading, "text": self.text, "box": _box_data(self.box),
+                "steps": [{"text": step.text, "checked": step.checked}
+                          for step in (self.box.task.steps if self.box else ())],
                 "pr": done and done.pr, "worker": done and done.worker,
                 "merged_at": done and _time(done.merged_at),
                 "attempts": [attempt.to_data() for attempt in self.attempts],
