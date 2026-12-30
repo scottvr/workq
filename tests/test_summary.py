@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from tests import test_choosing
-from tests.repos import git, link_script
+from tests.repos import git, link_program
 from tests.test_choosing import BASE
 from workq import cli
 
@@ -36,7 +36,7 @@ DAY = datetime(2026, 1, 10, 10, 0, tzinfo=timezone.utc)
 class SummaryTest(test_choosing.ChoosingTest):
     def setUp(self):
         super().setUp()
-        link_script(self.bin / "gh", FAKE_GH)
+        link_program(self.bin / "gh", FAKE_GH)
         self.bodies = {}
 
     def at(self, when):
@@ -133,6 +133,28 @@ class SummaryTest(test_choosing.ChoosingTest):
         self.assertIn("workers name their model themselves", text_out)
         self.assertIn("nobody checks them", text_out)
         self.assertIn("unknown", text_out)
+
+    def test_by_model_uses_each_attempts_own_pull_request_model(self):
+        self.tasks("- [ ] One.")
+        bob = self.claim_at(DAY, "bob", "One.")
+        self.op_at(DAY + timedelta(minutes=10), lambda: self.queue.submit(
+            bob.task, bob.attempt, 11))
+        self.op_at(DAY + timedelta(minutes=15), lambda: self.queue.reject(
+            bob.task, bob.attempt, 11, "Not right."))
+        alice = self.claim_at(DAY + timedelta(minutes=20), "alice", "One.")
+        self.op_at(DAY + timedelta(minutes=30), lambda: self.queue.submit(
+            alice.task, alice.attempt, 12))
+        self.completed(("trunk", alice.task, 12, "2026-01-10", "alice", "One."))
+        (self.bin / "gh.json").write_text(json.dumps({
+            "11": "Model: model-bob\n", "12": "Model: model-alice\n"}))
+        code, out, err = self.summary("--by", "model", "--json")
+        self.assertEqual((code, err), (0, ""))
+        rows = {row["model"]: row for row in json.loads(out)["groups"]}
+        self.assertEqual((rows["model-alice"]["finished"], rows["model-alice"]["attempts"]),
+                         (1, 1))
+        self.assertEqual((rows["model-bob"]["finished"], rows["model-bob"]["attempts"],
+                          rows["model-bob"]["rejected"]), (0, 1, 1))
+        self.assertNotIn("unknown", rows)
 
     def test_without_github_the_counts_remain_and_worker_summary_still_succeeds(self):
         self.tasks("- [ ] One.")

@@ -31,6 +31,7 @@ class Attempt:
     released: bool = False
     rejected: bool = False
     expired: bool = False
+    pr: int | None = None
     latest: object = field(default=None, repr=False, compare=False)
 
     def duration(self):
@@ -106,14 +107,17 @@ def build_summary(queue, pulls, *, by="worker", sprint=None, since=None, now=Non
                 _add_attempt(row, attempt)
         return Summary(by, [groups[name] for name in sorted(groups)], github_error, model_note)
 
-    models, github_error = _models(pulls, completed)
+    numbers = {entry.pr for entry in completed}
+    numbers |= {attempt.pr for attempts in attempt_map.values() for attempt in attempts
+                if attempt.pr is not None}
+    models, github_error = _models(pulls, numbers)
     groups = {}
     for entry in completed:
         model = models.get(entry.pr, UNKNOWN)
         _group(groups, model).finished += 1
     for task in sorted(tasks):
-        model = models.get(task, UNKNOWN)
         for attempt in attempt_map[task]:
+            model = models.get(attempt.pr, UNKNOWN) if attempt.pr is not None else UNKNOWN
             _add_attempt(_group(groups, model), attempt)
     return Summary(by, [groups[name] for name in sorted(groups)], github_error, model_note)
 
@@ -165,6 +169,8 @@ def _attempts(queue, snapshot, task_id, now):
             order.append(attempt)
         if claim.state == "submitted" and attempt.submitted_at is None:
             attempt.submitted_at = time
+        if claim.pr is not None:
+            attempt.pr = claim.pr
         attempt.latest = claim
     for index, attempt in enumerate(order):
         final = attempt.latest
@@ -183,25 +189,20 @@ def _attempts(queue, snapshot, task_id, now):
     return order
 
 
-def _models(pulls, entries):
+def _models(pulls, numbers):
     models, error = {}, None
-    by_pr = {}
-    for entry in entries:
-        if entry.pr in by_pr:
-            model = by_pr[entry.pr]
-        elif error is not None:
-            model = UNKNOWN
+    for number in sorted(numbers):
+        if error is not None:
+            models[number] = UNKNOWN
+            continue
+        try:
+            body = pulls.body(number)
+        except GitHubError as failure:
+            error, model = str(failure), UNKNOWN
         else:
-            try:
-                body = pulls.body(entry.pr)
-            except GitHubError as failure:
-                error, model = str(failure), UNKNOWN
-            else:
-                match = _MODEL.search(body or "")
-                model = match.group(1).strip() if match else UNKNOWN
-                if not model:
-                    model = UNKNOWN
-            by_pr[entry.pr] = model
-        models[entry.pr] = model
-        models[entry.task] = model
+            match = _MODEL.search(body or "")
+            model = match.group(1).strip() if match else UNKNOWN
+            if not model:
+                model = UNKNOWN
+        models[number] = model
     return models, error
