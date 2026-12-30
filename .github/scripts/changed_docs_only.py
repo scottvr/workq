@@ -7,12 +7,16 @@ MARKDOWN_SUFFIXES = (".md", ".markdown")
 
 
 def docs_only(base, head):
-    """Return True only when both commits are known and every changed path is Markdown."""
+    """Return True only when the branch from `base` to `head` touched only Markdown files.
+
+    Three dots compare from the merge base, so code merged into `base` after the branch started is
+    not counted as part of the pull request's change.
+    """
     if not base or not head:
         return False
     try:
         result = subprocess.run(
-            ["git", "diff", "--no-renames", "--name-only", "-z", base, head],
+            ["git", "diff", "--no-renames", "--name-only", "-z", f"{base}...{head}"],
             check=True, capture_output=True, text=True)
     except (OSError, subprocess.CalledProcessError):
         return False
