@@ -295,15 +295,9 @@ class Queue:
 
     def load(self):
         """Fetch the queue branch and return its records."""
-        if "_fetch" in self.__dict__ or "_records" in self.__dict__:
-            tip = self._fetch(self.branch, _FETCHED_REF)
-            claims = {}
-            for path, content in self._records(tip):
-                claim = parse_record(path, content)
-                claims[claim.task] = claim
-            return Snapshot(tip, claims)
         self._branch_cache = {}
         self._prefetch = None
+        self._file_cache = {}
         listed = self._run("ls-remote", "--symref", self.remote, "HEAD",
                            f"refs/heads/{self.branch}")
         if listed.returncode != 0:
@@ -430,7 +424,10 @@ class Queue:
     def read_branch(self, branch, path="TASKS.md"):
         """Fetch `branch` and return its latest commit and the text of the file at `path`."""
         commit = self.fetch_branch(branch)
-        return commit, self.read_file(commit, path)
+        text = self.read_file(commit, path)
+        if text is None:
+            raise GitError(f"branch {branch} has no {path}")
+        return commit, text
 
     def read_file(self, commit, path):
         """Return the text of the file at `path` in `commit`, or None if there is none."""
@@ -730,13 +727,6 @@ class Queue:
                         raise LostRace(f"the queue changed before {changed} could be updated")
             raise PushRefused(push_error(self.repo, self.remote, _text(pushed.stderr)))
 
-    def _records(self, tip):
-        """Yield the path and bytes of each record, in two Git calls however many there are."""
-        listing = self._git("ls-tree", "-r", "-z", "--full-tree", tip, f"{CLAIMS_DIR}/")
-        entries = [entry.split("\t", 1) for entry in listing.split("\0") if entry]
-        records = [(path, info.split()[2]) for info, path in entries if path.endswith(".json")]
-        yield from zip([path for path, _ in records], self._blobs([blob for _, blob in records]))
-
     def _blobs(self, names):
         """Yield the bytes of each named object, in one Git call however many there are."""
         for value in self._blobs_optional(names):
@@ -745,7 +735,11 @@ class Queue:
             yield value
 
     def _blobs_optional(self, names):
-        """Return the bytes of each named object, or None if missing, in one Git call."""
+        """Return the bytes of each named object, or None if missing, in one Git call.
+
+        `cat-file --batch` prints "<name> <type> <size>" and a newline before that many bytes and
+        a newline, or "<name> missing" and a newline in every language when an object is absent.
+        """
         if not names:
             return []
         batch = self._run("cat-file", "--batch", stdin="".join(f"{name}\n" for name in names))
@@ -786,15 +780,8 @@ class Queue:
 
     def _fast_commit(self, parent, files, message):
         """Make a one-parent commit for a claim record in a single Git call."""
-        identities = {}
-        for line in self._git("var", "-l").splitlines():
-            name, sep, value = line.partition("=")
-            if sep and name in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"):
-                identities[name] = value.strip()
-        committer = identities.get("GIT_COMMITTER_IDENT")
-        author = identities.get("GIT_AUTHOR_IDENT") or committer
-        if not committer:
-            raise GitError("git var did not give a committer identity")
+        committer = self._git("var", "GIT_COMMITTER_IDENT").strip()
+        author = self._git("var", "GIT_AUTHOR_IDENT").strip()
         ref = f"refs/workq/commit/{uuid.uuid4().hex}"
         body = (message + "\n").encode()
         stream = [f"commit {ref}\nmark :1\nauthor {author}\ncommitter {committer}"
@@ -850,7 +837,12 @@ class Queue:
         return commit
 
     def _update_refs(self, updates):
-        """Update or delete several refs in one Git call, without failing on a locked ref."""
+        """Update or delete several refs in one Git call, without failing on a locked ref.
+
+        Moving the shared ref or deleting a temporary one can fail if another command holds a
+        lock. Neither matters: the caller already has the commit, and a ref left behind is never
+        read. They are apart because Git locks more of the clone to delete a ref than to move one.
+        """
         if not updates:
             return
         lines = []

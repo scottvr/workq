@@ -464,12 +464,17 @@ class QueueWiringTest(unittest.TestCase):
         self.assertEqual(claim.state, "claimed")
 
     def test_load_checks_the_record_path(self):
-        good = make_claim(task="wq-0000000a").to_json().encode()
-        queue = Queue("unused")
-        queue._fetch = lambda *args: "tip"
-        queue._records = lambda tip: [(f".workq/claims/wq-00000000.json", good)]
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        init_bare(root / "remote.git")
+        commit_file(root / "remote.git", "work-queue", "README", "claims\n")
+        clone(root / "remote.git", root / "alice")
+        good = make_claim(task="wq-0000000a").to_json()
+        commit_file(root / "remote.git", "work-queue",
+                    ".workq/claims/wq-00000000.json", good)
         with self.assertRaisesRegex(ClaimsError, "wq-00000000.json"):
-            queue.load()
+            Queue(root / "alice").load()
 
 
 class ClaimsTest(unittest.TestCase):

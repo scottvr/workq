@@ -1,6 +1,7 @@
 """Git plumbing details for claim records and missing objects."""
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -56,6 +57,39 @@ os.execv({real!r}, [{real!r}, *args])
         with mock.patch.dict(os.environ, env):
             with self.assertRaises(GitError):
                 queue.read_file("1" * 40, "TASKS.md")
+
+    def test_a_claim_without_a_configured_identity_is_refused(self):
+        queue = Queue(self.repo)
+        snapshot = queue.load()
+        base = queue.fetch_branch("trunk")
+        for key in ("user.name", "user.email"):
+            subprocess.run(["git", "-C", str(self.repo), "config", "--unset-all", key],
+                           capture_output=True)
+        git(self.repo, "config", "user.useConfigOnly", "true")
+        empty = self.root / "empty.gitconfig"
+        empty.write_text("")
+        before = git(self.remote, "rev-parse", "work-queue")
+        env = {"PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+               "GIT_CONFIG_GLOBAL": str(empty), "GIT_CONFIG_NOSYSTEM": "1"}
+        with mock.patch.dict(os.environ, env):
+            for key in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL",
+                        "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
+                os.environ.pop(key, None)
+            with self.assertRaises(GitError):
+                queue.claim(snapshot, ["Work"], "One.", base, "alice", target="trunk")
+        self.assertEqual(git(self.remote, "rev-parse", "work-queue"), before)
+
+    def test_a_non_utf8_config_setting_does_not_break_a_claim(self):
+        config = Path(self.repo) / ".git" / "config"
+        with open(config, "ab") as file:
+            file.write(b"[weird]\n\tvalue = \xff\n")
+        queue = Queue(self.repo)
+        snapshot = queue.load()
+        base = queue.fetch_branch("trunk")
+        env = {"PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"}
+        with mock.patch.dict(os.environ, env):
+            claim = queue.claim(snapshot, ["Work"], "One.", base, "alice", target="trunk")
+        self.assertEqual(claim.text, "One.")
 
     def test_a_claim_commit_keeps_its_author_and_committer(self):
         queue = Queue(self.repo)

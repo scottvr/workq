@@ -125,6 +125,18 @@ else:
         self.assertEqual((status, err), (0, ""))
         self.assertEqual(json.loads(out)["target"], "sprint/test")
 
+    def test_a_target_without_tasks_names_the_file_and_branch(self):
+        remote = self.root / "remote.git"
+        commit_file(remote, "empty", "README", "nothing\n")
+        commit_file(remote, "work-queue", ".workq/config.json",
+                    json.dumps({"target": "empty"}) + "\n")
+        for args in (("status",), ("claim", "--worker", "alice")):
+            with self.subTest(args):
+                status, out, err, _ = self.run_command(*args)
+                self.assertEqual((status, out), (1, ""))
+                self.assertIn("TASKS.md", err)
+                self.assertIn("empty", err)
+
     def test_other_json_file_in_workq_directory_is_not_a_record(self):
         remote = self.root / "remote.git"
         commit_file(remote, "work-queue", ".workq/notes.json", '{"note": 1}\n')
