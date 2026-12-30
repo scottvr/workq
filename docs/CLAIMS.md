@@ -148,6 +148,8 @@ A worker holds one task at a time. Before choosing, look for a record that is `c
 
 `workq claim` applies these rules. Read `TASKS.md` from the latest target branch, never from a pull request. Find every eligible box, then pick one at random, so that workers starting together rarely want the same one. By hand, number the eligible boxes from 1 and run `python3 -c "import secrets; print(secrets.randbelow(COUNT) + 1)"` with their count. Do not choose by preference. If your push is rejected and your task is still free, claim the same one again.
 
+`workq claim TASK` claims one particular task instead of choosing at random. `TASK` is the task's ID, its name in parentheses, or the start of its text, as long as exactly one unchecked box on the target branch matches. If none matches, several match, or the matching task is not eligible, the command gives the reason, claims nothing else, and exits as it does when nothing is eligible. After a lost race it tries that task again only if it is still free. If the worker already holds a different task, the command says which one and changes nothing. A lead can use this with `--worker` to reserve a task for somebody.
+
 Every eligible task can be worked on by itself, in any order. A task that depends on another says so, as described under [Tasks that need other tasks](#tasks-that-need-other-tasks), and is not eligible until that one is finished. A box is any list item GitHub would show with a checkbox. The boxes to choose from are those of tasks, never [steps](#tasks-and-steps). Ignore boxes inside code, HTML comments and block quotes.
 
 1. A checked box is finished.
