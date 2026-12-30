@@ -342,12 +342,11 @@ class ShowTest(ShowingTest):
         self.assertEqual((code, err), (0, ""))
         header, second, first, by_hand = out.splitlines()
         self.assertEqual(header.split(), ["MERGED", "PR", "ID", "WORKER", "TASK"])
-        self.assertEqual([cell.strip() for cell in second.split("  ") if cell.strip()],
-                         ["2026-01-09", "2", claims[2].task, "bob not reported", long])
-        self.assertEqual([cell.strip() for cell in first.split("  ") if cell.strip()],
-                         ["2026-01-08", "1", claims[1].task, "bob not reported", "One."])
-        self.assertEqual([cell.strip() for cell in by_hand.split("  ") if cell.strip()],
-                         ["-", "-", "-", "- not reported", "By hand."])
+        self.assertEqual(second.split(maxsplit=4),
+                         ["2026-01-09", "2", claims[2].task, "bob", long])
+        self.assertEqual(first.split(maxsplit=4),
+                         ["2026-01-08", "1", claims[1].task, "bob", "One."])
+        self.assertEqual(by_hand.split(maxsplit=4), ["-", "-", "-", "-", "By hand."])
         self.assertEqual({line.index(text) for line, text in (
             (header, "TASK"), (second, "Read"), (first, "One."), (by_hand, "By hand."))},
             {header.index("TASK")})

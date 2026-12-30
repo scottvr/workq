@@ -22,7 +22,8 @@ class _VersionAction(argparse.Action):
 
 def build_parser():
     parser = argparse.ArgumentParser(prog="workq", description=workq_doc)
-    parser.add_argument("--version", action=_VersionAction)
+    parser.add_argument("--version", action=_VersionAction,
+                        help="show workq's version and commit")
     subparsers = parser.add_subparsers(title="commands", metavar="COMMAND")
     for module in pkgutil.iter_modules(commands.__path__):
         importlib.import_module(f"{commands.__name__}.{module.name}").register(subparsers)

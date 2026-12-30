@@ -113,7 +113,8 @@ def _work(entry, now):
     if claim is None or entry.state == AVAILABLE or claim.state == "released":
         return "-", "-", "-"
     pushed = entry.branch_changed_at
-    version = versioning.version_text(versioning.reported_version(claim))
+    version = versioning.version_text(versioning.reported_version(claim),
+                                      claimed=claim.state == "claimed")
     return (f"{claim.worker} {version}", f"{_length(now - pushed)} ago" if pushed else "-",
             claim.pr or entry.unrecorded_pr or "-")
 
@@ -161,8 +162,10 @@ def _show_entry(entry, status):
         return
     pushed = (f"{_length(now - entry.branch_changed_at)} ago" if entry.branch_changed_at
               else "no work pushed")
-    version = versioning.version_text(versioning.reported_version(claim))
-    print(f"  worker: {claim.worker} ({claim.attempt}) {version}")
+    print(f"  worker: {claim.worker} ({claim.attempt})")
+    version = versioning.version_text(versioning.reported_version(claim),
+                                      claimed=claim.state == "claimed")
+    print(f"  workq version: {version}")
     print(f"  last renewed: {_length(now - entry.renewed_at)} ago")
     print(f"  result branch last changed: {pushed}")
     print(f"  lease: {_left(claim.expires_at, now)}")

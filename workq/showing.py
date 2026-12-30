@@ -46,11 +46,13 @@ class Finished:
     worker: str | None = None
     merged_at: datetime | None = None
     version: str | None = None  # effective worker version reported for this attempt
+    version_claimed: bool = False  # whether behind-main applies to the version
 
     def to_data(self):
         return {"task": self.id, "heading": self.heading, "text": self.text, "pr": self.pr,
                 "worker": self.worker, "merged_at": _time(self.merged_at),
-                "box": _box_data(self.box), **versioning.version_data(self.version)}
+                "box": _box_data(self.box),
+                **versioning.version_data(self.version, claimed=self.version_claimed)}
 
 
 @dataclass
@@ -88,7 +90,8 @@ class Attempt:
                 "reason": claim and claim.reason, "recorded_pr": claim and claim.pr,
                 "worker_version": claim and claim.worker_version,
                 "version_attempt": claim and claim.version_attempt,
-                **versioning.version_data(label),
+                **versioning.version_data(label,
+                                          claimed=bool(claim and claim.state == "claimed")),
                 "pull_request": pull}
 
 
@@ -265,6 +268,7 @@ class _Look:
                 done.pr, done.worker = claim.pr, claim.worker  # most likely, as its box is checked
                 version_claim = claim
         done.version = versioning.reported_version(version_claim)
+        done.version_claimed = bool(version_claim and version_claim.state == "claimed")
         return done
 
     def attempts(self, task_id):

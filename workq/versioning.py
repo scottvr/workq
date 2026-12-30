@@ -9,7 +9,8 @@ from workq.updating import _direct_url
 
 UNKNOWN = f"{__version__}+unknown"
 _COMMIT = re.compile(r"[0-9a-fA-F]{4,64}")
-_LABEL = re.compile(r"^[^+]+\+([0-9a-fA-F]{4,40})(?:\.dirty)?$")
+_VERSION_LABEL = re.compile(
+    r"(?P<base>[0-9]+(?:\.[0-9A-Za-z-]+)*)\+(?:(?P<commit>[0-9a-fA-F]{4,40})(?:\.dirty)?|unknown)\Z")
 _CACHE = {}
 
 
@@ -27,7 +28,7 @@ def _run_git(args):
     try:
         result = subprocess.run(
             ["git", *args], stdin=subprocess.DEVNULL, capture_output=True, text=True,
-            errors="replace", timeout=5,
+            errors="replace",
             env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"})
     except (OSError, subprocess.SubprocessError):
         return None
@@ -69,8 +70,10 @@ def commit_of(label):
     """Return the commit in a version label, or None when it has no usable commit."""
     if not isinstance(label, str):
         return None
-    match = _LABEL.fullmatch(label)
-    return match.group(1).lower() if match else None
+    match = _VERSION_LABEL.fullmatch(label)
+    if not match or match.group("commit") is None:
+        return None
+    return match.group("commit").lower()
 
 
 def _clone_root(package=None):
@@ -102,24 +105,29 @@ def reported_version(claim):
     version = getattr(claim, "worker_version", None)
     if not version:
         return None
+    if not isinstance(version, str):
+        return UNKNOWN
+    match = _VERSION_LABEL.fullmatch(version)
+    if match is None:
+        return UNKNOWN
     if getattr(claim, "version_attempt", None) != claim.attempt:
-        base = version.split("+", 1)[0] if "+" in version else __version__
-        return f"{base or __version__}+unknown"
+        return f"{match.group('base')}+unknown"
     return version
 
 
-def version_text(label, package=None):
+def version_text(label, *, claimed=False, package=None):
     """Return the text shown beside a worker for an effective version `label`."""
     if label is None:
         return "not reported"
-    if commit_of(label) is not None and behind_main(label, package):
+    if claimed and commit_of(label) is not None and behind_main(label, package):
         return f"{label} (behind main)"
     return label
 
 
-def version_data(label, package=None):
+def version_data(label, *, claimed=False, package=None):
     """Return the JSON facts for an effective version `label`."""
     if label is None:
-        return {"version": None, "behind_main": False}
-    behind = commit_of(label) is not None and behind_main(label, package)
-    return {"version": label, "behind_main": bool(behind)}
+        return {"version": None, "behind_main": None}
+    if not claimed or commit_of(label) is None:
+        return {"version": label, "behind_main": None}
+    return {"version": label, "behind_main": bool(behind_main(label, package))}

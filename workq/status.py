@@ -197,7 +197,7 @@ def _entry_data(entry):
             "branch_changed_at": _time(entry.branch_changed_at),
             "expires_at": _time(claim.expires_at), "deadline": _time(claim.deadline),
             "worker_version": claim.worker_version, "version_attempt": claim.version_attempt,
-            **versioning.version_data(label)}
+            **versioning.version_data(label, claimed=claim.state == "claimed")}
     return data
 
 
