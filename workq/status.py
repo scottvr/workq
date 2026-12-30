@@ -106,17 +106,24 @@ def read_status(queue, pulls, now=None, snapshot=None, *, every_push=False):
     held = [entry for entry in status.tasks + status.elsewhere
             if every_push and entry.claim and entry.claim.state in ("submitted", "paused")]
     results = queue.results([entry.claim for entry in running + stepped + held])
+    changed = queue.changed_at_many(snapshot, [entry.claim.task for entry in running])
     for entry in running:
-        entry.renewed_at = queue.changed_at(snapshot, entry.claim.task)
+        entry.renewed_at = changed.get(entry.claim.task)
+    commit_times = queue.commit_times(
+        [results[entry.claim.attempt] for entry in running + held
+         if entry.claim.attempt in results])
     for entry in running + held:
         if entry.claim.attempt in results:
-            entry.branch_changed_at = queue.committed_at(results[entry.claim.attempt])
+            entry.branch_changed_at = commit_times.get(results[entry.claim.attempt])
     for entry in status.tasks + status.elsewhere:
         entry.steps_done = _done(entry.task)
-    for entry in stepped:
-        if entry.claim.attempt in results:
+    stepped_results = [(entry, results[entry.claim.attempt]) for entry in stepped
+                       if entry.claim.attempt in results]
+    if stepped_results:
+        contents = queue.read_files([(commit, TASKS) for _, commit in stepped_results])
+        for (entry, _), text in zip(stepped_results, contents):
             entry.steps_on_branch = True
-            entry.steps_done = _done_on_branch(queue, results[entry.claim.attempt], entry.claim)
+            entry.steps_done = _done_on_text(text, entry.claim)
     return status
 
 
@@ -124,12 +131,11 @@ def _done(task):
     return len(task.steps) - len(task.unchecked())
 
 
-def _done_on_branch(queue, commit, claim):
-    """Count the finished steps in a result, or return None if it lacks the task as claimed."""
-    try:
-        tasks = parse_tasks(queue.read_file(commit, TASKS) or "")
-    except UnicodeDecodeError:
-        return None  # one bad result must not hide the rest of the queue
+def _done_on_text(text, claim):
+    """Count the finished steps in result TASKS.md, or return None if it lacks the claim."""
+    if text is None:
+        return None
+    tasks = parse_tasks(text)
     found = [task for task in matching(tasks, claim.task, claim.heading, claim.text)
              if task.text == claim.text]
     return _done(found[0]) if len(found) == 1 else None

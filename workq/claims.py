@@ -284,6 +284,10 @@ class Queue:
         self.repo = os.fspath(repo)
         self.remote = remote
         self.branch = branch
+        self._default_branch = None
+        self._file_cache = {}
+        self._branch_cache = {}
+        self._prefetch = None
 
     def check_clone(self):
         """Raise GitError unless this is a clone with the remote. Nothing is fetched."""
@@ -291,11 +295,94 @@ class Queue:
 
     def load(self):
         """Fetch the queue branch and return its records."""
-        tip = self._fetch(self.branch, _FETCHED_REF)
+        self._branch_cache = {}
+        self._prefetch = None
+        self._file_cache = {}
+        listed = self._run("ls-remote", "--symref", self.remote, "HEAD",
+                           f"refs/heads/{self.branch}")
+        if listed.returncode != 0:
+            raise GitError(f"git fetch failed: {_text(listed.stderr)}")
+        listing = listed.stdout.decode()
+        default_name = default_sha = None
+        for line in listing.splitlines():
+            if line.startswith("ref: refs/heads/") and line.endswith("\tHEAD"):
+                default_name = line[len("ref: refs/heads/"):-len("\tHEAD")]
+                continue
+            parts = line.split("\t")
+            if len(parts) == 2:
+                sha, ref = parts
+                if ref == "HEAD":
+                    default_sha = sha
+        if default_name:
+            self._default_branch = default_name
+        prefetch = bool(default_name and default_sha and default_name != self.branch)
+        own = f"refs/workq/fetch/{uuid.uuid4().hex}"
+        own_default = f"refs/workq/fetch/{uuid.uuid4().hex}" if prefetch else None
+        specs = [f"+refs/heads/{self.branch}:{own}"]
+        if own_default:
+            specs.append(f"+refs/heads/{default_name}:{own_default}")
+
+        def fetch(*refspecs):
+            return self._run("fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
+                             "--refmap=", self.remote, *refspecs)
+
+        result = fetch(*specs)
+        if result.returncode != 0 and prefetch:
+            # The default branch may have vanished between the listing and the fetch.
+            self._update_refs([("delete", own_default)])
+            prefetch, own_default = False, None
+            result = fetch(specs[0])
+        if result.returncode != 0:
+            self._update_refs([("delete", own), *([("delete", own_default)]
+                                                   if own_default else [])])
+            raise GitError(f"git fetch failed: {_text(result.stderr)}")
+        names = [own, *([own_default] if own_default else []), _FETCHED_REF]
+        refs = self._git("for-each-ref", "--format=%(refname) %(objectname)", *names)
+        found = dict(line.split() for line in refs.splitlines())
+        tip = found.get(own)
+        if tip is None:
+            self._update_refs([("delete", own), *([("delete", own_default)]
+                                                   if own_default else [])])
+            raise GitError(f"git fetch failed: {self.remote} did not fetch refs/heads/{self.branch}")
+        prefetch_sha = found.get(own_default) if own_default else None
+        if prefetch_sha is None:
+            prefetch = False
+        else:
+            self._prefetch = (default_name, prefetch_sha)
+        if found.get(_FETCHED_REF) != tip:
+            self._update_refs([("update", _FETCHED_REF, tip)])
+        deletes = [("delete", own)]
+        if own_default:
+            deletes.append(("delete", own_default))
+        self._update_refs(deletes)
+
+        listing = self._git("ls-tree", "-r", "-z", "--full-tree", tip, ".workq/")
+        entries = []
+        for entry in listing.split("\0"):
+            if not entry:
+                continue
+            info, tab, path = entry.partition("\t")
+            if not tab:
+                continue
+            if path == CONFIG or (path.startswith(CLAIMS_DIR + "/") and path.endswith(".json")):
+                entries.append((path, info.split()[2]))
+        blobs = [blob for _, blob in entries]
+        prefetch_names = [f"{prefetch_sha}:TASKS.md", f"{prefetch_sha}:COMPLETED.md"] if prefetch else []
+        contents = self._blobs_optional(blobs + prefetch_names)
+        config_text = None
         claims = {}
-        for path, content in self._records(tip):
-            claim = parse_record(path, content)
-            claims[claim.task] = claim
+        for (path, _), content in zip(entries, contents[:len(blobs)]):
+            if content is None:
+                continue
+            if path == CONFIG:
+                config_text = content
+            else:
+                claim = parse_record(path, content)
+                claims[claim.task] = claim
+        self._file_cache[(tip, CONFIG)] = config_text
+        if prefetch:
+            for path, content in zip(("TASKS.md", "COMPLETED.md"), contents[len(blobs):]):
+                self._file_cache[(prefetch_sha, path)] = content
         return Snapshot(tip, claims)
 
     def target(self, snapshot):
@@ -327,6 +414,8 @@ class Queue:
 
     def default_branch(self):
         """Ask the remote for its default branch. The clone's own idea of it can be out of date."""
+        if self._default_branch is not None:
+            return self._default_branch
         for line in self._git("ls-remote", "--symref", self.remote, "HEAD").splitlines():
             if line.startswith("ref: refs/heads/"):
                 return line.split("\t")[0].removeprefix("ref: refs/heads/")
@@ -335,24 +424,66 @@ class Queue:
     def read_branch(self, branch, path="TASKS.md"):
         """Fetch `branch` and return its latest commit and the text of the file at `path`."""
         commit = self.fetch_branch(branch)
-        return commit, self._git("cat-file", "blob", f"{commit}:{path}")
+        text = self.read_file(commit, path)
+        if text is None:
+            raise GitError(f"branch {branch} has no {path}")
+        return commit, text
 
     def read_file(self, commit, path):
         """Return the text of the file at `path` in `commit`, or None if there is none."""
-        if not self._git("ls-tree", "--full-tree", commit, path):
-            return None
-        return self._git("cat-file", "blob", f"{commit}:{path}")
+        key = (commit, path)
+        if key not in self._file_cache:
+            value = self._blobs_optional([f"{commit}:{path}"])[0]
+            if value is None:
+                check = self._run("ls-tree", "--full-tree", commit, path)
+                if check.returncode != 0:
+                    raise GitError(f"git ls-tree failed: {_text(check.stderr)}")
+            self._file_cache[key] = value
+        value = self._file_cache[key]
+        return None if value is None else value.decode()
 
-    def fetch_branch(self, branch):
+    def read_files(self, pairs):
+        """Return the text at each (commit, path) pair, in one Git call, None if missing."""
+        missing_keys = []
+        for commit, path in pairs:
+            key = (commit, path)
+            if key not in self._file_cache and key not in missing_keys:
+                missing_keys.append(key)
+        if missing_keys:
+            values = self._blobs_optional([f"{commit}:{path}" for commit, path in missing_keys])
+            for key, value in zip(missing_keys, values):
+                self._file_cache[key] = value
+        result = []
+        for commit, path in pairs:
+            value = self._file_cache[(commit, path)]
+            if value is None:
+                result.append(None)
+            else:
+                try:
+                    result.append(value.decode())
+                except UnicodeDecodeError:
+                    result.append(None)
+        return result
+
+    def fetch_branch(self, branch, *, fresh=False):
         """Fetch `branch` and return its latest commit."""
-        return self._fetch(branch, _TARGET_REF)
+        if not fresh and branch in self._branch_cache:
+            return self._branch_cache[branch]
+        if not fresh and self._prefetch is not None and branch == self._prefetch[0]:
+            commit = self._prefetch[1]
+            self._prefetch = None
+            self._update_refs([("update", _TARGET_REF, commit)])
+        else:
+            commit = self._fetch(branch, _TARGET_REF)
+        self._branch_cache[branch] = commit
+        return commit
 
     def push_branch(self, commit, branch):
         """Create `branch` at `commit`, or move it forward to it."""
         pushed = self._run("push", "--quiet", self.remote, f"{commit}:refs/heads/{branch}")
         # As in _push, the branch says what happened, not the error.
         if pushed.returncode != 0 and not (self.has_branch(branch)
-                                           and self.fetch_branch(branch) == commit):
+                                           and self.fetch_branch(branch, fresh=True) == commit):
             raise GitError(push_error(self.repo, self.remote, _text(pushed.stderr)))
 
     def has_branch(self, branch):
@@ -369,14 +500,41 @@ class Queue:
         Each is a pair of when it was written, by the clock of whoever wrote it, and the Claim, or
         None for the Claim if that version cannot be read.
         """
-        versions = []
-        for time, content in self._versions(snapshot.tip, _path(task)):
-            try:
-                claim = Claim.from_json(content.decode())
-            except ValueError:
-                claim = None
-            versions.append((time, claim))
-        return versions
+        return self.histories(snapshot, [task]).get(task, [])
+
+    def histories(self, snapshot, tasks):
+        """Return each task's record history, oldest first, in two Git calls for all of them."""
+        wanted = {_path(task): task for task in tasks if _TASK_ID.fullmatch(task)}
+        if not wanted:
+            return {}
+        log = self._git("log", "--reverse", "--no-show-signature", "--diff-filter=AM",
+                        "--format=__WORKQ__%H %ct", "--name-only", snapshot.tip, "--", *wanted)
+        entries = {task: [] for task in wanted.values()}
+        current = None
+        for line in log.splitlines():
+            if line.startswith("__WORKQ__"):
+                parts = line[len("__WORKQ__"):].split()
+                if len(parts) == 2 and parts[1].isdigit():
+                    current = (parts[0], datetime.fromtimestamp(int(parts[1]), timezone.utc))
+            elif line and current is not None:
+                task = wanted.get(line)
+                if task is not None:
+                    entries[task].append((current[0], current[1], line))
+        names = [f"{commit}:{path}" for task in sorted(entries)
+                 for commit, _, path in entries[task]]
+        blobs = self._blobs_optional(names)
+        result = {task: [] for task in entries}
+        position = 0
+        for task in sorted(entries):
+            for _, time, _ in entries[task]:
+                content = blobs[position]
+                position += 1
+                try:
+                    claim = Claim.from_json(content.decode()) if content is not None else None
+                except ValueError:
+                    claim = None
+                result[task].append((time, claim))
+        return result
 
     def config_history(self, snapshot):
         """Return every version of the config file, oldest first, as `history` does for a record.
@@ -401,6 +559,39 @@ class Queue:
         contents = self._blobs([f"{commit}:{path}" for commit, _ in commits])
         return [(datetime.fromtimestamp(int(seconds), timezone.utc), content)
                 for (_, seconds), content in zip(commits, contents)]
+
+    def changed_at_many(self, snapshot, tasks):
+        """Return when each named task record last changed, in one Git call."""
+        wanted = {}
+        for task in tasks:
+            if isinstance(task, str) and _TASK_ID.fullmatch(task):
+                wanted[_path(task)] = task
+        if not wanted:
+            return {}
+        log = self._git("log", "--no-show-signature", "--format=__WORKQ__%ct", "--name-only",
+                        snapshot.tip, "--", *wanted)
+        result, current = {}, None
+        for line in log.splitlines():
+            if line.startswith("__WORKQ__"):
+                current = datetime.fromtimestamp(int(line[len("__WORKQ__"):]), timezone.utc)
+            elif line:
+                task = wanted.get(line)
+                if task is not None and task not in result:
+                    result[task] = current
+        return result
+
+    def commit_times(self, commits):
+        """Return the commit time of each commit, in one Git call."""
+        wanted = list(dict.fromkeys(commit for commit in commits if commit))
+        if not wanted:
+            return {}
+        output = self._git("log", "--no-walk", "--no-show-signature", "--format=%H %ct", *wanted)
+        result = {}
+        for line in output.splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[1].isdigit():
+                result[parts[0]] = datetime.fromtimestamp(int(parts[1]), timezone.utc)
+        return result
 
     def results(self, claims):
         """Return the latest commit of each result branch, by attempt.
@@ -536,30 +727,39 @@ class Queue:
                         raise LostRace(f"the queue changed before {changed} could be updated")
             raise PushRefused(push_error(self.repo, self.remote, _text(pushed.stderr)))
 
-    def _records(self, tip):
-        """Yield the path and bytes of each record, in two Git calls however many there are."""
-        listing = self._git("ls-tree", "-r", "-z", "--full-tree", tip, f"{CLAIMS_DIR}/")
-        entries = [entry.split("\t", 1) for entry in listing.split("\0") if entry]
-        records = [(path, info.split()[2]) for info, path in entries if path.endswith(".json")]
-        yield from zip([path for path, _ in records], self._blobs([blob for _, blob in records]))
-
     def _blobs(self, names):
         """Yield the bytes of each named object, in one Git call however many there are."""
+        for value in self._blobs_optional(names):
+            if value is None:
+                raise GitError("git cat-file failed: an object is missing")
+            yield value
+
+    def _blobs_optional(self, names):
+        """Return the bytes of each named object, or None if missing, in one Git call.
+
+        `cat-file --batch` prints "<name> <type> <size>" and a newline before that many bytes and
+        a newline, or "<name> missing" and a newline in every language when an object is absent.
+        """
         if not names:
-            return
+            return []
         batch = self._run("cat-file", "--batch", stdin="".join(f"{name}\n" for name in names))
         if batch.returncode != 0:
             raise GitError(f"git cat-file failed: {_text(batch.stderr)}")
-        # Each object is "<id> <type> <size>", a newline, that many bytes, and a newline.
         output = batch.stdout
+        values = []
         for _ in names:
-            header, output = output.split(b"\n", 1)
+            header, _, rest = output.partition(b"\n")
+            if header.endswith(b" missing"):
+                values.append(None)
+                output = rest
+                continue
             size = int(header.split()[2])
-            yield output[:size]
-            output = output[size + 1:]
+            values.append(rest[:size])
+            output = rest[size + 1:]
+        return values
 
     def _commit(self, parent, path, content, message):
-        return self.commit(parent, {path: content}, message)
+        return self._fast_commit(parent, {path: content}, message)
 
     def commit(self, start, files, message, parents=None):
         """Make a commit of `start` with `files` changed, a dict of contents by path. Return its ID.
@@ -577,6 +777,27 @@ class Queue:
         parents = [start] if parents is None else parents
         options = [option for parent in parents for option in ("-p", parent)]
         return self._git("commit-tree", tree, *options, stdin=message + "\n").strip()
+
+    def _fast_commit(self, parent, files, message):
+        """Make a one-parent commit for a claim record in a single Git call."""
+        committer = self._git("var", "GIT_COMMITTER_IDENT").strip()
+        author = self._git("var", "GIT_AUTHOR_IDENT").strip()
+        ref = f"refs/workq/commit/{uuid.uuid4().hex}"
+        body = (message + "\n").encode()
+        stream = [f"commit {ref}\nmark :1\nauthor {author}\ncommitter {committer}"
+                  f"\ndata {len(body)}\n".encode(), body, b"\n",
+                  f"from {parent}\n".encode()]
+        for path, content in files.items():
+            data = content.encode()
+            stream.append(f"M 100644 inline {path}\ndata {len(data)}\n".encode())
+            stream.append(data)
+            stream.append(b"\n")
+        stream.append(f"get-mark :1\nreset {ref}\n".encode())
+        result = self._run("fast-import", "--quiet", stdin=b"".join(stream))
+        if result.returncode != 0:
+            self._update_refs([("delete", ref)])
+            raise GitError(f"git fast-import failed: {_text(result.stderr)}")
+        return result.stdout.decode().strip().splitlines()[-1]
 
     def commit_root(self, files, message):
         """Make a commit of only `files`, with no history. Return its ID. No branch is moved."""
@@ -599,17 +820,45 @@ class Queue:
         empty refmap keeps Git from updating the remote-tracking branch, which others may lock.
         """
         own = f"refs/workq/fetch/{uuid.uuid4().hex}"
-        self._git("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=",
-                  self.remote, f"+refs/heads/{branch}:{own}")
+        result = self._run("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=",
+                           self.remote, f"+refs/heads/{branch}:{own}")
+        if result.returncode != 0:
+            self._update_refs([("delete", own)])
+            raise GitError(f"git fetch failed: {_text(result.stderr)}")
         refs = self._git("for-each-ref", "--format=%(refname) %(objectname)", own, kept)
-        commits = dict(line.split() for line in refs.splitlines())
-        # Either of these can fail if another command holds a lock, and neither matters: the other
-        # command's commit will do for `kept`, and a ref left behind is never read. They are apart
-        # because Git locks more of the clone to delete a ref than to move one.
-        if commits.get(kept) != commits[own]:
-            self._run("update-ref", kept, commits[own])
-        self._run("update-ref", "-d", own)
-        return commits[own]
+        found = dict(line.split() for line in refs.splitlines())
+        commit = found.get(own)
+        if commit is None:
+            self._update_refs([("delete", own)])
+            raise GitError(f"git fetch failed: {self.remote} did not fetch refs/heads/{branch}")
+        if found.get(kept) != commit:
+            self._update_refs([("update", kept, commit)])
+        self._update_refs([("delete", own)])
+        return commit
+
+    def _update_refs(self, updates):
+        """Update or delete several refs in one Git call, without failing on a locked ref.
+
+        Moving the shared ref or deleting a temporary one can fail if another command holds a
+        lock. Neither matters: the caller already has the commit, and a ref left behind is never
+        read. They are apart because Git locks more of the clone to delete a ref than to move one.
+        """
+        if not updates:
+            return
+        lines = []
+        for command in updates:
+            if command[0] == "update":
+                lines.append(f"update {command[1]} {command[2]}\n")
+            else:
+                lines.append(f"delete {command[1]}\n")
+        result = self._run("update-ref", "--stdin", stdin="".join(lines))
+        if result.returncode == 0 or len(updates) == 1:
+            return
+        for command in updates:
+            if command[0] == "update":
+                self._run("update-ref", command[1], command[2])
+            else:
+                self._run("update-ref", "-d", command[1])
 
     def _is_branch(self, name):
         return self._run("check-ref-format", f"refs/heads/{name}").returncode == 0
@@ -619,7 +868,8 @@ class Queue:
 
     def _run(self, *args, stdin="", env=None):
         # Bytes, so that no platform translates line endings. Never wait for a password.
-        return subprocess.run(["git", "-C", self.repo, *args], input=stdin.encode(),
+        data = stdin.encode() if isinstance(stdin, str) else stdin
+        return subprocess.run(["git", "-C", self.repo, *args], input=data,
                               capture_output=True,
                               env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
 

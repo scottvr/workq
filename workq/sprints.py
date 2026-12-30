@@ -219,7 +219,7 @@ def close_sprint(queue, pulls, test, note=lambda message: None):
                 raise SprintError(f"the tests failed with status {status} on {branch} merged with "
                                   f"{default}; fix {branch} through a pull request, then run this "
                                   "again")
-    if queue.fetch_branch(branch) != tip:
+    if queue.fetch_branch(branch, fresh=True) != tip:
         raise SprintError(f"{branch} changed while its tests ran; run this again")
     if result != pushed:
         queue.push_branch(result, side)
