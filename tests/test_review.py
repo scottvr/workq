@@ -252,13 +252,85 @@ class ReviewTest(test_submitting.SubmittingTest):
         data = json.loads(self.review("5", "--json")[1])
         self.assertEqual(len(data["warnings"]), 4)
 
+    def test_a_fork_fetches_its_pull_ref_and_is_not_matched_to_a_claim(self):
+        self.claim = self.start()
+        self.make_pr(self.claim, number=12, isCrossRepository=True,
+                     files=[{"path": "fork.txt"}])
+        base = self.claim.base
+        git(self.repo, "checkout", "--quiet", "-b", "fork-temp", base)
+        (self.repo / "fork.txt").write_text("fork work\n", newline="\n")
+        git(self.repo, "add", "fork.txt")
+        git(self.repo, "commit", "--quiet", "-m", "Fork work")
+        git(self.repo, "push", "--quiet", "origin", "fork-temp:refs/pull/12/head")
+        code, out, err = self.review("12", "--diff")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("Task: none", out)
+        self.assertIn("no task record belongs to this pull request", out)
+        self.assertIn("Merge: clean", out)
+        self.assertIn("fork.txt", out)
+        self.assertNotIn("parser.py", out)
+
+    def test_a_fork_never_falls_back_to_the_branch_name(self):
+        self.claim = self.start()
+        self.make_pr(self.claim, number=13, isCrossRepository=True,
+                     files=[{"path": "parser.py"}])
+        code, out, err = self.review("13", "--diff")
+        self.assertEqual((code, err), (1, ""))
+        self.assertIn("from the fork", out)
+        self.assertNotIn("diff --git", out)
+
+    def test_a_new_target_task_is_not_a_warning_about_other_boxes(self):
+        self.claim = self.start()
+        self.make_pr(self.claim)
+        tasks = git(self.remote, "show", "trunk:TASKS.md")
+        self.push("trunk", "TASKS.md", tasks + "\n- [ ] Added on the target.\n")
+        code, out, err = self.review("5")
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn("boxes in TASKS.md other than its own", out)
+
+    def test_target_moved_uses_the_earliest_check_start(self):
+        self.claim = self.start()
+        self.make_pr(self.claim, statusCheckRollup=[
+            {"__typename": "CheckRun", "name": "slow", "status": "COMPLETED",
+             "conclusion": "SUCCESS", "startedAt": "1999-01-01T00:00:00Z",
+             "completedAt": "2999-01-01T00:00:00Z"},
+            {"__typename": "CheckRun", "name": "later", "status": "COMPLETED",
+             "conclusion": "SUCCESS", "startedAt": "2999-01-01T00:00:00Z",
+             "completedAt": "2999-01-01T00:00:00Z"},
+        ])
+        code, out, err = self.review("5")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("Target moved since checks ran: yes", out)
+
+    def test_a_failing_test_exits_with_1(self):
+        self.claim = self.start()
+        self.make_pr(self.claim)
+        script = self.root / "failing_test.py"
+        script.write_text("raise SystemExit(3)\n", newline="\n")
+        command = f'"{sys.executable}" "{script}"'
+        code, out, err = self.review("5", "--test", command)
+        self.assertEqual((code, err), (1, ""))
+        self.assertIn("exit 3", out)
+
+    def test_a_test_that_cannot_run_on_a_conflict_exits_with_1(self):
+        self.claim = self.start()
+        self.make_pr(self.claim)
+        self.push("trunk", "parser.py", "other\n")
+        script = self.root / "never_runs.py"
+        script.write_text("raise SystemExit(0)\n", newline="\n")
+        command = f'"{sys.executable}" "{script}"'
+        code, out, err = self.review("5", "--test", command)
+        self.assertEqual((code, err), (1, ""))
+        self.assertIn("not run: the pull request does not merge cleanly", out)
+
     def test_the_help_warns_that_test_runs_the_pull_request(self):
         result = subprocess.run(
             [sys.executable, "-m", "workq", "review", "--help"],
             cwd=Path(__file__).resolve().parent.parent, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0)
-        self.assertIn("this runs the pull request's code on this machine",
-                      " ".join(result.stdout.split()))
+        help_text = " ".join(result.stdout.split())
+        self.assertIn("this runs the pull request's code on this machine", help_text)
+        self.assertIn("exits with 1", help_text)
 
 
 if __name__ == "__main__":

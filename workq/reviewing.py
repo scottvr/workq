@@ -153,7 +153,8 @@ def review(repo, pull, *, diff=False, test_command=None):
         result.errors.append(f"checks: {error}")
 
     if result.branch and result.target:
-        git = _inspect_git(repo, result, claim, diff, test_command)
+        fork = bool(core and core.fork)
+        git = _inspect_git(repo, result, claim, diff, test_command, fork)
         result.merge = git["merge"]
         result.target_moved = git["target_moved"]
         result.diff = git["diff"]
@@ -188,6 +189,8 @@ def _number_for_task(pulls, claim):
 
 
 def _claim_for_pull(claims, number, core):
+    if core is not None and core.fork:
+        return None
     best = None
     best_score = -1
     for claim in claims:
@@ -224,7 +227,7 @@ def _file_warnings(files, warnings):
         warnings.append("changes CLAUDE.md")
 
 
-def _inspect_git(repo, result, claim, want_diff, test_command):
+def _inspect_git(repo, result, claim, want_diff, test_command, fork=False):
     """Fetch and merge the PR in a temporary checkout, and return what was found."""
     info = {"merge": Merge(), "target_moved": None, "diff": None, "test": None,
             "tasks_warning": False, "files": None, "errors": []}
@@ -238,7 +241,8 @@ def _inspect_git(repo, result, claim, want_diff, test_command):
         if code != 0:
             info["errors"].append(f"merge: cannot make a temporary checkout: {_clean(err)}")
             return info
-        fetch = _fetch_review(directory, remote, result.branch, result.target, result.number)
+        fetch = _fetch_review(directory, remote, result.branch, result.target, result.number,
+                              fork)
         if fetch:
             info["errors"].append(f"merge: {fetch}")
             return info
@@ -287,34 +291,36 @@ def _inspect_git(repo, result, claim, want_diff, test_command):
     return info
 
 
-def _fetch_review(directory, remote, branch, target, number):
+def _fetch_review(directory, remote, branch, target, number, fork):
     code, _, err = _git(directory, "fetch", "--quiet", "--no-tags", remote,
                         f"refs/heads/{target}:refs/heads/review-target")
     if code != 0:
         return f"cannot fetch target {target}: {_clean(err)}"
     code, _, err = _git(directory, "fetch", "--quiet", "--no-tags", remote,
-                        f"refs/heads/{branch}:refs/heads/review-head")
+                        f"refs/pull/{number}/head:refs/heads/review-head")
     if code != 0:
         first = _clean(err)
+        if fork:
+            return f"cannot fetch pull request {number} from the fork: {first}"
         code, _, err = _git(directory, "fetch", "--quiet", "--no-tags", remote,
-                            f"refs/pull/{number}/head:refs/heads/review-head")
+                            f"refs/heads/{branch}:refs/heads/review-head")
         if code != 0:
-            return f"cannot fetch branch {branch}: {first}"
+            return f"cannot fetch branch {branch}: {_clean(err) or first}"
     return None
 
 
 def _target_moved(directory, checks):
-    latest = _latest_check_time(checks)
-    if latest is None:
+    earliest = _earliest_check_start(checks)
+    if earliest is None:
         return None
     code, out, _ = _git(directory, "show", "-s", "--format=%ct", "review-target")
     if code != 0 or not out.strip().isdigit():
         return None
     target_time = datetime.fromtimestamp(int(out.strip()), timezone.utc)
-    return target_time > latest
+    return target_time > earliest
 
 
-def _latest_check_time(checks):
+def _earliest_check_start(checks):
     if checks is None:
         return None
     times = []
@@ -331,11 +337,13 @@ def _latest_check_time(checks):
         if moment.tzinfo is None:
             moment = moment.replace(tzinfo=timezone.utc)
         times.append(moment)
-    return max(times) if times else None
+    return min(times) if times else None
 
 
 def _tasks_warning(directory, claim):
-    base = _tasks_at(directory, "review-target")
+    code, out, _ = _git(directory, "merge-base", "review-target", "review-head")
+    base_ref = out.strip() if code == 0 and out.strip() else "review-target"
+    base = _tasks_at(directory, base_ref)
     head = _tasks_at(directory, "review-head")
     if claim is not None:
         base = _without_own(base, claim)

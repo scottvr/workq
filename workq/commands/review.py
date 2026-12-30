@@ -18,7 +18,9 @@ def register(subparsers):
                     "changes nothing on GitHub, in the queue or in the current checkout, and does "
                     f"not merge. {WARNING} It warns when the pull request changes .github/, "
                     "AGENTS.md, CLAUDE.md, or boxes in TASKS.md other than its own. --diff adds "
-                    "the whole diff; --json gives the same facts.")
+                    "the whole diff; --json gives the same facts. It exits with 1 if a component "
+                    "cannot be read, or if --test was given and its command failed or could not "
+                    "run because of a conflict.")
     parser.add_argument("pull", metavar="PR",
                         help="a pull request number, or a task ID, such as wq-3f9a1c2e")
     parser.add_argument("--diff", action="store_true", help="include the whole diff")
@@ -36,4 +38,5 @@ def run(args):
         print(json.dumps(result.to_data(), indent=2, ensure_ascii=False))
     else:
         print(reviewing.format_review(result))
-    return 1 if result.errors else 0
+    failed_test = result.test is not None and result.test.exit_code != 0
+    return 1 if result.errors or failed_test else 0

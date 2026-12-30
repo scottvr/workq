@@ -202,7 +202,7 @@ class PullRequests:
                 result = (item.get("conclusion") or item.get("state")
                           or item.get("status") or "UNKNOWN")
                 url = item.get("detailsUrl") or item.get("targetUrl")
-                time = (item.get("completedAt") or item.get("startedAt")
+                time = (item.get("startedAt") or item.get("completedAt")
                         or item.get("updatedAt") or item.get("createdAt"))
                 checks.append(CheckResult(str(name), str(result),
                                           url if isinstance(url, str) else None,

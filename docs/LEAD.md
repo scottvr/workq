@@ -105,7 +105,7 @@ If you get this working with something other than Claude Code, please share how,
 
 `workq review PR` gathers what a maintainer needs to judge a pull request. `PR` is a pull request number or a task ID. It prints the task's full text, the worker and attempt, the files changed, the result of each check on GitHub, the worker's report, whether the branch still merges cleanly into its target, and whether the target has moved since the checks ran.
 
-It tries the merge in a temporary checkout and removes that afterwards. It changes nothing on GitHub, in the queue or in the current checkout, and it does not merge. Without `--test` it runs nothing from the pull request. With `--test COMMAND` it runs `COMMAND` in the merged checkout, which runs the worker's code on this machine. `--diff` adds the whole diff, and `--json` prints the same facts as JSON.
+It tries the merge in a temporary checkout and removes that afterwards. It changes nothing on GitHub, in the queue or in the current checkout, and it does not merge. Without `--test` it runs nothing from the pull request. With `--test COMMAND` it runs `COMMAND` in the merged checkout, which runs the worker's code on this machine. It exits 1 if that command fails or could not run because of a conflict. `--diff` adds the whole diff, and `--json` prints the same facts as JSON.
 
 It warns plainly when the pull request changes `.github/`, `AGENTS.md`, `CLAUDE.md`, or boxes in `TASKS.md` other than its own. If one part cannot be read, it says which and shows the rest.
 
