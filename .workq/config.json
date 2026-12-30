@@ -1,4 +1,3 @@
 {
-  "target": null,
-  "closing": "sprint/faster-tests"
+  "target": "main"
 }
