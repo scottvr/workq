@@ -1,4 +1,5 @@
 import json
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -199,6 +200,77 @@ class RaceTest(ClaimsTest):
         with mock.patch.object(self.alice, "_run", drop_connection):
             claim = self.claim(self.alice, "alice")
         self.assertEqual(self.bob.load().claims, {claim.task: claim})
+
+    COLLISION = ("remote: error: cannot lock ref 'refs/heads/work-queue': is at "
+                 + "1" * 40 + " but expected " + "2" * 40 + "\n"
+                 " ! [remote rejected] work-queue -> work-queue (incorrect old value provided)\n"
+                 "error: failed to push some refs to 'origin'\n")
+
+    def refusing_push(self, stderr):
+        """Make alice's next push fail with `stderr`, while everything else works."""
+        run = self.alice._run
+
+        def refuse(*args, **kwargs):
+            if args[0] == "push":
+                return subprocess.CompletedProcess(args, 1, b"", stderr)
+            return run(*args, **kwargs)
+        return refuse
+
+    def test_a_refused_push_that_another_push_took_late_is_a_lost_race(self):
+        snapshot = self.alice.load()
+        clock = []
+
+        def sleep(seconds):
+            clock.append(seconds)
+            if len(clock) == 2:
+                self.claim(self.bob, "bob")
+
+        with (mock.patch.object(self.alice, "_run", self.refusing_push(self.COLLISION.encode())),
+              mock.patch.object(claims.time, "sleep", sleep)):
+            with self.assertRaises(LostRace):
+                self.claim(self.alice, "alice", snapshot)
+        self.assertEqual(clock, [claims.PUSH_RETRY_SECONDS] * 2)
+        self.assertEqual(len(self.bob.load().claims), 1)
+
+    def test_a_refused_push_when_the_queue_never_moves_stays_refused(self):
+        snapshot = self.alice.load()
+        before = self.tip()
+        clock = []
+        with (mock.patch.object(self.alice, "_run", self.refusing_push(self.COLLISION.encode())),
+              mock.patch.object(claims.time, "sleep", clock.append)):
+            with self.assertRaises(claims.PushRefused) as caught:
+                self.claim(self.alice, "alice", snapshot)
+        self.assertIn("cannot lock ref", str(caught.exception))
+        self.assertEqual(clock, [claims.PUSH_RETRY_SECONDS] * claims.PUSH_RETRY_LOOKS)
+        self.assertEqual(self.tip(), before)
+
+    def test_push_refusals_waiting_cannot_help_stay_immediate(self):
+        snapshot = self.alice.load()
+        cases = {
+            "hook": b"remote: no thanks\n"
+                    b" ! [remote rejected] work-queue -> work-queue "
+                    b"(pre-receive hook declined)\n"
+                    b"error: failed to push some refs to 'origin'\n",
+            "protected": b"remote: error: GH006: Protected branch update failed.\n"
+                         b" ! [remote rejected] work-queue -> work-queue "
+                         b"(protected branch hook declined)\n"
+                         b"error: failed to push some refs to 'origin'\n",
+            "network": b"fatal: unable to access 'https://example.invalid/r.git/': "
+                       b"Could not resolve host: example.invalid\n",
+            "hook using collision words": (
+                b"remote: error: cannot lock ref 'refs/heads/work-queue': is at "
+                + b"1" * 40 + b" but expected " + b"2" * 40 + b"\n"
+                b" ! [remote rejected] work-queue -> work-queue "
+                b"(pre-receive hook declined)\n"),
+        }
+        for name, stderr in cases.items():
+            with self.subTest(name):
+                clock = []
+                with (mock.patch.object(self.alice, "_run", self.refusing_push(stderr)),
+                      mock.patch.object(claims.time, "sleep", clock.append)):
+                    with self.assertRaises(claims.PushRefused):
+                        self.claim(self.alice, "alice", snapshot)
+                self.assertEqual(clock, [])
 
 
 class OwnershipTest(ClaimsTest):
