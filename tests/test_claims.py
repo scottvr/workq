@@ -323,7 +323,8 @@ class RaceTest(ClaimsTest):
         hook = self.remote / "hooks" / "update"
         hook.parent.mkdir(exist_ok=True)
         hook.write_text("#!/bin/sh\n"
-                        f"git --git-dir='{self.remote}' update-ref refs/heads/work-queue {side}\n")
+                        f"git --git-dir='{self.remote}' update-ref refs/heads/work-queue {side}\n",
+                        newline="\n")
         hook.chmod(0o755)
         with self.assertRaises(LostRace):
             self.claim(self.alice, "alice", snapshot)
