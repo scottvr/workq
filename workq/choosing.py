@@ -3,8 +3,8 @@ import secrets
 from collections import Counter
 from dataclasses import dataclass, field
 
-from workq.claims import (DEFAULT_DEADLINE, DEFAULT_LEASE, TIME_FORMAT, DeadlinePassed, LostRace,
-                          NotAvailable, NotOwner, Queue)
+from workq.claims import (DEFAULT_DEADLINE, DEFAULT_LEASE, TIME_FORMAT, ClaimsError,
+                          DeadlinePassed, LostRace, NotAvailable, NotOwner, Queue)
 from workq.completed import COMPLETED
 from workq.github import GitHubError, PullRequests
 from workq.needs import check_needs
@@ -127,7 +127,7 @@ def claim_task(repo, worker, *, task=None, lease=DEFAULT_LEASE, deadline=DEFAULT
                 if claim.state == "claimed" and claim.worker == worker]
         if held:
             if task is not None:
-                matching_held = [claim for claim in held if _names_claim(claim, task)]
+                matching_held = _matching_held(queue, snapshot, held, task)
                 if not matching_held:
                     on_refused(f"you already hold {held[0].task}, not {task!r}; nothing was "
                                "changed")
@@ -261,22 +261,87 @@ def _names_claim(claim, query):
             or claim.text.startswith(query))
 
 
+def _matching_held(queue, snapshot, held, query):
+    """Return the claims among `held` that `query` names.
+
+    If `query` exactly names one unchecked box on the target branch, only a claim for that box
+    answers it; a claim whose text merely starts with `query` is a different task. Otherwise the
+    old rule applies: an ID, name or start of the claim's text names it.
+    """
+    exact = _exact_on_target(queue, snapshot, query)
+    if exact is not None:
+        if len(exact) == 1:
+            return [claim for claim in held if _claim_is_for(claim, exact[0])]
+        if len(exact) > 1:
+            return []
+    return [claim for claim in held if _names_claim(claim, query)]
+
+
+def _claim_is_for(claim, item):
+    """Whether `claim` is the record of the unchecked task `item`."""
+    if item.id is not None:
+        return claim.task == item.id
+    return list(claim.heading) == item.heading and claim.text == item.text
+
+
+def _exact_on_target(queue, snapshot, query):
+    """Return the boxes on the target branch that `query` names exactly, or None if unreadable."""
+    try:
+        target = queue.target(snapshot)
+        if target is None:
+            return None
+        _, source = queue.read_branch(target)
+    except ClaimsError:
+        return None
+    tasks = parse_tasks(source)
+    records = {}
+    for item in tasks:
+        try:
+            claim = snapshot.find(item.heading, item.text, item.id)
+        except NotAvailable:
+            continue
+        if claim is not None:
+            records[item.line] = claim
+    exact, _ = _matches_over(tasks, records, query)
+    return exact
+
+
 def _named(found, query):
     """Return every unchecked task in `found` that `query` can name."""
-    matches = []
-    for item in found.tasks:
+    return _named_over(found.tasks, found.records, query)
+
+
+def _named_over(tasks, records, query):
+    """Return the unchecked tasks that `query` names, preferring an exact match if unique.
+
+    An ID, a task name, or the whole text can name a task exactly. If exactly one unchecked box
+    matches exactly, it wins over any other box whose text starts with `query`. Otherwise the old
+    rules apply, and more than one match is still refused by the caller.
+    """
+    exact, prefixed = _matches_over(tasks, records, query)
+    if len(exact) == 1:
+        return exact
+    return exact + prefixed
+
+
+def _matches_over(tasks, records, query):
+    """Split the unchecked boxes that `query` names into exact matches and text prefixes."""
+    exact, prefixed = [], []
+    for item in tasks:
         if item.checked:
             continue
-        record = found.records.get(item.line)
+        record = records.get(item.line)
         ids = {item.id} if item.id else set()
         if record is not None:
             ids.add(record.task)
         name = item.name
         if (query in ids
                 or (name is not None and query in (name, f"({name})"))
-                or item.text.startswith(query)):
-            matches.append(item)
-    return matches
+                or item.text == query):
+            exact.append(item)
+        elif item.text.startswith(query):
+            prefixed.append(item)
+    return exact, prefixed
 
 
 def _refusal(found, chosen, query):

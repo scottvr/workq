@@ -463,6 +463,60 @@ class ChosenTaskTest(ChoosingTest):
                     self.assertEqual(claim["task"], task_id)
         self.assertEqual(len(self.queue.load().claims), len(cases))
 
+    def test_an_exact_name_wins_over_a_text_that_starts_with_it(self):
+        self.tasks("- [ ] reader notes.", "- [ ] (reader) Read.")
+        status, out, err = self.workq("claim", "reader", "--worker", "alice")
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(json.loads(out)["text"], "(reader) Read.")
+
+    def test_an_exact_id_wins_over_a_text_that_starts_with_it(self):
+        self.tasks("- [ ] wq-0000000a starts this text.",
+                   "- [ ] Tagged. <!-- workq:wq-0000000a -->")
+        status, out, err = self.workq("claim", "wq-0000000a", "--worker", "alice")
+        self.assertEqual((status, err), (0, ""))
+        record = json.loads(out)
+        self.assertEqual((record["task"], record["text"]), ("wq-0000000a", "Tagged."))
+
+    def test_an_exact_whole_text_wins_over_a_longer_text(self):
+        self.tasks("- [ ] Add tests for widgets.", "- [ ] Add tests")
+        status, out, err = self.workq("claim", "Add tests", "--worker", "alice")
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(json.loads(out)["text"], "Add tests")
+
+    def test_two_boxes_with_the_same_whole_text_are_still_refused(self):
+        self.tasks("- [ ] Add tests", "- [ ] Add tests")
+        before = self.tip()
+        status, out, err = self.workq("claim", "Add tests", "--worker", "alice")
+        self.assertEqual((status, out), (3, ""))
+        self.assertIn("several unchecked tasks match 'Add tests'", err)
+        self.assertEqual(self.tip(), before)
+
+    def test_a_worker_holding_a_text_that_starts_with_the_name_is_refused(self):
+        self.tasks("- [ ] reader notes.", "- [ ] (reader) Read.")
+        old = self.hold("reader notes.", worker="alice",
+                        now=datetime.now(timezone.utc) - timedelta(minutes=5))
+        before = self.tip()
+        status, out, err = self.workq("claim", "reader", "--worker", "alice")
+        self.assertEqual((status, out), (3, ""))
+        self.assertIn(f"you already hold {old.task}", err)
+        self.assertEqual(self.tip(), before)
+
+    def test_a_worker_holding_one_of_two_same_text_boxes_is_still_refused(self):
+        self.tasks("- [ ] Add tests", "- [ ] Add tests")
+        self.hold("Add tests", worker="alice")
+        before = self.tip()
+        status, out, err = self.workq("claim", "Add tests", "--worker", "alice")
+        self.assertEqual((status, out), (3, ""))
+        self.assertEqual(self.tip(), before)
+
+    def test_a_worker_holding_the_exact_task_gets_it_back_despite_a_prefix(self):
+        self.tasks("- [ ] reader notes.", "- [ ] (reader) Read.")
+        old = self.hold("(reader) Read.", worker="alice")
+        status, out, err = self.workq("claim", "reader", "--worker", "alice")
+        self.assertEqual(status, 0)
+        self.assertEqual(json.loads(out)["task"], old.task)
+        self.assertIn(f"you already hold {old.task}", err)
+
     def test_a_task_can_be_named_by_an_id_only_in_its_record(self):
         self.tasks("- [ ] Recorded.", "- [ ] Other.")
         old = self.hold("Recorded.")
