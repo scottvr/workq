@@ -210,6 +210,11 @@ class ClaimRulesTest(unittest.TestCase):
         self.assertEqual((submitted.state, submitted.pr), ("submitted", 12))
         self.assertEqual(Claim.from_json(submitted.to_json()), submitted)
 
+    def test_a_pull_request_number_must_be_positive(self):
+        claim = claim_record(snapshot(), HEADING, TEXT, BASE, "alice", now=NOW)
+        with self.assertRaises(ValueError):
+            submission(snapshot(claim), claim.task, claim.attempt, 0)
+
     def test_a_worker_whose_expired_claim_was_retaken_can_change_nothing(self):
         old = claim_record(snapshot(), HEADING, TEXT, BASE, "alice", now=NOW)
         new = claim_record(snapshot(old), HEADING, TEXT, BASE, "bob", now=LATER,
