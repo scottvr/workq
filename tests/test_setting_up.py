@@ -211,7 +211,7 @@ class InitTest(test_sprints.SprintTest):
                 before = self.github()
                 self.github(**state)
                 for path, content in files.items():
-                    (self.repo / path).write_text(content)
+                    (self.repo / path).write_text(content, newline="\n")
                 seen = self.everything()
                 self.assert_refused(self.init(), part)
                 self.assertEqual(self.everything(), seen)

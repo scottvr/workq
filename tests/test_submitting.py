@@ -66,7 +66,7 @@ class SubmittingTest(test_choosing.ChoosingTest):
         return self.claim
 
     def work(self, name):
-        (self.repo / name).write_text("work\n")
+        (self.repo / name).write_text("work\n", newline="\n")
         git(self.repo, "add", name)
         git(self.repo, "commit", "--quiet", "-m", f"Write {name}")
 
@@ -140,10 +140,10 @@ class SubmitTest(SubmittingTest):
         path = self.repo / "TASKS.md"
         start = path.read_text()
         self.assert_refused("line 4, 'Read it.'; line 5, 'Write it.'")
-        path.write_text(start.replace(steps.format(" ", " "), steps.format("x", " ")))
+        path.write_text(start.replace(steps.format(" ", " "), steps.format("x", " ")), newline="\n")
         git(self.repo, "commit", "--quiet", "-a", "-m", "Read it")
         self.assert_refused("unchecked steps: line 5, 'Write it.'")
-        path.write_text(start.replace(steps.format(" ", " "), steps.format("x", "x")))
+        path.write_text(start.replace(steps.format(" ", " "), steps.format("x", "x")), newline="\n")
         self.assert_refused("unchecked steps: line 5, 'Write it.'")  # it is not committed
         git(self.repo, "commit", "--quiet", "-a", "-m", "Write it")
 
@@ -176,7 +176,7 @@ class SubmitTest(SubmittingTest):
         self.start()
         path = self.repo / "TASKS.md"
         path.write_text(path.read_text().replace(
-            f"[ ] {TEXT}", f"[x] {TEXT} <!-- workq:{self.claim.task} -->"))
+            f"[ ] {TEXT}", f"[x] {TEXT} <!-- workq:{self.claim.task} -->"), newline="\n")
         git(self.repo, "commit", "--quiet", "-a", "-m", f"Check off {self.claim.task}")
         self.assertEqual(self.submit()[0], 0)
         self.assert_delivered()
@@ -220,7 +220,7 @@ class RefusalTest(SubmittingTest):
                               (tasks, tasks.read_text() + "\n- [ ] Follow up.\n")):
             for staged in (False, True):
                 with self.subTest(path.name, staged=staged):
-                    path.write_text(content)
+                    path.write_text(content, newline="\n")
                     if staged:
                         git(self.repo, "add", path.name)
                     self.assert_refused(path.name)
@@ -372,7 +372,7 @@ class ConflictTest(SubmittingTest):
         subprocess.run(["git", "-C", str(self.repo), "merge", "--no-edit", "--no-ff",
                         "origin/trunk"], check=True, capture_output=True)
         path = self.repo / "TASKS.md"
-        path.write_text(path.read_text().replace("- [ ] Second.", "- [x] Second."))
+        path.write_text(path.read_text().replace("- [ ] Second.", "- [x] Second."), newline="\n")
         code, _, err = self.submit()
         self.assertEqual(code, 0, err)
         [pull] = self.on_github()
@@ -394,7 +394,7 @@ class ConflictTest(SubmittingTest):
         subprocess.run(["git", "-C", str(self.repo), "merge", "--no-edit", "--no-ff",
                         "origin/trunk"], check=True, capture_output=True)
         path = self.repo / "TASKS.md"
-        path.write_text(path.read_text().replace("- [ ] Second.", "- [x] Second."))
+        path.write_text(path.read_text().replace("- [ ] Second.", "- [x] Second."), newline="\n")
         code, _, err = self.submit()
         self.assertEqual(code, 0, err)
         self.assertIn(f"- [x] Second. <!-- workq:{self.claim.task} -->\n",
@@ -425,7 +425,7 @@ class ConflictTest(SubmittingTest):
         git(self.repo, "fetch", "--quiet", "origin", "trunk")
         subprocess.run(["git", "-C", str(self.repo), "merge", "--no-edit", "--no-ff",
                         "origin/trunk"], capture_output=True)
-        (self.repo / "parser.py").write_text("resolved\n")
+        (self.repo / "parser.py").write_text("resolved\n", newline="\n")
         git(self.repo, "add", "parser.py")
         git(self.repo, "commit", "--quiet", "--no-edit")
         code, _, err = self.submit()

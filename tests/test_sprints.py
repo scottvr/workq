@@ -460,7 +460,7 @@ class CloseTest(SprintTest):
         # It stops at the conflict. The person's own configuration may allow only fast-forwards.
         subprocess.run(["git", "-C", self.repo, "merge", "--quiet", "--ff", self.branch("trunk")],
                        capture_output=True)
-        (self.repo / path).write_text(content)
+        (self.repo / path).write_text(content, newline="\n")
         git(self.repo, "add", path)
         git(self.repo, "commit", "--quiet", "-m", "Merge trunk")
         with mock.patch.dict(os.environ, {"MERGING": "1"}):

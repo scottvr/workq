@@ -12,7 +12,16 @@ You need a GitHub repo and:
 | `git` | 2.29 or later | Ubuntu 22.04's 2.34 is new enough. |
 | [`gh`](https://cli.github.com) | A recent version | Ubuntu 22.04's package is 2.4, from 2021. It has the fields workq reads, but nobody has tried it. Prefer [GitHub's own package](https://github.com/cli/cli/blob/trunk/docs/install_linux.md). |
 
-workq has only been run on a Mac so far. It should work on Linux, so report it if it does not. Windows is untested too.
+workq is mostly used on a Mac. Its tests also run on Linux and Windows for every change.
+
+On Windows:
+
+- `workq status`, `claim`, `renew` and `submit` have been used for real work on Windows 11, with Python 3.13, Git for Windows and `gh`. The other commands have only been run by the tests, with a stand-in for GitHub.
+- It needs neither Developer Mode nor administrator rights.
+- Type `python` where these pages say `python3`. The shell loop in [CONTRIBUTING.md](../../CONTRIBUTING.md) needs Git Bash.
+- `workq sprint close --test COMMAND` runs the command with `cmd.exe`, whichever shell you start it from.
+- If Git is set to `core.autocrlf=true`, `workq submit` may refuse a box that you checked by hand but did not commit. Let `workq submit` check it.
+- Everything takes longer than on a Mac or Linux, because Windows is slow to start programs such as `git`.
 
 Run `gh auth status` to check that you are logged in. Setting up needs admin access to the repo. Contributors also need `gh`, logged in as themselves, and write access, because claiming a task is a push. Forks alone are not enough.
 

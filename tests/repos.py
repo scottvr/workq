@@ -19,7 +19,9 @@ from pathlib import Path
 _WINDOWS = sys.platform == "win32"
 
 # Background upkeep and flushing to disk are of no use to a repo that lasts a second.
-_SETTINGS = ("gc.auto=0", "maintenance.auto=false", "receive.autoGC=false", "core.fsync=none")
+# Git for Windows may be set to give files CRLF line endings: a test that is about that says so.
+_SETTINGS = ("gc.auto=0", "maintenance.auto=false", "receive.autoGC=false", "core.fsync=none",
+             "core.autocrlf=false")
 
 
 def _skip_wrapper():
