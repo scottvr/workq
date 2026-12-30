@@ -141,6 +141,8 @@ def claim_task(repo, worker, *, task=None, lease=DEFAULT_LEASE, deadline=DEFAULT
             on_held(resumed, renewed)
             return None, resumed
         found = survey(queue, snapshot, PullRequests(repo), now)
+        if task is None:
+            _skip_failed(found, queue, snapshot, worker)
         if lost is not None:
             same = [item for item in found.eligible
                     if chosen and _identity(item) == _identity(chosen)]
@@ -188,6 +190,53 @@ def claim_task(repo, worker, *, task=None, lease=DEFAULT_LEASE, deadline=DEFAULT
             error.task = chosen.text
             error.task_id = chosen_id
             lost = error
+
+
+def _skip_failed(found, queue, snapshot, worker):
+    """Move tasks that `worker` already failed before out of `found.eligible` into `found.refused`."""
+    eligible, skipped = [], []
+    for task in found.eligible:
+        reason = _failed_before(queue, snapshot, found, task, worker)
+        if reason:
+            skipped.append((task, reason))
+        else:
+            eligible.append(task)
+    if skipped:
+        found.eligible = eligible
+        found.refused += skipped
+        found.refused.sort(key=lambda refusal: refusal[0].line)
+
+
+def _failed_before(queue, snapshot, found, task, worker):
+    """Say why `worker` should not randomly retake `task`, from its record's history, or None.
+
+    A paused attempt and a rejected submitted attempt count. An attempt that only expired does
+    not, and another worker's failures do not.
+    """
+    record = found.records.get(task.line)
+    record_id = task.id or (record.task if record else None)
+    if record_id is None or record_id not in snapshot.claims:
+        return None
+    submitted, paused, rejected = set(), False, False
+    for _, claim in queue.history(snapshot, record_id):
+        if claim is None or claim.worker != worker:
+            continue
+        if claim.state == "submitted":
+            submitted.add(claim.attempt)
+        elif claim.state == "released" and claim.attempt in submitted:
+            rejected = True
+        elif claim.state == "paused":
+            if claim.attempt in submitted:
+                rejected = True
+            else:
+                paused = True
+    if rejected and paused:
+        return f"{worker} paused or was rejected on an earlier attempt at this task"
+    if rejected:
+        return f"{worker} was rejected on an earlier attempt at this task"
+    if paused:
+        return f"{worker} paused this task on an earlier attempt"
+    return None
 
 
 def _resume(queue, held, lease, now):

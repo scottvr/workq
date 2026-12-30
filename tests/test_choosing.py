@@ -15,8 +15,8 @@ from unittest import mock
 from tests.repos import clone, commit_file, copy_prepared, git, init_bare, link_script
 from workq import choosing, cli
 from workq.choosing import claim_task
-from workq.claims import (DEFAULT_DEADLINE, DEFAULT_LEASE, Claim, ClaimsError, LostRace, NotOwner,
-                          Queue)
+from workq.claims import (DEFAULT_DEADLINE, DEFAULT_LEASE, MAINTAINER, Claim, ClaimsError,
+                          LostRace, NotOwner, Queue)
 
 BASE = "0123456789abcdef0123456789abcdef01234567"
 LONG_AGO = datetime(2026, 1, 2, tzinfo=timezone.utc)
@@ -554,6 +554,96 @@ class ChosenTaskTest(ChoosingTest):
         self.assertIn(f"you already hold {old.task}", err)
         self.assertEqual(self.tip(), before)
         self.assertEqual(self.queue.load().claims[old.task], old)
+
+
+class FailedTaskTest(ChoosingTest):
+    def paused_by(self, worker, text="Stuck."):
+        claim = self.hold(text, worker=worker)
+        self.queue.pause(claim.task, claim.attempt, "Could not finish.")
+        self.queue.release(claim.task, MAINTAINER, "Try it again.")
+        return claim
+
+    def rejected_by(self, worker, text="Rejected.", *, pause=False):
+        claim = self.hold(text, worker=worker)
+        self.queue.submit(claim.task, claim.attempt, 7)
+        self.queue.reject(claim.task, claim.attempt, 7, "Not right.", pause=pause)
+        if pause:
+            self.queue.release(claim.task, MAINTAINER, "Try it again.")
+        return claim
+
+    def test_a_random_claim_skips_a_task_this_worker_paused(self):
+        self.tasks("- [ ] Stuck.")
+        old = self.paused_by("alice")
+        before = self.tip()
+        status, out, err = self.workq("claim", "--worker", "alice")
+        self.assertEqual((status, out), (3, ""))
+        self.assertIn("line 3, 'Stuck.': alice paused this task on an earlier attempt", err)
+        self.assertEqual(self.tip(), before)
+
+        # Naming it still works.
+        status, out, err = self.workq("claim", "Stuck.", "--worker", "alice")
+        self.assertEqual((status, err), (0, ""))
+        claim = json.loads(out)
+        self.assertEqual(claim["text"], "Stuck.")
+        self.assertNotEqual(claim["attempt"], old.attempt)
+
+    def test_a_paused_task_does_not_enter_the_random_choice_for_its_worker(self):
+        self.tasks("- [ ] Stuck.", "- [ ] Fresh.")
+        self.paused_by("alice")
+        with mock.patch.object(choosing.secrets, "choice", side_effect=lambda seq: seq[-1]) as pick:
+            status, out, err = self.workq("claim", "--worker", "alice")
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual([task.text for task in pick.call_args.args[0]], ["Fresh."])
+        self.assertEqual(json.loads(out)["text"], "Fresh.")
+
+    def test_a_random_claim_skips_a_task_this_worker_was_rejected_on(self):
+        self.tasks("- [ ] Rejected.")
+        old = self.rejected_by("alice")
+        before = self.tip()
+        status, out, err = self.workq("claim", "--worker", "alice")
+        self.assertEqual((status, out), (3, ""))
+        self.assertIn("line 3, 'Rejected.': alice was rejected on an earlier attempt at this task",
+                      err)
+        self.assertEqual(self.tip(), before)
+
+        # Naming it still works.
+        status, out, err = self.workq("claim", "Rejected.", "--worker", "alice")
+        self.assertEqual((status, err), (0, ""))
+        claim = json.loads(out)
+        self.assertEqual(claim["text"], "Rejected.")
+        self.assertNotEqual(claim["attempt"], old.attempt)
+
+    def test_a_rejected_paused_task_is_skipped_as_rejected(self):
+        self.tasks("- [ ] Rejected pause.")
+        self.rejected_by("alice", "Rejected pause.", pause=True)
+        status, out, err = self.workq("claim", "--worker", "alice")
+        self.assertEqual((status, out), (3, ""))
+        self.assertIn("alice was rejected on an earlier attempt at this task", err)
+
+    def test_an_attempt_that_only_expired_does_not_count(self):
+        self.tasks("- [ ] Expired.")
+        old = self.hold("Expired.", worker="alice", expired=True)
+        taken = self.queue.claim(self.queue.load(), old.heading, old.text, BASE, "bob",
+                                 take_expired=True, target="trunk")
+        self.queue.release(taken.task, MAINTAINER, "Free again.")
+        status, out, err = self.workq("claim", "--worker", "alice")
+        self.assertEqual((status, err), (0, ""))
+        claim = json.loads(out)
+        self.assertEqual((claim["task"], claim["text"]), (old.task, "Expired."))
+        self.assertNotEqual(claim["attempt"], taken.attempt)
+
+    def test_other_workers_can_take_the_skipped_tasks(self):
+        self.tasks("- [ ] Paused.", "- [ ] Rejected.")
+        self.paused_by("alice", "Paused.")
+        self.rejected_by("alice", "Rejected.")
+        with mock.patch.object(choosing.secrets, "choice", side_effect=lambda seq: seq[0]):
+            status, out, err = self.workq("claim", "--worker", "bob")
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(json.loads(out)["text"], "Paused.")
+        with mock.patch.object(choosing.secrets, "choice", side_effect=lambda seq: seq[0]):
+            status, out, err = self.workq("claim", "--worker", "carol")
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(json.loads(out)["text"], "Rejected.")
 
 
 class OneClaimPerWorkerTest(ChoosingTest):
