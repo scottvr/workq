@@ -685,6 +685,12 @@ class ListTest(SprintTest):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             self.workq("sprint", "--table", "--json")
 
+    def test_the_table_says_where_new_work_goes_without_a_sprint(self):
+        self.config('{"target": "trunk"}')
+        first, blank, _, row = self.show("--table").splitlines()
+        self.assertEqual((first, blank), (self.show().splitlines()[0], ""))
+        self.assertRegex(row, "^past +sprint/first ")
+
     def test_unreadable_versions_of_the_config_are_passed_over(self):
         self.config("{")
         self.config("[]")

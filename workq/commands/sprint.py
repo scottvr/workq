@@ -94,7 +94,7 @@ def _refuse_list_options(args):
         args.parser.error(f"--reverse, --json and --table do not go with {args.action}")
 
 
-def _show_sprints(sprints):
+def _show_open(sprints):
     if sprints.open:
         print(f"open: {_opened(sprints.open)}")
         print(f"  {_counts(sprints.open)}")
@@ -102,6 +102,10 @@ def _show_sprints(sprints):
         print("there has never been a sprint")
     else:
         print("no sprint is open")
+
+
+def _show_sprints(sprints):
+    _show_open(sprints)
     if sprints.closing:
         print(f"\nclosing: {_opened(sprints.closing)}")
         _show_waiting(sprints.closing.waiting)
@@ -116,11 +120,11 @@ def _show_table(sprints):
             for state, some in (("open", [sprints.open]), ("closing", [sprints.closing]),
                                 ("past", sprints.past))
             for sprint in some if sprint]
-    if not rows:
-        print("there has never been a sprint")
-        return
     if not sprints.open:
-        print("no sprint is open\n")
+        _show_open(sprints)
+        if not rows:
+            return
+        print()
     print_table(("STATE", "SPRINT", "OPENED", "PULL REQUESTS"), rows, cut=("PULL REQUESTS",))
     if sprints.open:
         print(f"\n{sprints.open.branch}: {_counts(sprints.open)}")
