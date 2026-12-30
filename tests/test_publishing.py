@@ -1,0 +1,295 @@
+"""`workq publish`, against a local remote and a stand-in for `gh`."""
+import contextlib
+import io
+import json
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from tests import test_choosing
+from tests.repos import git, link_program
+from workq.github import PullRequests
+from workq.claims import Queue
+
+FAKE_GH = f"""#!{sys.executable} -IS
+import json, pathlib, sys
+here = pathlib.Path(__file__).parent
+state_path = here / "gh.json"
+args = sys.argv[1:]
+with open(here / "gh.log", "a") as log:
+    log.write(json.dumps(args) + "\\n")
+if not state_path.exists():
+    sys.exit("To get started with GitHub CLI, please run: gh auth login")
+state = json.loads(state_path.read_text())
+
+def save():
+    state_path.write_text(json.dumps(state))
+
+def options(start):
+    opts, i = {{}}, start
+    while i < len(args):
+        if args[i].startswith("--"):
+            key = args[i]
+            if i + 1 < len(args) and not args[i + 1].startswith("--"):
+                opts[key] = args[i + 1]
+                i += 2
+            else:
+                opts[key] = True
+                i += 1
+        else:
+            i += 1
+    return opts
+
+if args[:2] == ["pr", "list"]:
+    opts = options(2)
+    wanted = opts["--state"].upper()
+    fields = opts["--json"].split(",")
+    pulls = [pull for pull in state["pulls"]
+             if opts.get("--head") in (None, pull["headRefName"])
+             and wanted in ("ALL", pull["state"])]
+    print(json.dumps([{{name: pull[name] for name in fields}} for pull in pulls]))
+elif args[:2] == ["pr", "create"]:
+    opts = options(2)
+    assert opts["--body-file"] == "-", args
+    body = sys.stdin.read()
+    head = opts["--head"]
+    if any(p["headRefName"] == head and p["state"] == "OPEN" for p in state["pulls"]):
+        sys.exit("a pull request for this branch already exists")
+    number = max((p["number"] for p in state["pulls"]), default=99) + 1
+    state["pulls"].append({{"number": number, "state": "OPEN", "headRefName": head,
+                           "baseRefName": opts["--base"], "title": opts["--title"],
+                           "body": body, "isCrossRepository": False, "mergedAt": None}})
+    save()
+    print(f"https://example.invalid/o/r/pull/{{number}}")
+elif args[:2] == ["pr", "merge"]:
+    number = int(args[2])
+    if state.get("merge_error"):
+        sys.exit(state["merge_error"])
+    pull = next((p for p in state["pulls"] if p["number"] == number), None)
+    if pull is None:
+        sys.exit("Could not resolve to a PullRequest")
+    if pull["state"] != "OPEN":
+        sys.exit("Pull request is not open")
+    pull["state"] = "MERGED"
+    save()
+else:
+    sys.exit(f"unexpected: {{args}}")
+"""
+
+
+class Crash(Exception):
+    pass
+
+
+@contextlib.contextmanager
+def crash(owner, name, after):
+    real = getattr(owner, name)
+
+    def run(*args, **kwargs):
+        if after:
+            real(*args, **kwargs)
+        raise Crash()
+    with mock.patch.object(owner, name, run):
+        yield
+
+
+class PublishTest(test_choosing.ChoosingTest):
+    def setUp(self):
+        super().setUp()
+        link_program(self.bin / "gh", FAKE_GH)
+        self.save_pulls([])
+
+    def save_pulls(self, pulls, **more):
+        (self.bin / "gh.json").write_text(json.dumps({"pulls": pulls, **more}))
+
+    def github(self):
+        return json.loads((self.bin / "gh.json").read_text())
+
+    def input(self, text, name="tasks.md"):
+        path = self.root / name
+        path.write_bytes(text.encode("utf-8"))
+        return str(path)
+
+    def publish(self, *args, stdin=None):
+        if stdin is None:
+            return self.workq("publish", *args)
+        with mock.patch("sys.stdin", io.StringIO(stdin)):
+            return self.workq("publish", *args)
+
+    def branch_tasks(self, branch):
+        result = subprocess.run(["git", "-C", str(self.remote), "show", f"{branch}:TASKS.md"],
+                                check=True, capture_output=True)
+        return result.stdout
+
+    def pr_branches(self):
+        return [branch for branch in git(self.remote, "for-each-ref",
+                                         "--format=%(refname:short)",
+                                         "refs/heads/workq-publish").splitlines() if branch]
+
+    def test_boxes_go_under_their_file_heading_or_a_new_heading_at_the_end(self):
+        self.tasks("- [ ] Existing.")
+        path = self.input("""## Work
+
+- [ ] New task.
+  - [ ] Step one.
+  - [ ] Step two.
+
+- [ ] Second task.
+
+## Later
+
+- [ ] Future task.
+""")
+        code, out, err = self.publish(path)
+        self.assertEqual((code, err), (0, ""))
+        [pull] = self.github()["pulls"]
+        self.assertEqual((pull["number"], pull["baseRefName"]), (100, "trunk"))
+        branch = pull["headRefName"]
+        self.assertTrue(branch.startswith("workq-publish/"))
+        self.assertIn("100", out)
+        text = self.branch_tasks(branch).decode()
+        self.assertEqual(text, (
+            "## Work\n\n- [ ] Existing.\n\n- [ ] New task.\n  - [ ] Step one.\n"
+            "  - [ ] Step two.\n\n- [ ] Second task.\n\n## Later\n\n- [ ] Future task.\n"))
+
+    def test_the_section_option_overrides_the_file_heading(self):
+        self.tasks("- [ ] Existing.")
+        path = self.input("## Ignored\n\n- [ ] First.\n\n- [ ] Second.\n")
+        code, _, err = self.publish(path, "--section", "Work")
+        self.assertEqual((code, err), (0, ""))
+        branch = self.github()["pulls"][0]["headRefName"]
+        text = self.branch_tasks(branch).decode()
+        self.assertEqual(text, "## Work\n\n- [ ] Existing.\n\n- [ ] First.\n\n- [ ] Second.\n")
+
+    def test_dry_run_prints_a_diff_and_changes_nothing(self):
+        self.tasks("- [ ] Existing.")
+        path = self.input("## Work\n\n- [ ] New task.\n")
+        before_refs = git(self.remote, "for-each-ref")
+        code, out, err = self.publish(path, "--dry-run")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("+- [ ] New task.", out)
+        self.assertEqual(git(self.remote, "for-each-ref"), before_refs)
+        self.assertEqual(self.github()["pulls"], [])
+
+    def test_boxes_can_come_from_stdin(self):
+        self.tasks("- [ ] Existing.")
+        code, _, err = self.publish("-", stdin="## Work\n\n- [ ] From stdin.\n")
+        self.assertEqual((code, err), (0, ""))
+        branch = self.github()["pulls"][0]["headRefName"]
+        self.assertIn("- [ ] From stdin.", self.branch_tasks(branch).decode())
+
+    def test_steps_and_needs_are_published(self):
+        self.tasks("- [ ] (reader) Read.")
+        path = self.input("""## Work
+
+- [ ] (writer) Write.
+  Needs: reader
+  - [ ] First.
+  - [ ] Second.
+""")
+        code, _, err = self.publish(path)
+        self.assertEqual((code, err), (0, ""))
+        branch = self.github()["pulls"][0]["headRefName"]
+        text = self.branch_tasks(branch).decode()
+        self.assertIn("- [ ] (writer) Write.\n  Needs: reader\n  - [ ] First.\n  - [ ] Second.\n",
+                      text)
+
+    def test_each_refusal_is_reported_with_its_file_line_and_nothing_is_published(self):
+        self.tasks("- [ ] Open.", "- [x] Done in tasks.")
+        self.push("trunk", "COMPLETED.md",
+                  "# Completed tasks\n\n## trunk\n\n### wq-0000000a: PR 1, 2026-01-01, alice\n\n"
+                  "- [x] Finished. <!-- workq:wq-0000000a -->\n")
+        path = self.input("""## Work
+
+- [ ] 
+- [x] Already done.
+- [ ] Open.
+- [ ] Finished.
+- [ ] Missing need.
+  Needs: nobody
+""")
+        before = git(self.remote, "for-each-ref")
+        code, out, err = self.publish(path)
+        self.assertEqual((code, out), (1, ""))
+        for part in ("line 3: malformed", "line 4: already checked",
+                     "line 5: duplicates existing task", "line 6: duplicates existing task",
+                     "line 7: it needs nobody, which no task has"):
+            self.assertIn(part, err)
+        self.assertEqual(git(self.remote, "for-each-ref"), before)
+        self.assertEqual(self.github()["pulls"], [])
+
+    def test_a_missing_heading_is_added_at_the_end(self):
+        self.tasks("- [ ] Existing.")
+        path = self.input("## Brand New\n\n- [ ] Fresh.\n")
+        code, _, err = self.publish(path)
+        self.assertEqual((code, err), (0, ""))
+        text = self.branch_tasks(self.github()["pulls"][0]["headRefName"]).decode()
+        self.assertEqual(text, "## Work\n\n- [ ] Existing.\n\n## Brand New\n\n- [ ] Fresh.\n")
+
+    def test_crlf_files_keep_their_line_endings(self):
+        self.push("trunk", "TASKS.md", "## Work\r\n\r\n- [ ] Existing.\r\n")
+        path = self.input("## Work\r\n\r\n- [ ] New task.\r\n")
+        code, _, err = self.publish(path)
+        self.assertEqual((code, err), (0, ""))
+        data = self.branch_tasks(self.github()["pulls"][0]["headRefName"])
+        self.assertEqual(data, b"## Work\r\n\r\n- [ ] Existing.\r\n\r\n- [ ] New task.\r\n")
+
+    def test_a_null_target_says_so_and_changes_nothing(self):
+        self.tasks("- [ ] Existing.")
+        self.config('{"target": null}')
+        before = git(self.remote, "for-each-ref")
+        code, out, err = self.publish(self.input("- [ ] New.\n"))
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("no work is offered", err)
+        self.assertIn("null", err)
+        self.assertEqual(git(self.remote, "for-each-ref"), before)
+
+    def test_merge_merges_the_pull_request_or_leaves_it_open_on_refusal(self):
+        self.tasks("- [ ] Existing.")
+        path = self.input("## Work\n\n- [ ] New.\n")
+        self.save_pulls([], merge_error="Pull request is not mergeable")
+        code, _, err = self.publish(path, "--merge")
+        self.assertEqual(code, 1)
+        self.assertIn("not mergeable", err)
+        [pull] = self.github()["pulls"]
+        self.assertEqual(pull["state"], "OPEN")
+        self.save_pulls([pull])
+        code, out, err = self.publish(path, "--merge")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("merged", out)
+        [merged] = self.github()["pulls"]
+        self.assertEqual((merged["number"], merged["state"]), (pull["number"], "MERGED"))
+        code, out, err = self.publish(path, "--merge")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("already published", out)
+        self.assertEqual(len(self.github()["pulls"]), 1)
+
+    def test_a_failure_at_each_stage_carries_on_without_a_second_publication(self):
+        for owner, name, after in (
+                (Queue, "commit", False), (Queue, "commit", True),
+                (Queue, "push_branch", False), (Queue, "push_branch", True),
+                (PullRequests, "create", False), (PullRequests, "create", True),
+                (PullRequests, "merge", False), (PullRequests, "merge", True)):
+            with self.subTest(owner=owner.__name__, name=name, after=after):
+                self.save_pulls([])
+                for ref in git(self.remote, "for-each-ref", "--format=%(refname)",
+                               "refs/heads/workq-publish").splitlines():
+                    git(self.remote, "update-ref", "-d", ref)
+                self.tasks("- [ ] Existing.")
+                path = self.input("## Work\n\n- [ ] New.\n")
+                with crash(owner, name, after), self.assertRaises(Crash):
+                    self.publish(path, "--merge")
+                code, _, err = self.publish(path, "--merge")
+                self.assertEqual(code, 0, err)
+                pulls = self.github()["pulls"]
+                self.assertEqual(len(pulls), 1)
+                self.assertEqual(pulls[0]["state"], "MERGED")
+                self.assertEqual(self.branch_tasks(pulls[0]["headRefName"]).decode(),
+                                 "## Work\n\n- [ ] Existing.\n\n- [ ] New.\n")
+                self.assertEqual(len(self.pr_branches()), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

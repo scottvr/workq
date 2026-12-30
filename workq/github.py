@@ -229,6 +229,10 @@ class PullRequests:
         except (ValueError, KeyError, TypeError) as error:
             raise GitHubError(f"cannot read the output of gh pr view: {error!r}") from error
 
+    def merge(self, number):
+        """Merge pull request `number` on GitHub, or raise GitHubError if it refuses."""
+        _run("gh", "pr", "merge", str(number), "--repo", self._url(), "--squash")
+
     def comment(self, number, body):
         _run("gh", "pr", "comment", str(number), "--repo", self._url(), "--body-file", "-",
              input=body)
