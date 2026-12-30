@@ -42,6 +42,24 @@ class PullRequestDetails(PullRequest):
     comments: tuple  # the text of each comment
 
 
+@dataclass(frozen=True)
+class Access:
+    """A repo, and whether the login of `gh` may push to it."""
+
+    name: str  # OWNER/REPO
+    url: str  # its page
+    can_write: bool | None  # None if GitHub does not say
+
+
+@dataclass(frozen=True)
+class Invitation:
+    """An invitation to a repo that the login of `gh` can still accept."""
+
+    repo: str  # OWNER/REPO
+    access: str  # "read", "triage", "write", "maintain" or "admin"
+    url: str  # the page to accept it on
+
+
 class PullRequests:
     """The pull requests of the GitHub repo that `remote` of the clone at `repo` points to.
 
@@ -174,6 +192,14 @@ class Repo:
         self.repo = repo
         self.remote = remote
 
+    def access(self):
+        data = self._api("")
+        try:
+            return Access(data["full_name"], data["html_url"],
+                          data.get("permissions", {}).get("push"))
+        except (KeyError, AttributeError) as error:
+            raise GitHubError(f"unexpected output of gh api for the repo: {error!r}") from error
+
     def is_admin(self):
         return bool(self._api("").get("permissions", {}).get("admin"))
 
@@ -233,25 +259,48 @@ class Repo:
             return []
 
     def _api(self, path, method="GET", body=None, kind=dict):
-        command = ["gh", "api", f"repos/{{owner}}/{{repo}}{path}", "--method", method]
-        if body is not None:
-            command += ["--input", "-"]
         # GH_REPO fills in the placeholders.
         try:
-            output = _run(*command, input="" if body is None else json.dumps(body),
-                          env={**os.environ, "GH_REPO": _url(self.repo, self.remote)})
+            return _api(f"repos/{{owner}}/{{repo}}{path}", method, body, kind,
+                        env={**os.environ, "GH_REPO": _url(self.repo, self.remote)})
         except GitHubError as error:
             # The answer for a private repo on a plan that lacks a feature.
             if "Upgrade to GitHub" in str(error):
                 raise NotOffered(str(error)) from error
             raise
-        try:
-            data = json.loads(output)
-        except ValueError as error:
-            raise GitHubError(f"cannot read the output of gh api: {error}") from error
-        if not isinstance(data, kind):
-            raise GitHubError(f"unexpected output of gh api for {path or 'the repo'}")
-        return data
+
+
+def login():
+    """Return the name of the user that `gh` is logged in as."""
+    name = _api("user").get("login")
+    if not isinstance(name, str) or not name:
+        raise GitHubError("GitHub does not say who is logged in")
+    return name
+
+
+def invitations():
+    """Return the Invitations that wait for the user that `gh` is logged in as."""
+    try:
+        return [Invitation(found["repository"]["full_name"], found["permissions"],
+                           found["html_url"])
+                for found in _api("user/repository_invitations?per_page=100", kind=list)
+                if not found.get("expired")]
+    except (KeyError, TypeError, AttributeError) as error:
+        raise GitHubError(f"cannot read the output of gh api: {error!r}") from error
+
+
+def _api(endpoint, method="GET", body=None, kind=dict, env=None):
+    command = ["gh", "api", endpoint, "--method", method]
+    if body is not None:
+        command += ["--input", "-"]
+    output = _run(*command, input="" if body is None else json.dumps(body), env=env)
+    try:
+        data = json.loads(output)
+    except ValueError as error:
+        raise GitHubError(f"cannot read the output of gh api: {error}") from error
+    if not isinstance(data, kind):
+        raise GitHubError(f"unexpected output of gh api for {endpoint}")
+    return data
 
 
 _SWITCHES = ("required_linear_history", "allow_force_pushes", "allow_deletions", "block_creations",

@@ -8,6 +8,7 @@ import re
 import subprocess
 import tempfile
 
+from workq.access import push_error
 from workq.claims import ClaimsError, GitError, Queue, retrying
 from workq.completed import TASKS
 from workq.github import PullRequests
@@ -187,7 +188,10 @@ class _Checkout:
         self._git("commit", "--quiet", "-m", f"Check off {claim.task}", "--", TASKS)
 
     def push(self, branch):
-        self._git("push", "--quiet", "origin", f"HEAD:refs/heads/{branch}")
+        pushed = self._run("push", "--quiet", "origin", f"HEAD:refs/heads/{branch}")
+        if pushed.returncode != 0:
+            error = pushed.stderr.decode(errors="replace").strip()
+            raise GitError(push_error(self.top, "origin", error))
 
     def _run(self, *args, stdin=b""):
         return subprocess.run(["git", "-C", self.top, *args], input=stdin, capture_output=True,

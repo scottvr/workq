@@ -13,6 +13,7 @@ import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from workq.access import admin_needed
 from workq.claims import CONFIG, TIME_FORMAT, ClaimsError, LostRace, NotAvailable
 from workq.completed import MOVED, TASKS, move_finished, report_kept
 from workq.github import GitHubError
@@ -119,8 +120,7 @@ def open_sprint(queue, pulls, github, name, note=lambda message: None):
             or exists and not _contains(queue.repo, start, queue.fetch_branch(branch))):
         raise SprintError(f"{branch} has been used before; choose another name")
     if not github.is_admin():
-        raise SprintError("opening a sprint needs admin access to the GitHub repo, to protect its "
-                          "branch")
+        raise SprintError(admin_needed("opening a sprint"))
     protection = github.protection(default)
     missing = github.rulesets(default) - github.rulesets(branch)
     if missing:
