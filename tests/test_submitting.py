@@ -252,8 +252,18 @@ class RefusalTest(SubmittingTest):
             with self.subTest(reason):
                 self.tasks(box)
                 self.assert_refused(reason)
-        # The same words, wrapped differently, are the same task.
+        # The same words, wrapped differently, are the same task, though the checkoff now
+        # conflicts with the target's new wrapping until that is settled.
         self.tasks(f"- [ ] {TEXT.replace('. ', '.' + chr(10) + '  ')}{tag}")
+        before = self.everything()
+        code, out, err = self.submit()
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("conflicts with trunk in:\n  TASKS.md", err)
+        self.assertNotIn("has changed", err)
+        self.assertEqual(self.everything(), before)
+        git(self.repo, "fetch", "--quiet", "origin", "trunk")
+        subprocess.run(["git", "-C", str(self.repo), "merge", "--no-edit", "--no-ff",
+                        "origin/trunk"], check=True, capture_output=True)
         self.assertEqual(self.submit()[0], 0)
 
     def test_a_task_moved_to_another_heading(self):
@@ -316,6 +326,80 @@ class RefusalTest(SubmittingTest):
 
 
 class ConflictTest(SubmittingTest):
+    def start_touching(self, *, blank=False):
+        """Start with two adjacent boxes, with the target checking the first one."""
+        gap = "\n\n" if blank else "\n"
+        box = f"- [ ] First.{gap}- [ ] Second. <!-- workq:wq-0000000a -->"
+        target = (f"- [x] First. <!-- workq:wq-0000000b -->{gap}"
+                  "- [ ] Second. <!-- workq:wq-0000000a -->")
+        self.start(text="Second.", box=box)
+        self.tasks(target, "- [ ] Another task.")
+
+    def test_a_touching_box_checked_on_the_target_conflicts_with_the_checkoff(self):
+        self.start_touching()
+        before = self.everything()
+        code, out, err = self.submit()
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("conflicts with trunk in:\n  TASKS.md", err)
+        self.assertIn("merge trunk into the attempt's branch", err)
+        self.assertEqual(self.everything(), before)
+
+    def test_a_touching_box_with_a_blank_line_does_not_conflict(self):
+        self.start_touching(blank=True)
+        code, _, err = self.submit()
+        self.assertEqual(code, 0, err)
+        self.assert_delivered()
+
+    def test_submitting_again_after_merging_around_the_touching_conflict(self):
+        self.start_touching()
+        self.assertEqual(self.submit()[0], 1)
+        git(self.repo, "fetch", "--quiet", "origin", "trunk")
+        subprocess.run(["git", "-C", str(self.repo), "merge", "--no-edit", "--no-ff",
+                        "origin/trunk"], check=True, capture_output=True)
+        code, _, err = self.submit()
+        self.assertEqual(code, 0, err)
+        [pull] = self.on_github()
+        self.assertEqual((self.record().state, self.record().pr), ("submitted", pull["number"]))
+        text = git(self.remote, "show", f"{self.claim.branch}:TASKS.md")
+        self.assertIn("- [x] First.", text)
+        self.assertIn(f"- [x] Second. <!-- workq:{self.claim.task} -->", text)
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+
+    def test_submitting_again_after_checking_the_box_by_hand(self):
+        self.start_touching()
+        self.assertEqual(self.submit()[0], 1)
+        git(self.repo, "fetch", "--quiet", "origin", "trunk")
+        subprocess.run(["git", "-C", str(self.repo), "merge", "--no-edit", "--no-ff",
+                        "origin/trunk"], check=True, capture_output=True)
+        path = self.repo / "TASKS.md"
+        path.write_text(path.read_text().replace("- [ ] Second.", "- [x] Second."))
+        code, _, err = self.submit()
+        self.assertEqual(code, 0, err)
+        [pull] = self.on_github()
+        self.assertEqual((self.record().state, self.record().pr), ("submitted", pull["number"]))
+        text = git(self.remote, "show", f"{self.claim.branch}:TASKS.md")
+        self.assertIn("- [x] First.", text)
+        self.assertIn(f"- [x] Second. <!-- workq:{self.claim.task} -->", text)
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+
+    def test_checking_an_untagged_box_by_hand_then_submitting(self):
+        base = self.tasks("- [ ] First.\n- [ ] Second.", "- [ ] Another task.")
+        self.claim = self.hold("Second.", base=base)
+        git(self.repo, "fetch", "--quiet", "origin", "trunk")
+        git(self.repo, "checkout", "--quiet", "-b", self.claim.branch, base)
+        self.work("parser.py")
+        self.tasks("- [x] First. <!-- workq:wq-0000000b -->\n- [ ] Second.", "- [ ] Another task.")
+        self.assertEqual(self.submit()[0], 1)
+        git(self.repo, "fetch", "--quiet", "origin", "trunk")
+        subprocess.run(["git", "-C", str(self.repo), "merge", "--no-edit", "--no-ff",
+                        "origin/trunk"], check=True, capture_output=True)
+        path = self.repo / "TASKS.md"
+        path.write_text(path.read_text().replace("- [ ] Second.", "- [x] Second."))
+        code, _, err = self.submit()
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"- [x] Second. <!-- workq:{self.claim.task} -->\n",
+                      git(self.remote, "show", f"{self.claim.branch}:TASKS.md"))
+
     def test_a_clean_merge_with_a_moved_target_proceeds(self):
         self.start()
         self.push("trunk", "other.py", "other\n")
