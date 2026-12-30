@@ -1,6 +1,6 @@
 {
   "task": "wq-ca738c7d",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Commands"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-ca738c7d/at-cb4b3f0e",
   "expires_at": "2026-12-30T02:23:41Z",
   "deadline": "2026-12-30T05:23:41Z",
-  "pr": null,
+  "pr": 90,
   "reason": null,
   "target": "sprint/guests"
 }
