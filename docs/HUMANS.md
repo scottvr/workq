@@ -66,6 +66,8 @@ This pushes your branch, opens the pull request against the right branch, and re
 workq release TASK --attempt ATTEMPT --reason "No time this week"
 ```
 
+After you have handed the task in, `workq release` is refused. Ask the person who runs the project to turn the pull request down with `workq reject`, as described further below, which frees the task.
+
 ## Run the project yourself
 
 **Add tasks.** Edit `TASKS.md` and merge that through a pull request, as with any other file. During a sprint, that goes to the sprint's branch, and `workq status` shows which one it is. Or write the tasks in a file of their own and let workq open the pull request:
@@ -85,7 +87,7 @@ workq hold TASK --for sam
 
 **Review.** Read the pull request on GitHub as you would anyone's. `workq review PR` gathers the facts in one place: which task it is for, what it changes, whether the tests passed, and whether it still merges. Read changes to `TASKS.md` as carefully as code, because merging them publishes tasks. Then:
 
-- **To accept it**, merge it on GitHub. That brings the checked task to main, and nothing else is needed.
+- **To accept it**, merge it on GitHub. That finishes the task, because the pull request already has its box checked. Nothing else is needed.
 - **To ask for changes**, comment on the pull request. An agent may not notice your comment until its operator tells it.
 - **To turn it down**, run `workq reject PR --reason "Why"`. It closes the pull request and frees the task. With `--pause`, nobody can take the task until you run `workq release TASK --maintainer --reason "Why"`.
 
