@@ -65,10 +65,10 @@ MUTATIONS = (
              "if len(matches) > 2:\n                    places = ",
              ("tests.test_choosing.ChosenTaskTest.test_two_boxes_with_the_same_whole_text_are_still_refused",),
              "ambiguous names must not choose one box"),
-    Mutation("workq/choosing.py", "task=chosen.id, target=found.target, lease=lease,",
-             "task=chosen_id, target=found.target, lease=lease,",
-             ("tests.test_choosing.ClaimCommandTest.test_a_tagged_box_without_a_record_keeps_its_id",),
-             "a task's ID must remain stable when it is claimed"),
+    Mutation("workq/choosing.py", "else:\n                if not found.eligible:\n                    return found, None\n                reserved =",
+             "else:\n                if found.eligible:\n                    return found, None\n                reserved =",
+             ("tests.test_choosing.ClaimCommandTest.test_nothing_eligible_gives_a_reason_for_each_unchecked_box",),
+             "an empty eligible list must not be randomly selected from"),
     Mutation("workq/choosing.py", "change_config=change)", "change_config=None)",
              ("tests.test_holds.HoldTest.test_a_hold_ends_when_the_task_is_claimed",),
              "claiming a held task removes its hold"),
@@ -119,7 +119,38 @@ MUTATIONS = (
              "if not self._run(\"merge-base\", \"--is-ancestor\", claim.base, \"HEAD\").returncode:",
              ("tests.test_submitting.RefusalTest.test_a_result_branch_with_other_commits_is_not_overwritten",),
              "the attempt must descend from its recorded base"),
+    Mutation("workq/claims.py", 'self._run("push", "--quiet", self.remote, f"{commit}:refs/heads/{self.branch}")',
+             'self._run("push", "--quiet", "--force", self.remote, f"{commit}:refs/heads/{self.branch}")',
+             ("tests.test_claims.GitRaceTest.test_two_claims_of_one_task_from_one_tip_have_one_winner",),
+             "a claim push must not overwrite another worker's queue update"),
+    Mutation("workq/claims.py", 'if tip != snapshot.tip:\n                raise LostRace(f"the queue changed before {changed} could be updated")\n            if _collision_refusal',
+             'if tip != snapshot.tip:\n                return\n            if _collision_refusal',
+             ("tests.test_claims.GitRaceTest.test_two_claims_of_one_task_from_one_tip_have_one_winner",),
+             "a changed queue must report a lost race, not success"),
+    Mutation("workq/submitting.py", "queue.load().held(task, attempt)  # the push may have taken a while",
+             "pass  # mutation: skip checking that the attempt still owns the task",
+             ("tests.test_submitting.RefusalTest.test_a_task_reassigned_while_the_result_was_pushed",),
+             "submission rechecks ownership after pushing the result branch"),
+    Mutation("workq/choosing.py", "deadline=deadline, take_expired=True, now=now,",
+             "deadline=deadline, take_expired=False, now=now,",
+             ("tests.test_choosing.ClaimCommandTest.test_an_expired_claim_is_retaken_under_the_same_id",),
+             "the caller may take an expired claim after checking for an open PR"),
 )
+
+
+def _run_tests(copy, tests, timeout):
+    env = {**os.environ, "PYTHONPATH": str(copy)}
+    command = [sys.executable, "-m", "unittest", *tests]
+    try:
+        result = subprocess.run(command, cwd=copy, env=env, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                timeout=timeout)
+    except subprocess.TimeoutExpired as error:
+        output = error.stdout or ""
+        if isinstance(output, bytes):
+            output = output.decode(errors="replace")
+        return None, output + "\nfocused tests timed out"
+    return result.returncode, result.stdout
 
 
 def _run_one(number, mutation, source_root, timeout):
@@ -136,26 +167,18 @@ def _run_one(number, mutation, source_root, timeout):
         shutil.copytree(source_root, copy,
                         ignore=shutil.ignore_patterns(".git", ".workers", "__pycache__", ".venv"))
         path = copy / mutation.file
+        baseline_status, baseline_output = _run_tests(copy, mutation.tests, timeout)
+        if baseline_status != 0:
+            return number, "ERROR", heading + "\n" + details + (
+                "\n    focused test failed before mutation:\n" + baseline_output.strip())
         path.write_text(source.replace(mutation.before, mutation.after, 1), encoding="utf-8",
                         newline="\n")
-        env = {**os.environ, "PYTHONPATH": str(copy)}
-        command = [sys.executable, "-m", "unittest", *mutation.tests]
-        try:
-            result = subprocess.run(command, cwd=copy, env=env, text=True,
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    timeout=timeout)
-        except subprocess.TimeoutExpired as error:
-            output = error.stdout or ""
-            if isinstance(output, bytes):
-                output = output.decode(errors="replace")
-            return number, "ERROR", heading + "\n" + details + "\n    timed out\n" + output
+        status, output = _run_tests(copy, mutation.tests, timeout)
+        if status is None:
+            return number, "ERROR", heading + "\n" + details + "\n    " + output.strip()
 
-    output = result.stdout.strip()
-    if result.returncode != 0 and ("unittest.loader._FailedTest" in output
-                                   or "AttributeError: type object" in output
-                                   or "ImportError:" in output):
-        return number, "ERROR", heading + "\n" + details + "\n    test command failed:\n" + output
-    caught = result.returncode != 0
+    output = output.strip()
+    caught = status != 0
     report = heading + "\n" + details + f"\n    result: {'CAUGHT' if caught else 'NOT CAUGHT'}"
     if not caught and output:
         report += "\n" + "\n".join("    " + line for line in output.splitlines())
@@ -172,6 +195,17 @@ def main():
     if args.jobs < 1:
         parser.error("--jobs must be at least 1")
     root = Path(__file__).resolve().parent.parent
+    baseline_tests = sorted({test for mutation in MUTATIONS for test in mutation.tests})
+    with tempfile.TemporaryDirectory(prefix="workq-mutants-baseline-") as directory:
+        baseline = Path(directory) / "repo"
+        shutil.copytree(root, baseline,
+                        ignore=shutil.ignore_patterns(".git", ".workers", "__pycache__", ".venv"))
+        status, output = _run_tests(baseline, baseline_tests, args.timeout)
+    if status != 0:
+        print("ERROR: focused tests failed on an unchanged copy; no mutations were run")
+        print(output)
+        return 2
+    print(f"Baseline passed: {len(baseline_tests)} focused test cases on an unchanged copy.")
     outcomes = []
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         futures = [pool.submit(_run_one, number, mutation, root, args.timeout)
@@ -185,7 +219,7 @@ def main():
               for state in ("CAUGHT", "NOT CAUGHT", "OUT OF DATE", "ERROR")}
     print("\n" + ", ".join(f"{name.lower().replace('_', ' ')}: {count}"
                          for name, count in counts.items()))
-    return 1 if counts["OUT OF DATE"] or counts["ERROR"] else 0
+    return 1 if counts["NOT CAUGHT"] or counts["OUT OF DATE"] or counts["ERROR"] else 0
 
 
 if __name__ == "__main__":
