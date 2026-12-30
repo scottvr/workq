@@ -163,6 +163,40 @@ class PublishTest(test_choosing.ChoosingTest):
         text = self.branch_tasks(branch).decode()
         self.assertEqual(text, "## Work\n\n- [ ] Existing.\n\n- [ ] First.\n\n- [ ] Second.\n")
 
+    def test_mistyped_boxes_are_reported_and_nothing_is_published(self):
+        self.tasks("- [ ] Existing.")
+        path = self.input("- [ ] Good.\n- [ ]No space.\n- [] No blank.\n-[ ] Tight.\n")
+        before = git(self.remote, "for-each-ref")
+        code, out, err = self.publish(path, "--section", "Work")
+        self.assertEqual((code, out), (1, ""))
+        for line in (2, 3, 4):
+            self.assertIn(f"line {line}: malformed box", err)
+        self.assertNotIn("line 1:", err)
+        self.assertEqual(git(self.remote, "for-each-ref"), before)
+        self.assertEqual(self.github()["pulls"], [])
+
+    def test_a_box_without_a_heading_names_the_section_option(self):
+        self.tasks("- [ ] Existing.")
+        before = git(self.remote, "for-each-ref")
+        code, out, err = self.publish(self.input("- [ ] No heading.\n"))
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("line 1: the box is not under a heading", err)
+        self.assertIn("--section", err)
+        self.assertEqual(git(self.remote, "for-each-ref"), before)
+        self.assertEqual(self.github()["pulls"], [])
+
+    def test_a_retry_does_not_open_a_duplicate_after_the_target_moved(self):
+        self.tasks("- [ ] Existing.")
+        path = self.input("## Work\n\n- [ ] New.\n")
+        with crash(Queue, "push_branch", True), self.assertRaises(Crash):
+            self.publish(path)
+        self.assertEqual(self.github()["pulls"], [])
+        self.tasks("- [ ] Existing.", "- [ ] New.")
+        code, out, err = self.publish(path)
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("line 3: duplicates existing task", err)
+        self.assertEqual(self.github()["pulls"], [])
+
     def test_dry_run_prints_a_diff_and_changes_nothing(self):
         self.tasks("- [ ] Existing.")
         path = self.input("## Work\n\n- [ ] New task.\n")

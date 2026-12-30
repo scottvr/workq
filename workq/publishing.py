@@ -77,6 +77,7 @@ def publish(repo, source, *, section=None, dry_run=False, merge=False):
     branch = f"workq-publish/{digest}"
 
     pulls = PullRequests(repo)
+    open_pull = None
     if not dry_run:
         prs = pulls.from_branch(branch)
         open_pull = next((pull for pull in prs if pull.state == "open"), None)
@@ -93,7 +94,7 @@ def publish(repo, source, *, section=None, dry_run=False, merge=False):
                                "choose a changed file or reopen a new pull request by hand")
 
     exists = False if dry_run else queue.has_branch(branch)
-    if dry_run or (not exists and not (not dry_run and open_pull)):
+    if dry_run or open_pull is None:
         errors = _validate_target(incoming, snapshot, existing, completed)
         if errors:
             raise PublishError("\n".join(errors))
@@ -152,6 +153,9 @@ def _incoming(text, section):
     boxes = tasklib._read(text)
     for task, box in boxes:
         heading = list(section_path) if section_path is not None else list(task.heading)
+        if section_path is None and not heading:
+            errors.append(f"line {task.line}: the box is not under a heading; name one with "
+                          "--section")
         raw = lines[task.line - 1:box.end]
         while raw and not raw[-1].strip():
             raw.pop()
@@ -170,9 +174,28 @@ def _incoming(text, section):
                               "far to be one")
         incoming.append(Incoming(task, task.line, heading, raw))
     for number, line in enumerate(lines, start=1):
-        if _BOX_ONLY.match(line) and _outside_literals(lines, number):
+        if not _outside_literals(lines, number):
+            continue
+        if _BOX_ONLY.match(line):
             errors.append(f"line {number}: malformed box: the box has no text")
+        elif _looks_like_box_attempt(line):
+            errors.append(f"line {number}: malformed box: list item looks like a checkbox but is "
+                          "not a valid one")
     return incoming, sorted(set(errors), key=_line_number)
+
+
+def _looks_like_box_attempt(line):
+    open_at = re.match(r"^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]*\[", line)
+    if not open_at:
+        return False
+    close_at = line.find("]", open_at.end())
+    if close_at < 0:
+        return False
+    inner = line[open_at.end():close_at]
+    if inner not in ("", " ", "x", "X"):
+        return False
+    valid = re.match(r"^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[([ xX])\](?:[ \t]+|$)", line)
+    return valid is None
 
 
 def _outside_literals(lines, wanted):
