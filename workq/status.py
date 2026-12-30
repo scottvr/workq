@@ -43,13 +43,15 @@ class Status:
     elsewhere: list[Entry] = field(default_factory=list)  # unfinished, on other targets
     problems: list[str] = field(default_factory=list)  # for the maintainer to settle
     github_error: str | None = None  # why pull requests could not all be checked
+    holds: list = field(default_factory=list)  # active holds in the config
 
     def to_data(self):
         """Return the same facts as plain JSON values."""
         return {"checked_at": _time(self.checked_at), "target": self.target, "base": self.base,
                 "tasks": [_entry_data(entry) for entry in self.tasks],
                 "other_targets": [_entry_data(entry) for entry in self.elsewhere],
-                "problems": self.problems, "github_error": self.github_error}
+                "problems": self.problems, "github_error": self.github_error,
+                "holds": [hold.to_data() for hold in self.holds]}
 
 
 def read_status(queue, pulls, now=None, snapshot=None):
@@ -60,14 +62,17 @@ def read_status(queue, pulls, now=None, snapshot=None):
     now = (now or datetime.now(timezone.utc)).replace(microsecond=0)
     snapshot = snapshot or queue.load()
     found = survey(queue, snapshot, pulls, now)
-    status = Status(now, found.target, found.base, problems=list(found.problems))
+    status = Status(now, found.target, found.base, problems=list(found.problems),
+                    holds=list(found.active_holds))
     reasons = {task.line: reason for task, reason in found.refused}
     for task in sorted(found.eligible + [task for task, _ in found.refused],
                        key=lambda task: task.line):
         claim = found.records.get(task.line)
         reason = reasons.get(task.line)
         if reason is None:
-            status.tasks.append(Entry(AVAILABLE, _why_free(claim), task, claim))
+            hold = found.holds.get(task.line)
+            status.tasks.append(Entry(AVAILABLE, hold.reason() if hold else _why_free(claim),
+                                      task, claim))
         elif task.line in found.waiting:
             status.tasks.append(Entry(WAITING, reason, task, claim))
         elif claim is None or task.line in found.unclear:
