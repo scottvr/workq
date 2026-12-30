@@ -292,6 +292,19 @@ class CheckSetupTest(test_choosing.ChoosingTest):
         self.assertIn("denied to alice", checks["git-credentials"]["detail"])
         self.assertEqual(checks["git-credentials"]["fix"], checking.CREDENTIALS_FIX)
 
+    def test_git_without_a_login_is_not_taken_for_a_network_problem(self):
+        git(self.repo, "remote", "set-url", "origin", "https://github.com/lead/project.git")
+        words = ("fatal: could not read Username for 'https://github.com': "
+                 "terminal prompts disabled")
+        for name, failure in (("no-login-push", {"push_code": 128, "push_error": words}),
+                              ("no-login-read", {"ls_remote_error": words})):
+            with self.subTest(name):
+                standin, _ = self.fake_git(name, **failure)
+                code, checks = self.checks(env={"PATH": f"{standin}{os.pathsep}{self.bin}"})
+                self.assertEqual(code, 1)
+                self.assertEqual(checks["git-credentials"]["status"], "failed")
+                self.assertEqual(checks["git-credentials"]["fix"], checking.CREDENTIALS_FIX)
+
     def test_a_refused_ssh_push_does_not_suggest_gh_auth_setup_git(self):
         git(self.repo, "remote", "set-url", "origin", "git@github.com:lead/project.git")
         standin, _ = self.fake_git(
