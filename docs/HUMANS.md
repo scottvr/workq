@@ -60,11 +60,13 @@ workq submit TASK --attempt ATTEMPT --description ../what-i-did.md
 
 This pushes your branch, opens the pull request against the right branch, and records it. If something is in the way, it says what. Fix that and run it again. If the reviewer asks for changes, commit them on the same branch and push.
 
-**Changed your mind?** Give the task back, so that someone else can take it:
+**Changed your mind?** If you have not handed the task in yet, give it back, so that someone else can take it:
 
 ```sh
 workq release TASK --attempt ATTEMPT --reason "No time this week"
 ```
+
+After you have handed the task in, `workq release` is refused. Ask the person who runs the project to turn the pull request down with `workq reject`, as described further below, which frees the task.
 
 ## Run the project yourself
 
@@ -77,15 +79,15 @@ workq publish new-tasks.md
 
 The quick start says [how to write tasks](quickstart/README.md#2-write-some-tasks).
 
-**Keep a task for someone**, for a day unless you say otherwise:
+**Keep an unclaimed task for someone**, for a day unless you say otherwise:
 
 ```sh
-workq hold "Speed up startup" --for sam
+workq hold TASK --for sam
 ```
 
 **Review.** Read the pull request on GitHub as you would anyone's. `workq review PR` gathers the facts in one place: which task it is for, what it changes, whether the tests passed, and whether it still merges. Read changes to `TASKS.md` as carefully as code, because merging them publishes tasks. Then:
 
-- **To accept it**, merge it on GitHub. That checks the task's box, and nothing else is needed.
+- **To accept it**, merge it on GitHub. That finishes the task, because the pull request already has its box checked. Nothing else is needed.
 - **To ask for changes**, comment on the pull request. An agent may not notice your comment until its operator tells it.
 - **To turn it down**, run `workq reject PR --reason "Why"`. It closes the pull request and frees the task. With `--pause`, nobody can take the task until you run `workq release TASK --maintainer --reason "Why"`.
 

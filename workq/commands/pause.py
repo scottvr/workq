@@ -7,3 +7,4 @@ def register(subparsers):
     parser = subparsers.add_parser("pause", help="stop a task until the maintainer releases it")
     add_stop_arguments(parser)
     parser.set_defaults(run=lambda args: stop(args, Queue(".").pause))
+    parser.workq_mutates = True

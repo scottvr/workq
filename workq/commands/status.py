@@ -28,6 +28,7 @@ def register(subparsers):
     form.add_argument("--table", action="store_true",
                       help="print one line per task, cut to the width of a terminal")
     parser.set_defaults(run=run)
+    parser.workq_mutates = False
 
 
 @reporting_errors

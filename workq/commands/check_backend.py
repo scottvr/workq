@@ -40,6 +40,7 @@ def register(subparsers):
     parser.add_argument("--per-task-usd", required=True, metavar="USD",
                         help="the most to spend on these checks, counting all earlier ones")
     parser.set_defaults(run=run)
+    parser.workq_mutates = True
 
 
 def run(args):

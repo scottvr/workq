@@ -27,6 +27,7 @@ def register(subparsers):
     form.add_argument("--table", action="store_true",
                       help="print one line per sprint, cut to the width of a terminal")
     parser.set_defaults(run=run_list, parser=parser, action=None)
+    parser.workq_mutates = False
     actions = parser.add_subparsers(title="actions", metavar="ACTION", dest="action")
     opening = actions.add_parser(
         "open", help="start a sprint and send new work to it",
@@ -35,6 +36,7 @@ def register(subparsers):
                     "only the project's lead needs and a worker does not.")
     opening.add_argument("name", metavar="NAME", help="a name no sprint has used before")
     opening.set_defaults(run=run_open)
+    opening.workq_mutates = True
     closing = actions.add_parser(
         "close", help="stop new work and open the sprint's pull request",
         description="Stop new claims, then list what is still claimed or submitted and exit with "
@@ -45,12 +47,15 @@ def register(subparsers):
                          help="the shell command that runs the repo's tests. It runs on this "
                               "machine, in a temporary checkout, with sh or, on Windows, cmd.exe")
     closing.set_defaults(run=run_close)
-    actions.add_parser(
+    closing.workq_mutates = True
+    ending = actions.add_parser(
         "end", help="make the default branch the target again",
         description="Make the default branch the target for new claims again after a sprint has "
                     "closed and been delivered. Refuses while a sprint is open or while its work "
                     "has not been delivered, and says what to do first. Running it again changes "
-                    "nothing.").set_defaults(run=run_end)
+                    "nothing.")
+    ending.workq_mutates = True
+    ending.set_defaults(run=run_end)
 
 
 @reporting_errors
