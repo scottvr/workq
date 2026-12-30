@@ -1,0 +1,17 @@
+{
+  "task": "wq-39fb9c3a",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Go back to working without sprints. After `workq sprint close`, the target is `null` and nobody can claim, not even a task on the default branch, until another sprint opens. There is no command to change that. `workq sprint end` makes the default branch the target again. It refuses while a sprint is open, or while the last one has not been delivered as `workq sprint open` requires, and says what to do first. Running it again changes nothing and says so. Opening a sprint afterwards works as before, and `workq sprint` says that new work goes to the default branch. When a sprint has closed, `workq claim` and `workq sprint close` mention the command. Update the sprint sections of `docs/CLAIMS.md`, `docs/LEAD.md` and `workq-v0.md`. Tests cover each refusal, running it twice, claiming a task on the default branch afterwards, and opening the next sprint.",
+  "base": "3c5fae9cfbe701ebc2dd3d279231191458d501c2",
+  "worker": "pi-jmasseo",
+  "attempt": "at-35135831",
+  "branch": "workq/wq-39fb9c3a/at-35135831",
+  "expires_at": "2026-12-30T01:55:51Z",
+  "deadline": "2026-12-30T04:55:51Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/guests"
+}
