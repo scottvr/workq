@@ -51,6 +51,22 @@ class CheckResult:
 
 
 @dataclass(frozen=True)
+class Feedback:
+    """One conversation comment, inline review comment or formal review on a pull request."""
+
+    kind: str  # "comment", "review-comment" or "review"
+    pr: int
+    id: int | None  # GitHub's own ID, None if it is not known yet
+    node_id: str | None
+    author: str
+    association: str  # as GitHub gives it, such as MEMBER, OWNER, CONTRIBUTOR or NONE
+    state: str | None  # only for a review, such as APPROVED or CHANGES_REQUESTED
+    time: datetime
+    url: str | None
+    text: str
+
+
+@dataclass(frozen=True)
 class Access:
     """A repo, and whether the login of `gh` may push to it."""
 
@@ -185,9 +201,80 @@ class PullRequests:
             raise GitHubError(f"cannot read the output of gh pr view for files: {error!r}") from error
         return tuple(paths)
 
+    def activity(self, number):
+        """Return the checks and the Feedback of pull request `number`, from one `gh` call.
+
+        The reviews come without a numeric ID or link: `review_links` supplies them.
+        """
+        data = self._view(number, "statusCheckRollup,comments,reviews")
+        checks = self._checks(data)
+        try:
+            feedback = []
+            for comment in data.get("comments") or []:
+                url = comment.get("url")
+                found = re.search(r"#issuecomment-(\d+)$", url or "")
+                feedback.append(Feedback(
+                    "comment", number, int(found.group(1)) if found else None,
+                    comment.get("id"), _login(comment), _association(comment), None,
+                    _time(comment["createdAt"]), url, comment.get("body") or ""))
+            for review in data.get("reviews") or []:
+                if not review.get("submittedAt"):
+                    continue  # still pending, and seen by nobody else
+                feedback.append(Feedback(
+                    "review", number, None, review.get("id"), _login(review),
+                    _association(review), str(review.get("state") or "").upper() or None,
+                    _time(review["submittedAt"]), None, review.get("body") or ""))
+        except (KeyError, TypeError, ValueError, AttributeError) as error:
+            raise GitHubError(f"cannot read the output of gh pr view for feedback: {error!r}"
+                              ) from error
+        return checks, feedback
+
+    def inline_comments(self, since):
+        """Return the Feedback of every inline review comment written since `since`, on any pull
+        request, from one paginated `gh api` call."""
+        stamp = since.strftime("%Y-%m-%dT%H:%M:%SZ")
+        found = []
+        for item in self._records(f"/pulls/comments?since={stamp}&per_page=100"):
+            try:
+                number = int(str(item["pull_request_url"]).rstrip("/").rsplit("/", 1)[1])
+                found.append(Feedback(
+                    "review-comment", number, int(item["id"]), item.get("node_id"),
+                    str((item.get("user") or {}).get("login") or "ghost"),
+                    str(item.get("author_association") or "NONE"), None,
+                    _time(item["created_at"]), item.get("html_url"), item.get("body") or ""))
+            except (KeyError, TypeError, ValueError, IndexError, AttributeError) as error:
+                raise GitHubError(f"cannot read the output of gh api for review comments: "
+                                  f"{error!r}") from error
+        return found
+
+    def review_links(self, number):
+        """Return {node ID: (ID, link)} for each formal review of pull request `number`."""
+        links = {}
+        for item in self._records(f"/pulls/{number}/reviews?per_page=100"):
+            try:
+                links[item["node_id"]] = (int(item["id"]), item.get("html_url"))
+            except (KeyError, TypeError, ValueError, AttributeError) as error:
+                raise GitHubError(f"cannot read the output of gh api for reviews: {error!r}"
+                                  ) from error
+        return links
+
+    def _records(self, path):
+        output = _run("gh", "api", f"repos/{{owner}}/{{repo}}{path}", "--paginate", "--jq", ".[]",
+                      env={**os.environ, "GH_REPO": self._url()})
+        try:
+            records = [json.loads(line) for line in output.splitlines() if line.strip()]
+        except ValueError as error:
+            raise GitHubError(f"cannot read the output of gh api: {error}") from error
+        if not all(isinstance(record, dict) for record in records):
+            raise GitHubError(f"unexpected output of gh api for {path}")
+        return records
+
     def checks(self, number):
         """Return the GitHub checks reported for pull request `number`."""
-        data = self._view(number, "statusCheckRollup")
+        return self._checks(self._view(number, "statusCheckRollup"))
+
+    @staticmethod
+    def _checks(data):
         rollup = data.get("statusCheckRollup")
         if rollup is None:
             rollup = []
@@ -436,6 +523,18 @@ def _only_known(data, names):
     if unknown:
         raise GitHubError("cannot copy this branch protection, because workq does not know the "
                           f"setting {', '.join(unknown)}")
+
+
+def _login(item):
+    return str((item.get("author") or {}).get("login") or "ghost")
+
+
+def _association(item):
+    return str(item.get("authorAssociation") or "NONE")
+
+
+def _time(text):
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
 def _url(repo, remote):

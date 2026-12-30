@@ -1,6 +1,7 @@
 """Watch the queue and report each change as one line, without changing anything."""
+import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
 from workq.claims import TIME_FORMAT, ClaimsError, Queue
@@ -10,6 +11,7 @@ from workq.status import (AVAILABLE, BLOCKED, CLAIMED, IN_REVIEW, PAUSED, WAITIN
                           read_status)
 from workq.tasks import shorten
 
+_UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
 _PENDING = {"", "PENDING", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED", "EXPECTED", "NEW"}
 
 
@@ -46,8 +48,10 @@ def _fmt(value):
 class Watcher:
     """Compare each successful look with the last one, and report what changed."""
 
-    def __init__(self, repo="."):
+    def __init__(self, repo=".", since=None):
         self.repo = repo
+        self.cutoff = since  # feedback written before this is left out; the first look sets it
+        self.feedback_seen = set()
         self.queue = Queue(repo)
         self.started = False
         self.github_ready = False
@@ -64,6 +68,8 @@ class Watcher:
 
     def look(self, now):
         now = now.astimezone(timezone.utc).replace(microsecond=0)
+        if self.cutoff is None:
+            self.cutoff = now
         try:
             snapshot = self.queue.load()
             config_versions = self.queue.config_history(snapshot)
@@ -83,10 +89,14 @@ class Watcher:
         github_error = None
         results = None
         checks_by_pr = {}
+        new_feedback = []
         try:
             results = pulls.results()
             open_numbers = [pull.number for pull in results if pull.state == "open"]
-            checks_by_pr = {number: pulls.checks(number) for number in open_numbers}
+            seen_feedback = {}
+            for number in open_numbers:
+                checks_by_pr[number], seen_feedback[number] = pulls.activity(number)
+            new_feedback = self._new_feedback(pulls, snapshot, open_numbers, seen_feedback)
         except GitHubError as error:
             github_error = error
 
@@ -108,6 +118,8 @@ class Watcher:
             if github_error is None and results is not None:
                 self._baseline_github(results, checks_by_pr)
             events.append(Event(now, "summary", _summary_data(status, results)))
+            if github_error is None:
+                events += self._feedback_events(new_feedback, snapshot, now)
             if github_error is not None and not self.in_outage:
                 self.in_outage = True
                 events.append(Event(now, "outage", {"reason": _reason(github_error)}))
@@ -129,6 +141,51 @@ class Watcher:
                 self._baseline_github(results, checks_by_pr)
             else:
                 events += self._pull_events(results, checks_by_pr, snapshot, now)
+            events += self._feedback_events(new_feedback, snapshot, now)
+        return events
+
+    def _new_feedback(self, pulls, snapshot, open_numbers, activity):
+        """Return the Feedback to report, on the open pull request of each submitted attempt."""
+        submitted = {claim.pr for claim in snapshot.claims.values()
+                     if claim.state == "submitted" and claim.pr in open_numbers}
+        if not submitted:
+            return []
+        found = [item for number in sorted(submitted) for item in activity[number]]
+        found += [item for item in pulls.inline_comments(self.cutoff) if item.pr in submitted]
+        fresh = [item for item in found
+                 if item.time >= self.cutoff and _feedback_key(item) not in self.feedback_seen]
+        links = {}
+        for number in sorted({item.pr for item in fresh if item.kind == "review"}):
+            links[number] = pulls.review_links(number)  # one more call, only for a new review
+        resolved = []
+        for item in fresh:
+            if item.kind == "review":
+                known = links[item.pr].get(item.node_id)
+                if known is None:
+                    continue  # not listed yet: not seen either, so the next look tries again
+                item = replace(item, id=known[0], url=known[1])
+            resolved.append(item)
+        return sorted(resolved, key=lambda item: (item.time, item.kind, item.id or 0))
+
+    def _feedback_events(self, feedback, snapshot, now):
+        owners = {claim.pr: (task_id, claim) for task_id, claim in snapshot.claims.items()
+                  if claim.state == "submitted"}
+        events = []
+        for item in feedback:
+            key = _feedback_key(item)
+            if key in self.feedback_seen or item.pr not in owners:
+                continue
+            self.feedback_seen.add(key)
+            task_id, claim = owners[item.pr]
+            events.append(Event(now, "feedback", {
+                "task": task_id, "attempt": claim.attempt, "worker": claim.worker,
+                "pr": item.pr, "author": _plain(item.author),
+                "association": _plain(item.association), "type": item.kind,
+                "state": _plain(item.state) if item.state else None,
+                "written_at": _fmt(item.time.astimezone(timezone.utc)), "id": item.id,
+                "url": _plain(item.url) if item.url else None,
+                "text": shorten(_plain(item.text), 200),
+            }))
         return events
 
     def _failed(self, now, error):
@@ -260,6 +317,16 @@ class Watcher:
         return events
 
 
+def _plain(value):
+    """Text from GitHub with every control character replaced, so that it cannot steer a terminal.
+    """
+    return _UNSAFE.sub(" ", str(value))
+
+
+def _feedback_key(item):
+    return item.kind, item.node_id or item.id
+
+
 def _reason(error):
     return " ".join(str(error).split()) or "cannot reach the queue or GitHub"
 
@@ -380,6 +447,13 @@ def _body(kind, data):
         return f"sprint opened: {data['sprint']}"
     if kind == "sprint-closed":
         return f"sprint closed: {data['sprint']}"
+    if kind == "feedback":
+        what = {"comment": "commented", "review-comment": "commented inline",
+                "review": f"reviewed ({data['state']})"}.get(data["type"], data["type"])
+        text = f": {data['text']}" if data["text"] else ""
+        return (f"feedback: PR {data['pr']} for {data['task']} ({data['attempt']}, "
+                f"{data['worker']}): {data['author']} ({data['association']}) {what}{text} "
+                f"{data['url'] or ''}")
     if kind == "outage":
         return f"outage: {data['reason']}"
     if kind == "recovered":

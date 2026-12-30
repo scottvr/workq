@@ -18,6 +18,8 @@ args = sys.argv[1:]
 if not (here / "gh.json").exists():
     sys.exit("To get started with GitHub CLI, please run: gh auth login")
 pulls = json.loads((here / "gh.json").read_text())
+with (here / "calls.log").open("a") as log:
+    log.write(" ".join(args) + "\\n")
 options = {{args[i]: args[i + 1] for i in range(len(args) - 1) if args[i].startswith("--")}}
 if args[:2] == ["pr", "list"]:
     state = options["--state"]
@@ -50,8 +52,22 @@ elif args[:2] == ["pr", "view"]:
         sys.exit("no such pull request")
     if options["--json"] == "statusCheckRollup":
         print(json.dumps({{"statusCheckRollup": pull.get("checks", [])}}))
+    elif options["--json"] == "statusCheckRollup,comments,reviews":
+        print(json.dumps({{"statusCheckRollup": pull.get("checks", []),
+                          "comments": pull.get("comments", []),
+                          "reviews": pull.get("reviews", [])}}))
     else:
         sys.exit("unexpected view fields " + options["--json"])
+elif args[0] == "api" and "/pulls/comments?" in args[1]:
+    for pull in pulls:
+        for record in pull.get("inline", []):
+            print(json.dumps(record))
+elif args[0] == "api" and args[1].endswith("/reviews?per_page=100"):
+    number = int(args[1].split("/")[-2])
+    for pull in pulls:
+        if pull["number"] == number:
+            for record in pull.get("review_records", []):
+                print(json.dumps(record))
 else:
     sys.exit("unexpected gh call " + repr(args))
 """
@@ -375,6 +391,179 @@ class WatchTest(test_choosing.ChoosingTest):
         self.assertIn("recovered:", lines[3])
         self.assertIn("merged: PR 7", lines[4])
         self.assertEqual(sum("outage:" in line for line in lines), 1)
+
+    BEFORE = "2026-01-05T11:59:00Z"
+    AFTER = "2026-01-05T12:00:30Z"
+
+    def submitted(self, number, **changes):
+        """A submitted claim whose pull request `number` is open. Return the claim."""
+        claim = self.hold(f"Task {number}.")
+        claim = self.write(claim, state="submitted", pr=number)
+        self.set_pr(number, headRefName=claim.branch, **changes)
+        return claim
+
+    def comment(self, number, key, body, when=AFTER, author="lead", association="OWNER"):
+        pull = self.pull(number)
+        pull.setdefault("comments", []).append({
+            "id": f"IC_{key}", "url": f"https://example.test/pull/{number}#issuecomment-{key}",
+            "author": {"login": author}, "authorAssociation": association,
+            "body": body, "createdAt": when})
+        self.set_pr(number, comments=pull["comments"])
+
+    def inline(self, number, key, body, when=AFTER):
+        pull = self.pull(number)
+        pull.setdefault("inline", []).append({
+            "id": key, "node_id": f"PRRC_{key}",
+            "pull_request_url": f"https://example.test/pulls/{number}",
+            "user": {"login": "lead"}, "author_association": "OWNER", "created_at": when,
+            "html_url": f"https://example.test/pull/{number}#discussion_r{key}", "body": body})
+        self.set_pr(number, inline=pull["inline"])
+
+    def review(self, number, key, state, body="", when=AFTER):
+        pull = self.pull(number)
+        pull.setdefault("reviews", []).append({
+            "id": f"PRR_{key}", "author": {"login": "lead"}, "authorAssociation": "OWNER",
+            "body": body, "state": state, "submittedAt": when})
+        pull.setdefault("review_records", []).append({
+            "node_id": f"PRR_{key}", "id": key,
+            "html_url": f"https://example.test/pull/{number}#pullrequestreview-{key}"})
+        self.set_pr(number, reviews=pull["reviews"], review_records=pull["review_records"])
+
+    def pull(self, number):
+        return next(pull for pull in json.loads((self.bin / "gh.json").read_text())
+                    if pull["number"] == number)
+
+    def feedback(self, out):
+        return [json.loads(line) for line in self.lines(out)
+                if json.loads(line)["event"] == "feedback"]
+
+    def test_each_kind_of_feedback_is_reported_once_and_old_feedback_is_left_out(self):
+        self.tasks("- [ ] One.")
+        claim = self.submitted(7)
+        self.comment(7, 1, "Written before.", when=self.BEFORE)
+
+        def write():
+            self.comment(7, 2, "Please request changes: rename it.")
+            self.inline(7, 3, "Why this line?", when="2026-01-05T12:00:31Z")
+            self.review(7, 4, "CHANGES_REQUESTED", "Fix it.", when="2026-01-05T12:00:32Z")
+            self.review(7, 5, "COMMENTED", when=self.BEFORE)
+
+        clock = Clock({1: write}, interrupt=3)
+        code, out, err = self.watch(clock, "--json")
+        self.assertEqual((code, err), (130, ""))
+        found = self.feedback(out)
+        self.assertEqual([(item["type"], item["id"], item["state"]) for item in found],
+                         [("comment", 2, None), ("review-comment", 3, None),
+                          ("review", 4, "CHANGES_REQUESTED")])
+        first = found[0]
+        self.assertEqual((first["task"], first["attempt"], first["worker"], first["pr"]),
+                         (claim.task, claim.attempt, "bob", 7))
+        self.assertEqual((first["author"], first["association"]), ("lead", "OWNER"))
+        self.assertEqual(first["written_at"], self.AFTER)
+        self.assertEqual(first["url"], "https://example.test/pull/7#issuecomment-2")
+        self.assertEqual(found[2]["url"], "https://example.test/pull/7#pullrequestreview-4")
+
+        clock = Clock({1: write}, interrupt=2)
+        code, out, err = self.watch(clock)
+        feedback = [line for line in self.lines(out) if "feedback:" in line]
+        self.assertEqual(len(feedback), 3)
+        self.assertIn("lead (OWNER) commented: Please request changes", feedback[0])
+        self.assertIn("reviewed (CHANGES_REQUESTED)", feedback[2])
+
+    def test_since_brings_back_older_feedback(self):
+        self.tasks("- [ ] One.")
+        self.submitted(7)
+        self.comment(7, 1, "Written before.", when=self.BEFORE)
+        self.inline(7, 2, "Also before.", when=self.BEFORE)
+        code, out, err = self.watch(Clock(interrupt=2), "--json", "--since",
+                                    "2026-01-05T11:00:00Z")
+        self.assertEqual([item["id"] for item in self.feedback(out)], [1, 2])
+        for bad in ("yesterday", "0001-01-01T00:00:00+14:00"):
+            with self.subTest(bad), self.assertRaises(SystemExit):
+                self.watch(Clock(interrupt=2), "--since", bad)
+
+    def test_feedback_written_during_an_outage_is_reported_once_afterwards(self):
+        self.tasks("- [ ] One.")
+        self.submitted(7)
+        saved = json.loads((self.bin / "gh.json").read_text())
+
+        def break_github():
+            (self.bin / "gh.json").unlink()
+
+        def write_while_down():
+            # Written while GitHub cannot be reached, and put back with the rest.
+            saved[0].setdefault("comments", []).append({
+                "id": "IC_9", "url": "https://example.test/pull/7#issuecomment-9",
+                "author": {"login": "lead"}, "authorAssociation": "OWNER", "body": "Back?",
+                "createdAt": self.AFTER})
+
+        def restore():
+            (self.bin / "gh.json").write_text(json.dumps(saved))
+
+        clock = Clock({1: break_github, 2: write_while_down, 3: restore}, interrupt=5)
+        code, out, err = self.watch(clock, "--json")
+        events = [json.loads(line)["event"] for line in self.lines(out)]
+        self.assertEqual(events.count("outage"), 1)
+        self.assertEqual([item["id"] for item in self.feedback(out)], [9])
+
+    def test_a_review_that_is_not_listed_yet_does_not_hide_other_news(self):
+        self.tasks("- [ ] One.")
+        self.submitted(7)
+
+        def write():
+            self.review(7, 4, "COMMENTED")
+            self.set_pr(7, review_records=[])
+            self.set_pr(8, state="MERGED", mergedAt="2026-01-05T12:00:40Z")
+
+        def listed():
+            self.set_pr(7, review_records=[{
+                "node_id": "PRR_4", "id": 4,
+                "html_url": "https://example.test/pull/7#pullrequestreview-4"}])
+
+        clock = Clock({1: write, 2: listed}, interrupt=4)
+        code, out, err = self.watch(clock, "--json")
+        events = [json.loads(line)["event"] for line in self.lines(out)]
+        self.assertIn("merged", events)
+        self.assertNotIn("outage", events)
+        self.assertEqual([item["id"] for item in self.feedback(out)], [4])
+
+    def test_feedback_cannot_send_control_characters(self):
+        self.tasks("- [ ] One.")
+        self.submitted(7)
+        evil = "a\x1b[31mred\x9b31m\x07\x7f b"
+        self.comment(7, 1, evil, author="x\x1b[2Jy")
+        clock = Clock(interrupt=1)
+        code, out, err = self.watch(clock, "--since", "2026-01-05T11:00:00Z")
+        for char in "\x1b\x9b\x07\x7f":
+            self.assertNotIn(char, out)
+        self.assertIn("a [31mred 31m", out)
+        code, out, err = self.watch(Clock(interrupt=1), "--json", "--since",
+                                    "2026-01-05T11:00:00Z")
+        for char in "\x1b\x9b\x07\x7f":
+            self.assertNotIn(char, out)
+        self.assertEqual(self.feedback(out)[0]["author"], "x [2Jy")
+
+    def test_feedback_on_a_pull_request_that_is_not_submitted_is_left_out(self):
+        self.tasks("- [ ] One.")
+        claim = self.hold("Task 8.")
+        self.set_pr(8, headRefName=claim.branch)
+        self.submitted(7)
+        self.comment(8, 1, "Not yours.")
+        clock = Clock({1: lambda: self.comment(8, 2, "Nor this.")}, interrupt=2)
+        code, out, err = self.watch(clock, "--json")
+        self.assertEqual(self.feedback(out), [])
+
+    def test_the_number_of_github_requests_with_ten_pull_requests(self):
+        self.tasks("- [ ] One.")
+        for number in range(1, 11):
+            self.submitted(number)
+        log = self.bin / "calls.log"
+        marks = []
+        clock = Clock({1: lambda: marks.append(len(log.read_text().splitlines())),
+                       2: lambda: marks.append(len(log.read_text().splitlines()))},
+                      interrupt=3)
+        code, out, err = self.watch(clock)
+        self.assertEqual(marks[1] - marks[0], 13)  # 1 list, 10 views, 1 inline, 1 status
 
     def test_ctrl_c_ends_without_a_traceback(self):
         self.tasks("- [ ] One.")
