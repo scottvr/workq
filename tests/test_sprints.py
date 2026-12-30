@@ -363,6 +363,14 @@ class OpenTest(SprintTest):
             self.assert_refused(self.open(), "just changed")
         self.assertEqual(self.read_config(), {"target": None})
 
+    def test_opening_a_sprint_keeps_holds(self):
+        hold = {"task": None, "heading": ["Work"], "text": "One.", "for": "alice",
+                "expires_at": "2099-01-01T00:00:00Z"}
+        self.config(json.dumps({"target": "trunk", "holds": [hold]}))
+        self.assertEqual(self.open()[0], 0)
+        self.assertEqual(self.read_config()["holds"], [hold])
+        self.assertEqual(self.read_config()["target"], "sprint/first")
+
 
 class CloseTest(SprintTest):
     opened_already = True
@@ -551,10 +559,21 @@ class CloseTest(SprintTest):
                 self.assertEqual(self.tip(), tip)
 
     def test_other_settings_in_the_config_are_kept(self):
-        self.config('{"target": "sprint/first", "later": [1]}')
+        hold = {"task": None, "heading": ["Work"], "text": "One.", "for": "alice",
+                "expires_at": "2099-01-01T00:00:00Z"}
+        self.config(json.dumps({"target": "sprint/first", "later": [1], "holds": [hold]}))
         self.assertEqual(self.close()[0], 0)
         self.assertEqual(self.read_config(),
-                         {"target": None, "later": [1], "closing": "sprint/first"})
+                         {"target": None, "later": [1], "holds": [hold], "closing": "sprint/first"})
+
+    def test_a_hold_does_not_hold_up_closing(self):
+        hold = {"task": None, "heading": ["Work"], "text": "Two.", "for": "alice",
+                "expires_at": "2099-01-01T00:00:00Z"}
+        self.config(json.dumps({"target": "sprint/first", "holds": [hold]}))
+        code, out, err = self.close()
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("nothing to deliver", out)
+        self.assertEqual(self.read_config()["holds"], [hold])
 
 
 
@@ -659,11 +678,14 @@ class EndTest(SprintTest):
         self.assertEqual(self.read_config(), {"target": "sprint/second"})
 
     def test_a_null_target_without_a_closing_sprint_can_be_ended(self):
-        self.config('{"target": null, "later": [1]}')
+        hold = {"task": None, "heading": ["Work"], "text": "One.", "for": "alice",
+                "expires_at": "2099-01-01T00:00:00Z"}
+        self.config(json.dumps({"target": None, "later": [1], "holds": [hold]}))
         code, out, err = self.end()
         self.assertEqual((code, err), (0, ""))
         self.assertIn("new work goes to trunk", out)
-        self.assertEqual(self.read_config(), {"target": "trunk", "later": [1]})
+        self.assertEqual(self.read_config(),
+                         {"target": "trunk", "later": [1], "holds": [hold]})
 
 
 class ListTest(SprintTest):

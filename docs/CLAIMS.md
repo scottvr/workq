@@ -107,6 +107,24 @@ A name means the task in `TASKS.md` that has it, finished or not. If none does, 
 
 Needs matter only when a task is claimed. Whoever holds a task keeps it, and may renew and submit it, whatever happens to the tasks it needed.
 
+## Holds
+
+A maintainer can reserve an unclaimed task for a worker without claiming it. `workq hold TASK
+--for NAME` holds it for the worker IDs `NAME` and `NAME-` followed by anything, for 24 hours or for
+as long as `--minutes` says. While it is held, a random `workq claim` skips it for everyone else
+and gives that as the reason, while the worker it is held for gets it before any other task.
+Naming the task with `workq claim TASK` also respects the hold. The task can be named for a hold by
+its ID, its name in parentheses, or its text, and it need not have an ID yet.
+
+The hold ends when the task is claimed, when its time is up, or with `workq hold TASK --end`.
+`workq hold` lists the holds, and `workq status` shows them. Holding a task that is claimed,
+finished, or already held is refused.
+
+Holds live in a `holds` field of `.workq/config.json`, not in claim records, so an older copy of
+workq can still read the queue, although it does not respect holds. Opening, closing, and ending a
+sprint keep them, and closing a sprint does not wait for them. Worker IDs are not checked against
+GitHub: a hold is an agreement between workers following these rules, not a lock.
+
 ## The target branch
 
 New work comes from one branch, the target. `.workq/config.json` on `work-queue` names it:
@@ -118,7 +136,7 @@ New work comes from one branch, the target. `.workq/config.json` on `work-queue`
 - Without that file, the target is the remote's default branch.
 - A `target` of `null` offers no work. Claim nothing. `workq sprint close` sets it to `null`, and `workq sprint end` makes the default branch the target again once that sprint has been delivered.
 - `closing` names the last sprint once `workq sprint close` has set the target to `null`, so that running it again carries on. It does not affect claiming. While it is set, `workq claim` and `workq sprint close` mention `workq sprint end`. That command refuses while a sprint is open or the last one has not been delivered, and running it again changes nothing.
-- The file may have other fields. Keep them when you change it.
+- The file may have other fields, including `holds` (see [Holds](#holds)). Keep them when you change it.
 - If the file cannot be read, has no `target`, or names a branch that does not exist, claim nothing and report it.
 
 Read the file from the same commit of `work-queue` as the records. It decides only what can be claimed. An attempt keeps the `target` in its record, so it can still be renewed, submitted, paused or released after the file changes, and its pull request goes to the branch it started from.

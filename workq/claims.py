@@ -336,7 +336,8 @@ class Queue:
         return self._commit_time(commit)
 
     def claim(self, snapshot, heading, text, base, worker, *, task=None, lease=DEFAULT_LEASE,
-              deadline=DEFAULT_DEADLINE, take_expired=False, target=None, now=None):
+              deadline=DEFAULT_DEADLINE, take_expired=False, target=None, now=None,
+              change_config=None):
         """Claim a task as a new attempt, on the strength of what `snapshot` showed.
 
         `heading`, `text` and `base` are the task's locator. Pass `task` if its box carries an ID.
@@ -370,7 +371,17 @@ class Queue:
                       worker=worker, attempt=attempt, branch=f"workq/{task}/{attempt}",
                       expires_at=now + min(lease, deadline), deadline=now + deadline, target=target,
                       unknown=held.unknown if held is not None else {})
-        return self._publish(snapshot, claim, f"Claim {task} for {worker} ({attempt})")
+        extra = {}
+        if change_config is not None:
+            config = self.config(snapshot)
+            if config is not None:
+                updated = change_config(config)
+                if updated != config:
+                    extra[CONFIG] = json.dumps(updated, indent=2, ensure_ascii=False) + "\n"
+        message = f"Claim {task} for {worker} ({attempt})"
+        if extra:
+            return self._publish(snapshot, claim, message, extra)
+        return self._publish(snapshot, claim, message)
 
     def renew(self, task, attempt, *, lease=DEFAULT_LEASE, now=None):
         """Extend a lease from now, but not past the attempt's deadline, which never moves.
@@ -431,11 +442,15 @@ class Queue:
         snapshot = self.load()
         return snapshot, snapshot.held(task, attempt)
 
-    def _publish(self, snapshot, claim, message):
+    def _publish(self, snapshot, claim, message, extra=None):
         """Push one commit that writes one record on top of the snapshot, or raise."""
-        if snapshot.claims.get(claim.task) == claim:
+        if not extra and snapshot.claims.get(claim.task) == claim:
             return claim
-        commit = self._commit(snapshot.tip, _path(claim.task), claim.to_json(), message)
+        if extra:
+            files = {_path(claim.task): claim.to_json(), **extra}
+            commit = self.commit(snapshot.tip, files, message)
+        else:
+            commit = self._commit(snapshot.tip, _path(claim.task), claim.to_json(), message)
         self._push(snapshot, commit, claim.task)
         return claim
 

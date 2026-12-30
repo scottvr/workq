@@ -51,6 +51,11 @@ def _show(status):
         print("\nunfinished on other targets:")
         for entry in status.elsewhere:
             _show_entry(entry, status)
+    if status.holds:
+        print("\nholds:")
+        for hold in status.holds:
+            label = hold.task or shorten(hold.text)
+            print(f"  {label}: {hold.reason()} ({shorten(hold.text)})")
     if status.problems:
         print("\nfor the maintainer to settle:")
         for problem in status.problems:

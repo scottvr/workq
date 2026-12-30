@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 
 from workq.claims import (DEFAULT_DEADLINE, DEFAULT_LEASE, TIME_FORMAT, ClaimsError,
                           DeadlinePassed, LostRace, NotAvailable, NotOwner, Queue)
+from workq import holds
 from workq.completed import COMPLETED
 from workq.github import GitHubError, PullRequests
 from workq.needs import check_needs
@@ -29,17 +30,20 @@ class Survey:
     unclear: set[int] = field(default_factory=set)  # lines of the boxes among the problems
     waiting: set[int] = field(default_factory=set)  # lines of the boxes that wait for others
     closing: str | None = None  # the closed sprint, when target is null because of one
+    holds: dict = field(default_factory=dict)  # by line of the box, the hold that covers it
+    active_holds: list = field(default_factory=list)  # every hold that has not expired
 
 
 def survey(queue, snapshot, pulls, now=None):
     """Sort the unchecked tasks of the target branch into those a worker may claim and the rest."""
-    target = queue.target(snapshot)
+    config = queue.config(snapshot)
+    target = queue.default_branch() if config is None else config["target"]
+    active = holds.active_holds(config, now)
     if target is None:
-        config = queue.config(snapshot) or {}
-        return Survey(None, closing=config.get("closing"))
+        return Survey(None, closing=(config or {}).get("closing"), active_holds=active)
     base, source = queue.read_branch(target)
     tasks = parse_tasks(source)
-    result = Survey(target, base, tasks=tasks)
+    result = Survey(target, base, tasks=tasks, active_holds=active)
     boxes = Counter(_identity(task) for task in tasks)
     boxes.update(step.id for task in tasks for step in task.steps if step.id)
     tagged = {task.id for task in tasks if task.id}
@@ -100,6 +104,13 @@ def survey(queue, snapshot, pulls, now=None):
             result.eligible = [task for task in result.eligible if task not in new]
             result.refused += [(task, reason) for task in new]
             result.refused.sort(key=lambda refusal: refusal[0].line)
+    for task in tasks:
+        if task.checked:
+            continue
+        claim = result.records.get(task.line)
+        hold = next((item for item in active if item.matches(task, claim)), None)
+        if hold is not None:
+            result.holds[task.line] = hold
     return result
 
 
@@ -143,6 +154,7 @@ def claim_task(repo, worker, *, task=None, lease=DEFAULT_LEASE, deadline=DEFAULT
             on_held(resumed, renewed)
             return None, resumed
         found = survey(queue, snapshot, PullRequests(repo), now)
+        _apply_holds(found, worker)
         if task is None:
             _skip_failed(found, queue, snapshot, worker)
         if lost is not None:
@@ -178,20 +190,40 @@ def claim_task(repo, worker, *, task=None, lease=DEFAULT_LEASE, deadline=DEFAULT
             else:
                 if not found.eligible:
                     return found, None
-                chosen = secrets.choice(found.eligible)
+                reserved = [item for item in found.eligible
+                            if (hold := found.holds.get(item.line)) is not None
+                            and hold.allows(worker)]
+                chosen = secrets.choice(reserved or found.eligible)
         chosen_id = chosen.id
         if chosen_id is None:
             record = found.records.get(chosen.line)
             chosen_id = record.task if record else None
+        hold = found.holds.get(chosen.line)
+        change = (lambda configuration: holds.remove_hold(configuration, hold)) if hold else None
         try:
             # The survey found no open pull request for a task whose claim has expired.
             return found, queue.claim(snapshot, chosen.heading, chosen.text, found.base, worker,
                                       task=chosen.id, target=found.target, lease=lease,
-                                      deadline=deadline, take_expired=True, now=now)
+                                      deadline=deadline, take_expired=True, now=now,
+                                      change_config=change)
         except LostRace as error:
             error.task = chosen.text
             error.task_id = chosen_id
             lost = error
+
+
+def _apply_holds(found, worker):
+    """Remove tasks held for someone else from `found.eligible`, with the hold as the reason."""
+    eligible = []
+    for task in found.eligible:
+        hold = found.holds.get(task.line)
+        if hold is None or hold.allows(worker):
+            eligible.append(task)
+        else:
+            found.refused.append((task, hold.reason()))
+    if len(eligible) != len(found.eligible):
+        found.eligible = eligible
+        found.refused.sort(key=lambda refusal: refusal[0].line)
 
 
 def _skip_failed(found, queue, snapshot, worker):
