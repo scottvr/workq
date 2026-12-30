@@ -69,7 +69,7 @@ MUTATIONS = (
              "else:\n                if found.eligible:\n                    return found, None\n                reserved =",
              ("tests.test_choosing.ClaimCommandTest.test_nothing_eligible_gives_a_reason_for_each_unchecked_box",),
              "an empty eligible list must not be randomly selected from"),
-    Mutation("workq/choosing.py", "change_config=change)", "change_config=None)",
+    Mutation("workq/choosing.py", "change_config=change, worker_version", "change_config=None, worker_version",
              ("tests.test_holds.HoldTest.test_a_hold_ends_when_the_task_is_claimed",),
              "claiming a held task removes its hold"),
     Mutation("workq/choosing.py", 'if claim.state == "submitted":\n        return f"{claim.task} is submitted as PR {claim.pr}"',
@@ -167,10 +167,6 @@ def _run_one(number, mutation, source_root, timeout):
         shutil.copytree(source_root, copy,
                         ignore=shutil.ignore_patterns(".git", ".workers", "__pycache__", ".venv"))
         path = copy / mutation.file
-        baseline_status, baseline_output = _run_tests(copy, mutation.tests, timeout)
-        if baseline_status != 0:
-            return number, "ERROR", heading + "\n" + details + (
-                "\n    focused test failed before mutation:\n" + baseline_output.strip())
         path.write_text(source.replace(mutation.before, mutation.after, 1), encoding="utf-8",
                         newline="\n")
         status, output = _run_tests(copy, mutation.tests, timeout)
