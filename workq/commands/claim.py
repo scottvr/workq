@@ -137,7 +137,8 @@ def _nothing(found):
     if found.target is None:
         message = f"nothing to claim: the target in {claims.CONFIG} is null, so no work is offered"
         if found.closing:
-            message += "; run `workq sprint end` to make the default branch the target again"
+            message += (". The last sprint has closed. The maintainer opens the next one, or runs "
+                        "`workq sprint end` to offer the tasks on the default branch")
         return [message]
     if not found.refused:
         return [f"nothing to claim: TASKS.md on {found.target} has no unchecked boxes"]
