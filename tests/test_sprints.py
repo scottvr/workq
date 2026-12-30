@@ -796,7 +796,7 @@ class ListTest(SprintTest):
         self.assertTrue(out.startswith("no sprint is open\n"))
         self.assertRegex(out, r"\nclosing +sprint/fourth ")
         self.assertIn(f"{claim.task}: claimed by bob until", out)
-        link_script(self.bin / "gh", "#!/bin/sh\necho offline >&2\nexit 1\n")
+        link_program(self.bin / "gh", f"#!{sys.executable} -IS\nimport sys\nsys.exit('offline')\n")
         out = self.show("--table", code=1)
         self.assertIn("pull request unknown", out)
         self.assertIn("what it is waiting for is unknown", out)
