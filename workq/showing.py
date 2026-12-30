@@ -10,6 +10,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from workq import versioning
 from workq.choosing import describe_lost
 from workq.claims import TIME_FORMAT, Claim, ClaimsError, NotAvailable
 from workq.github import GitHubError, Result
@@ -44,11 +45,14 @@ class Finished:
     pr: int | None = None  # these are None if unknown
     worker: str | None = None
     merged_at: datetime | None = None
+    version: str | None = None  # effective worker version reported for this attempt
+    version_claimed: bool = False  # whether behind-main applies to the version
 
     def to_data(self):
         return {"task": self.id, "heading": self.heading, "text": self.text, "pr": self.pr,
                 "worker": self.worker, "merged_at": _time(self.merged_at),
-                "box": _box_data(self.box)}
+                "box": _box_data(self.box),
+                **versioning.version_data(self.version, claimed=self.version_claimed)}
 
 
 @dataclass
@@ -76,6 +80,7 @@ class Attempt:
         claim = self.claim
         pull = self.pull and {"number": self.pull.number, "state": self.pull.state,
                               "merged_at": _time(self.pull.merged_at)}
+        label = versioning.reported_version(claim)
         return {"attempt": self.id, "worker": claim and claim.worker, "branch": self.branch,
                 "target": claim and claim.target, "base": claim and claim.base,
                 "claimed_at": _time(self.claimed_at), "changed_at": _time(self.changed_at),
@@ -83,6 +88,10 @@ class Attempt:
                 "deadline": claim and _time(claim.deadline),
                 "state": claim and claim.state, "replaced": self.replaced,
                 "reason": claim and claim.reason, "recorded_pr": claim and claim.pr,
+                "worker_version": claim and claim.worker_version,
+                "version_attempt": claim and claim.version_attempt,
+                **versioning.version_data(label,
+                                          claimed=bool(claim and claim.state == "claimed")),
                 "pull_request": pull}
 
 
@@ -241,19 +250,25 @@ class _Look:
         if not task_id:
             return done
         pull = self.merged(task_id)
+        version_claim = None
         if pull:
             done.pr, done.merged_at = pull.number, pull.merged_at
             if claim and _delivers(pull, claim):
-                done.worker = claim.worker
+                done.worker, version_claim = claim.worker, claim
             else:
-                done.worker = next((attempt.claim.worker for attempt in self.attempts(task_id)[0]
-                                    if attempt.claim and attempt.pull == pull), None)
+                owner = next((attempt.claim for attempt in self.attempts(task_id)[0]
+                              if attempt.claim and attempt.pull == pull), None)
+                done.worker = owner.worker if owner else None
+                version_claim = owner
         elif self.github_error:
             facts = _completed_facts(box, task_id)
             if facts:
                 done.pr, done.merged_at, done.worker = facts
             elif claim and claim.state == "submitted":
                 done.pr, done.worker = claim.pr, claim.worker  # most likely, as its box is checked
+                version_claim = claim
+        done.version = versioning.reported_version(version_claim)
+        done.version_claimed = bool(version_claim and version_claim.state == "claimed")
         return done
 
     def attempts(self, task_id):

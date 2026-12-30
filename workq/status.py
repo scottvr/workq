@@ -5,6 +5,7 @@ Eligibility comes from `workq/choosing.py`, so this never disagrees with `workq 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from workq import versioning
 from workq.choosing import describe_lost, survey, without_box
 from workq.claims import TIME_FORMAT, Claim
 from workq.completed import TASKS
@@ -187,13 +188,16 @@ def _entry_data(entry):
             "steps": len(task.steps), "steps_done": entry.steps_done,
             "steps_on_branch": entry.steps_on_branch, "claim": None}
     if claim:
+        label = versioning.reported_version(claim)
         data["claim"] = {
             "state": claim.state, "worker": claim.worker, "attempt": claim.attempt,
             "branch": claim.branch, "target": claim.target, "pr": claim.pr,
             "unrecorded_pr": entry.unrecorded_pr,
             "renewed_at": _time(entry.renewed_at),
             "branch_changed_at": _time(entry.branch_changed_at),
-            "expires_at": _time(claim.expires_at), "deadline": _time(claim.deadline)}
+            "expires_at": _time(claim.expires_at), "deadline": _time(claim.deadline),
+            "worker_version": claim.worker_version, "version_attempt": claim.version_attempt,
+            **versioning.version_data(label, claimed=claim.state == "claimed")}
     return data
 
 

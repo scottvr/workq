@@ -1,6 +1,7 @@
 """`workq submit`: deliver a finished task as a pull request."""
 import sys
 
+from workq import versioning
 from workq.commands import reporting_errors
 from workq.submitting import NotReady, submit_task
 
@@ -23,6 +24,7 @@ def register(subparsers):
 @reporting_errors
 def run(args):
     claim = submit_task(".", args.task, args.attempt, _read(args.description),
+                        worker_version=versioning.current_version(),
                         note=lambda message: print(f"workq: {message}", file=sys.stderr))
     print(claim.to_json(), end="")
     return 0

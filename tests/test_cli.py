@@ -7,14 +7,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from workq import __version__, cli, commands
+from workq import __version__, cli, commands, versioning
 
 
 class CliTest(unittest.TestCase):
     def test_version_from_module_entry_point(self):
         result = subprocess.run([sys.executable, "-m", "workq", "--version"],
                                 capture_output=True, text=True)
-        self.assertEqual(result.stdout, f"workq {__version__}\n")
+        self.assertEqual(result.stdout, f"workq {versioning.current_version()}\n")
         self.assertEqual(result.returncode, 0)
 
     def test_no_command_prints_help_and_fails(self):

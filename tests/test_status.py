@@ -307,8 +307,8 @@ class TableTest(StatusTest):
         cells = [[cell.strip() for cell in row.split("  ") if cell.strip()] for row in rows]
         self.assertEqual(cells[:4], [
             ["available", "line 3", "-", "-", "-", "New."],
-            ["claimed", running.task, "bob", "10m ago", "-", "Running."],
-            ["awaiting review", review.task, "\u6f22\u5b57", "10m ago", "5", "In review."],
+            ["claimed", running.task, "bob not reported", "10m ago", "-", "Running."],
+            ["awaiting review", review.task, "\u6f22\u5b57 not reported", "10m ago", "5", "In review."],
             ["available", "line 9", "-", "-", "-", long]])
         self.assertEqual(display_width(rows[2][:rows[2].index("In review.")]),
                          header.index("TASK"))
