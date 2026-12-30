@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests import test_choosing
-from tests.repos import copy_prepared, git, link_script
+from tests.repos import copy_prepared, git, link_program, link_script
 from workq.claims import MAINTAINER, Queue
 from workq.github import GitHubError, PullRequests, Repo
 
@@ -87,6 +87,15 @@ case "$1" in refs/heads/sprint/*) ;; *) exit 0 ;; esac
 case "$2" in *[!0]*) [ -n "$MERGING" ] ;; esac
 """
 
+# Stands for a pull request that is merged into the sprint while its tests run.
+LATE_COMMIT = """
+import os, subprocess, sys
+commit = subprocess.run(["git", "commit-tree", "-p", "HEAD", "-m", "Late", "HEAD^{tree}"],
+                        check=True, capture_output=True, text=True).stdout.strip()
+subprocess.run(["git", "push", "--quiet", sys.argv[1], f"{commit}:refs/heads/sprint/first"],
+               check=True, env={**os.environ, "MERGING": "1"})
+"""
+
 PROTECTION = {
     "required_status_checks": None, "restrictions": None, "enforce_admins": True,
     "required_pull_request_reviews": {
@@ -143,7 +152,7 @@ class SprintTest(test_choosing.ChoosingTest):
 
     def prepare(self):
         super().setUp()
-        link_script(self.bin / "gh", FAKE_GH)
+        link_program(self.bin / "gh", FAKE_GH)
         self.save({"admin": True, "pulls": [], "rulesets": {}, "protection": {"trunk": PROTECTION}})
         hook = self.remote / "hooks" / "update"
         hook.parent.mkdir(exist_ok=True)
@@ -191,7 +200,8 @@ class SprintTest(test_choosing.ChoosingTest):
     def open(self, name="first"):
         return self.workq("sprint", "open", name)
 
-    def close(self, test="true"):
+    def close(self, test="exit 0"):
+        """Close the sprint. `test` must mean the same to `sh` and, on Windows, to `cmd.exe`."""
         return self.workq("sprint", "close", "--test", test)
 
     def assert_refused(self, result, part):
@@ -382,7 +392,7 @@ class CloseTest(SprintTest):
         paused = self.hold("Five.", target="sprint/first")
         self.queue.pause(paused.task, paused.attempt, "Stuck.")
         other = self.hold("Six.")
-        code, out, _ = self.close("echo ran > ran; false")
+        code, out, _ = self.close("echo ran > ran && exit 1")
         self.assertEqual(code, 3)
         for claim in (running, lost, review):
             self.assertIn(claim.task, out)
@@ -412,7 +422,7 @@ class CloseTest(SprintTest):
         self.assertIn(f"{claim.task} (#12): One.", pull["body"])
         self.assertEqual((self.branch("sprint/first"), self.branch("trunk")), (sprint, trunk))
         self.assertEqual(self.branch("sprint-close/first"), sprint)
-        code, again, _ = self.close("false")  # already tested, so the tests do not run
+        code, again, _ = self.close("exit 1")  # already tested, so the tests do not run
         self.assertEqual((code, again), (0, out))
         self.set_state(pull["number"], "MERGED")
         self.assertIn("was merged", self.close()[1])
@@ -424,7 +434,7 @@ class CloseTest(SprintTest):
         self.push("trunk", "fix", "fixed\n")
         sprint = self.branch("sprint/first")
         status = git(self.repo, "status", "--porcelain=v2", "--branch")
-        code, _, err = self.close("grep -q done work && grep -q fixed fix")
+        code, _, err = self.close("git grep -q done work && git grep -q fixed fix")
         self.assertEqual(code, 0, err)
         self.assertEqual(self.file("sprint-close/first", "work"), "done")
         self.assertEqual(self.file("sprint-close/first", "fix"), "fixed")
@@ -450,7 +460,7 @@ class CloseTest(SprintTest):
         # It stops at the conflict. The person's own configuration may allow only fast-forwards.
         subprocess.run(["git", "-C", self.repo, "merge", "--quiet", "--ff", self.branch("trunk")],
                        capture_output=True)
-        (self.repo / path).write_text(content)
+        (self.repo / path).write_text(content, newline="\n")
         git(self.repo, "add", path)
         git(self.repo, "commit", "--quiet", "-m", "Merge trunk")
         with mock.patch.dict(os.environ, {"MERGING": "1"}):
@@ -458,19 +468,19 @@ class CloseTest(SprintTest):
 
     def test_failing_tests_stop_it_until_they_are_fixed(self):
         self.deliver()
-        self.assert_refused(self.close("grep -q fixed work"), "tests failed with status 1")
+        self.assert_refused(self.close("git grep -q fixed work"), "tests failed with status 1")
         self.assertEqual((self.branch("sprint-close/first"), self.closing_pulls()), ("", []))
         self.assert_clean()
         self.merge("sprint/first", "work", "fixed\n")
-        self.assertEqual(self.close("grep -q fixed work")[0], 0)
+        self.assertEqual(self.close("git grep -q fixed work")[0], 0)
         self.assertEqual(len(self.closing_pulls()), 1)
 
     def test_a_sprint_that_changes_during_its_tests_is_not_delivered(self):
         self.deliver()
-        self.assert_refused(
-            self.close(f"MERGING=1 git push --quiet '{self.remote}' "
-                       "$(git commit-tree -p HEAD -m Late HEAD^{tree}):refs/heads/sprint/first"),
-            "changed while its tests ran")
+        script = self.root / "late.py"
+        script.write_text(LATE_COMMIT)
+        self.assert_refused(self.close(f'"{sys.executable}" "{script}" "{self.remote}"'),
+                            "changed while its tests ran")
         self.assertEqual(self.branch("sprint-close/first"), "")
 
     def test_a_failure_at_any_step_is_finished_by_running_it_again(self):
@@ -523,7 +533,7 @@ class CloseTest(SprintTest):
         self.assertIn("closed without merging", err)
 
     def test_a_sprint_that_did_nothing_closes_without_a_pull_request(self):
-        code, out, _ = self.close("false")
+        code, out, _ = self.close("exit 1")
         self.assertEqual(code, 0)
         self.assertIn("nothing to deliver", out)
         self.assertEqual(self.github()["pulls"], [])
@@ -546,6 +556,114 @@ class CloseTest(SprintTest):
         self.assertEqual(self.read_config(),
                          {"target": None, "later": [1], "closing": "sprint/first"})
 
+
+
+class EndTest(SprintTest):
+    opened_already = True
+
+    def end(self):
+        return self.workq("sprint", "end")
+
+    def deliver(self, text="One.", number=12):
+        """Finish a task: its pull request is merged into the sprint."""
+        claim = self.hold(text, target="sprint/first")
+        self.queue.submit(claim.task, claim.attempt, number)
+        self.pull(claim.branch, "MERGED", number)
+        self.merge("sprint/first", "work", "done\n")
+        return claim
+
+    def closing_pulls(self):
+        return [pull for pull in self.github()["pulls"]
+                if pull["headRefName"] == "sprint-close/first"]
+
+    def assert_clean(self):
+        """No checkout is left behind in the clone."""
+        self.assertEqual(len(git(self.repo, "worktree", "list").splitlines()), 1)
+
+    def test_it_refuses_while_a_sprint_is_open(self):
+        tip = self.tip()
+        code, out, err = self.end()
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("sprint/first is open", err)
+        self.assertIn("workq sprint close", err)
+        self.assertEqual(self.tip(), tip)
+
+    def test_it_refuses_while_claims_are_unfinished(self):
+        self.hold("Running.", target="sprint/first")
+        self.assertEqual(self.close()[0], 3)
+        before = self.tip()
+        code, out, err = self.end()
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("still has unfinished claims", err)
+        self.assertIn("workq sprint close", err)
+        self.assertEqual(self.tip(), before)
+
+    def test_it_refuses_while_the_delivery_pull_request_is_open(self):
+        self.deliver()
+        self.assertEqual(self.close()[0], 0)
+        before = self.tip()
+        code, out, err = self.end()
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("is not closed until PR", err)
+        self.assertIn("merged or closed", err)
+        self.assertEqual(self.tip(), before)
+
+    def test_it_refuses_while_the_sprint_is_undelivered(self):
+        self.deliver()
+        with crash(Queue, "push_branch", False), self.assertRaises(Crash):
+            self.close()
+        self.assertEqual(self.read_config(), {"target": None, "closing": "sprint/first"})
+        before = self.tip()
+        code, out, err = self.end()
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("has not been delivered", err)
+        self.assertIn("workq sprint close", err)
+        self.assertEqual(self.tip(), before)
+        self.assert_clean()
+
+    def test_it_restores_the_default_branch_and_runs_again_quietly(self):
+        self.deliver()
+        self.assertEqual(self.close()[0], 0)
+        [pull] = self.closing_pulls()
+        self.set_state(pull["number"], "MERGED")
+        self.assertEqual(self.close()[0], 0)
+        self.assertIn("workq sprint end", self.close()[1])
+
+        code, out, err = self.workq("claim", "--worker", "eve")
+        self.assertEqual((code, out), (3, ""))
+        self.assertIn("The maintainer opens the next one, or runs `workq sprint end`", err)
+
+        code, out, err = self.end()
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("new work goes to trunk", out)
+        self.assertEqual(self.read_config(), {"target": "trunk"})
+        tip = self.tip()
+        code, out, err = self.end()
+        self.assertEqual(code, 0)
+        self.assertIn("already goes to trunk", err)
+        self.assertIn("nothing was changed", err)
+        self.assertEqual(self.tip(), tip)
+
+        code, out, err = self.workq("sprint")
+        self.assertEqual(code, 0, err)
+        self.assertIn("new work goes to trunk", out)
+
+        code, out, err = self.workq("claim", "--worker", "eve")
+        self.assertEqual((code, err), (0, ""))
+        claim = json.loads(out)
+        self.assertEqual(claim["target"], "trunk")
+        self.assertIn(claim["text"], ("One.", "Two."))
+
+        code, _, err = self.open("second")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.read_config(), {"target": "sprint/second"})
+
+    def test_a_null_target_without_a_closing_sprint_can_be_ended(self):
+        self.config('{"target": null, "later": [1]}')
+        code, out, err = self.end()
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("new work goes to trunk", out)
+        self.assertEqual(self.read_config(), {"target": "trunk", "later": [1]})
 
 
 class ListTest(SprintTest):
@@ -714,7 +832,7 @@ class ListTest(SprintTest):
     def test_it_shows_what_it_can_without_github(self):
         self.three_sprints()
         self.hold("One.", target="sprint/fourth")
-        link_script(self.bin / "gh", "#!/bin/sh\necho offline >&2\nexit 1\n")
+        link_program(self.bin / "gh", f"#!{sys.executable} -IS\nimport sys\nsys.exit('offline')\n")
         out = self.show(code=1)
         self.assertIn("1 claimed", out)
         self.assertIn("sprint/third", out)

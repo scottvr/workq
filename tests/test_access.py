@@ -3,10 +3,12 @@
 import json
 import sys
 import unittest
+from unittest import mock
 
 from tests import test_submitting
-from tests.repos import link_script
+from tests.repos import link_program, link_script
 from tests.test_choosing import BASE
+from workq import claims
 from workq.claims import GitError, LostRace
 
 # Answers questions about access from access.json beside it, where a missing answer is a failure,
@@ -48,8 +50,8 @@ def invitation(repo="Lead/Project", permissions="write", expired=False):
 class AccessTest(test_submitting.SubmittingTest):
     def setUp(self):
         super().setUp()
-        link_script(self.bin / "gh-pulls", test_submitting.FAKE_GH)
-        link_script(self.bin / "gh", FAKE_GH)
+        link_program(self.bin / "gh-pulls", test_submitting.FAKE_GH)
+        link_program(self.bin / "gh", FAKE_GH)
         hook = self.remote / "hooks" / "pre-receive"
         hook.parent.mkdir(exist_ok=True)
         link_script(hook, REFUSING_HOOK)
@@ -153,6 +155,12 @@ class AccessTest(test_submitting.SubmittingTest):
             with self.subTest(words):
                 self.assert_kept(self.fail_to_claim(words), words)
         self.assertEqual(self.asked(), [])
+
+    def test_these_refusals_are_immediate(self):
+        for words in (DENIED, PROTECTED, NETWORK):
+            with self.subTest(words), mock.patch.object(claims.time, "sleep") as sleep:
+                self.fail_to_claim(words)
+                sleep.assert_not_called()
 
     def test_a_lost_race_keeps_its_message(self):
         self.tasks("- [ ] One.", "- [ ] Two.")

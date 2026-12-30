@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from tests.repos import clone, commit_file, copy_prepared, git, init_bare, link_script
+from tests.repos import clone, commit_file, copy_prepared, git, init_bare, link_program
 from workq import choosing, cli
 from workq.choosing import claim_task
 from workq.claims import (DEFAULT_DEADLINE, DEFAULT_LEASE, MAINTAINER, Claim, ClaimsError,
@@ -59,7 +59,7 @@ class ChoosingTest(unittest.TestCase):
 
         self.bin = self.root / "bin"
         self.bin.mkdir()
-        link_script(self.bin / "gh", FAKE_GH)
+        link_program(self.bin / "gh", FAKE_GH)
         self.pulls()
         path = mock.patch.dict(os.environ,
                                {"PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"})
@@ -154,7 +154,7 @@ class SurveyTest(ChoosingTest):
                    (3, f"workq/{reserved.task}/at-00000002", "open"))
         self.assert_survey(["Free."], {"Reserved.": "PR 3 is open"})
         [call] = self.gh_calls()
-        self.assertEqual(call[call.index("--repo") + 1], str(self.remote))
+        self.assertEqual(call[call.index("--repo") + 1], self.remote.as_posix())
 
     def test_an_expired_claim_is_left_alone_if_github_cannot_be_asked(self):
         self.tasks("- [ ] Expired.", "- [ ] New.")
@@ -462,6 +462,60 @@ class ChosenTaskTest(ChoosingTest):
                 if task_id is not None:
                     self.assertEqual(claim["task"], task_id)
         self.assertEqual(len(self.queue.load().claims), len(cases))
+
+    def test_an_exact_name_wins_over_a_text_that_starts_with_it(self):
+        self.tasks("- [ ] reader notes.", "- [ ] (reader) Read.")
+        status, out, err = self.workq("claim", "reader", "--worker", "alice")
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(json.loads(out)["text"], "(reader) Read.")
+
+    def test_an_exact_id_wins_over_a_text_that_starts_with_it(self):
+        self.tasks("- [ ] wq-0000000a starts this text.",
+                   "- [ ] Tagged. <!-- workq:wq-0000000a -->")
+        status, out, err = self.workq("claim", "wq-0000000a", "--worker", "alice")
+        self.assertEqual((status, err), (0, ""))
+        record = json.loads(out)
+        self.assertEqual((record["task"], record["text"]), ("wq-0000000a", "Tagged."))
+
+    def test_an_exact_whole_text_wins_over_a_longer_text(self):
+        self.tasks("- [ ] Add tests for widgets.", "- [ ] Add tests")
+        status, out, err = self.workq("claim", "Add tests", "--worker", "alice")
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(json.loads(out)["text"], "Add tests")
+
+    def test_two_boxes_with_the_same_whole_text_are_still_refused(self):
+        self.tasks("- [ ] Add tests", "- [ ] Add tests")
+        before = self.tip()
+        status, out, err = self.workq("claim", "Add tests", "--worker", "alice")
+        self.assertEqual((status, out), (3, ""))
+        self.assertIn("several unchecked tasks match 'Add tests'", err)
+        self.assertEqual(self.tip(), before)
+
+    def test_a_worker_holding_a_text_that_starts_with_the_name_is_refused(self):
+        self.tasks("- [ ] reader notes.", "- [ ] (reader) Read.")
+        old = self.hold("reader notes.", worker="alice",
+                        now=datetime.now(timezone.utc) - timedelta(minutes=5))
+        before = self.tip()
+        status, out, err = self.workq("claim", "reader", "--worker", "alice")
+        self.assertEqual((status, out), (3, ""))
+        self.assertIn(f"you already hold {old.task}", err)
+        self.assertEqual(self.tip(), before)
+
+    def test_a_worker_holding_one_of_two_same_text_boxes_is_still_refused(self):
+        self.tasks("- [ ] Add tests", "- [ ] Add tests")
+        self.hold("Add tests", worker="alice")
+        before = self.tip()
+        status, out, err = self.workq("claim", "Add tests", "--worker", "alice")
+        self.assertEqual((status, out), (3, ""))
+        self.assertEqual(self.tip(), before)
+
+    def test_a_worker_holding_the_exact_task_gets_it_back_despite_a_prefix(self):
+        self.tasks("- [ ] reader notes.", "- [ ] (reader) Read.")
+        old = self.hold("(reader) Read.", worker="alice")
+        status, out, err = self.workq("claim", "reader", "--worker", "alice")
+        self.assertEqual(status, 0)
+        self.assertEqual(json.loads(out)["task"], old.task)
+        self.assertIn(f"you already hold {old.task}", err)
 
     def test_a_task_can_be_named_by_an_id_only_in_its_record(self):
         self.tasks("- [ ] Recorded.", "- [ ] Other.")

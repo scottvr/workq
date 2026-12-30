@@ -14,6 +14,7 @@ import re
 import secrets
 import subprocess
 import tempfile
+import time
 import uuid
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timedelta, timezone
@@ -26,6 +27,10 @@ DEFAULT_LEASE = timedelta(minutes=60)
 DEFAULT_DEADLINE = timedelta(hours=4)
 STATES = ("claimed", "submitted", "paused", "released")
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+# After a push is refused in a way a simultaneous push can cause, look again this many times,
+# this far apart, before deciding the refusal was not a lost race.
+PUSH_RETRY_LOOKS = 5
+PUSH_RETRY_SECONDS = 1
 
 # Passed instead of an attempt ID by the maintainer, who may change any record.
 MAINTAINER = object()
@@ -441,10 +446,19 @@ class Queue:
         pushed = self._run("push", "--quiet", self.remote, f"{commit}:refs/heads/{self.branch}")
         if pushed.returncode != 0:
             tip = self._fetch(self.branch, _FETCHED_REF)
-            if not self._contains(tip, commit):
-                if tip != snapshot.tip:
-                    raise LostRace(f"the queue changed before {changed} could be updated")
-                raise PushRefused(push_error(self.repo, self.remote, _text(pushed.stderr)))
+            if self._contains(tip, commit):
+                return
+            if tip != snapshot.tip:
+                raise LostRace(f"the queue changed before {changed} could be updated")
+            if _collision_refusal(pushed.stderr):
+                for _ in range(PUSH_RETRY_LOOKS):
+                    time.sleep(PUSH_RETRY_SECONDS)
+                    tip = self._fetch(self.branch, _FETCHED_REF)
+                    if self._contains(tip, commit):
+                        return
+                    if tip != snapshot.tip:
+                        raise LostRace(f"the queue changed before {changed} could be updated")
+            raise PushRefused(push_error(self.repo, self.remote, _text(pushed.stderr)))
 
     def _records(self, tip):
         """Yield the path and bytes of each record, in two Git calls however many there are."""
@@ -550,6 +564,31 @@ def retrying(change):
             return change()
         except LostRace:
             pass
+
+
+# Push status lines Git can print for a refusal that a simultaneous push can cause. A hook,
+# protected branch or missing access prints a different reason and must fail at once.
+_PUSH_STATUS = re.compile(
+    r"^\s*!\s+\[(?:remote )?rejected\]\s+\S+\s+->\s+\S+\s+\((?P<why>[^)]*)\)\s*$",
+    re.MULTILINE)
+_COLLISION_REASONS = ("fetch first", "non-fast-forward", "incorrect old value provided",
+                      "failed to update ref", "failed to lock", "cannot lock ref",
+                      "reference already exists", "stale info")
+# Servers may put the ref-lock detail in parentheses, for example "cannot lock ref '...':
+# is at A but expected B" or "cannot lock ref '...': Unable to create '...lock': File exists."
+_COLLISION_PREFIXES = ("cannot lock ref ",)
+
+
+def _collision_refusal(error):
+    """Whether a refused push, whose stderr is `error`, could be another push at the same moment."""
+    text = _text(error)
+    reasons = [match.group("why") for match in _PUSH_STATUS.finditer(text)]
+    if reasons:
+        return any(reason in _COLLISION_REASONS
+                   or reason.startswith(_COLLISION_PREFIXES) for reason in reasons)
+    return ("cannot lock ref" in text
+            and any(part in text for part in ("but expected", "incorrect old value", "File exists",
+                                              "lock file", "reference already exists")))
 
 
 def _path(task):
