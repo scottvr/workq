@@ -1,0 +1,17 @@
+{
+  "task": "wq-ca63c32b",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Recognize every lost race. If two workers push to the queue at the same moment, the remote can refuse one push before the other worker's commit can be seen. `workq` then finds the queue unchanged and reports that the push was refused, although trying again would work, and `workq claim --wait` gives up. Nobody has seen this happen yet: it follows from reading `_push` in `workq/claims.py`. When a push is refused in a way that another push at the same moment can cause, look again for a few seconds before deciding. If the queue has moved, it is a lost race. A push that a hook, a protected branch or missing access refuses still fails at once, with the same message as now. Tests make the collision happen every time and do not rely on luck or on real waiting, and cover a queue that moves late, one that never moves, and each refusal that must stay immediate.",
+  "base": "54fe2a52b8640b8b34d770e3539a598c4adaff2b",
+  "worker": "pi-jmasseo",
+  "attempt": "at-70f71925",
+  "branch": "workq/wq-ca63c32b/at-70f71925",
+  "expires_at": "2026-12-30T01:52:15Z",
+  "deadline": "2026-12-30T04:52:15Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/guests"
+}
