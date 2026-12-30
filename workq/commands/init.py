@@ -19,6 +19,7 @@ def register(subparsers):
                     "If it fails, run it again to finish.")
     parser.add_argument("--yes", action="store_true", help="go ahead without asking")
     parser.set_defaults(run=run)
+    parser.workq_mutates = True
 
 
 @reporting_errors

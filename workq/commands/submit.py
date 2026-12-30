@@ -19,6 +19,7 @@ def register(subparsers):
                         help="what the pull request should say, in Markdown, from a file outside "
                              "the checkout (default: standard input). The IDs are added to it")
     parser.set_defaults(run=run)
+    parser.workq_mutates = True
 
 
 @reporting_errors

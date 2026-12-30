@@ -42,6 +42,7 @@ def register(subparsers):
     add_minutes(parser, "--every", None, "with --wait, how long from one look to the next (default "
                 f"{DEFAULT_EVERY})")
     parser.set_defaults(run=run)
+    parser.workq_mutates = True
 
 
 @reporting_errors

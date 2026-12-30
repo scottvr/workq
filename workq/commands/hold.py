@@ -22,6 +22,7 @@ def register(subparsers):
     add_minutes(parser, "--minutes", None,
                 "how long to hold it, in minutes (default 1440, one day)")
     parser.set_defaults(run=run)
+    parser.workq_mutates = True
 
 
 @reporting_errors

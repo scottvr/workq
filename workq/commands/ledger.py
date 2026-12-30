@@ -19,6 +19,7 @@ def register(subparsers):
     form.add_argument("--table", action="store_true",
                       help="print the list cut to the width of a terminal")
     parser.set_defaults(run=run_list, parser=parser)
+    parser.workq_mutates = False
     actions = parser.add_subparsers(title="actions", metavar="ACTION")
     settle = actions.add_parser(
         "settle", help="record what a call cost",
@@ -27,6 +28,7 @@ def register(subparsers):
     settle.add_argument("id", type=int, metavar="ID", help="the reservation, as listed")
     settle.add_argument("usd", metavar="USD", help="what the call cost, 0 if it was not billed")
     settle.set_defaults(run=run_settle)
+    settle.workq_mutates = True
 
 
 def run_list(args):
