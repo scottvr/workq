@@ -1,0 +1,17 @@
+{
+  "task": "wq-ddff8141",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Say what access is missing. When GitHub refuses a push because the user may not write to the repo, `workq` commands show Git's error, and people have guessed wrongly that they need admin access. Say instead that claiming and submitting need write access, who the user is logged in to `gh` as, and that an invitation may be waiting to be accepted. Commands that do need admin access say that only the project's lead needs it, and that a worker does not. A lost race, a protected branch and a network failure keep their own messages. Ask GitHub about access only after a push has failed, so that nothing gets slower when all is well. Tests use the stand-in for `gh` and a local remote that refuses the push, and cover missing write access, missing admin access, a pending invitation, and each failure that keeps its message.",
+  "base": "e4bc93b6bbbc92867592bf10d589a0c25da16270",
+  "worker": "sim-a",
+  "attempt": "at-1ca029b7",
+  "branch": "workq/wq-ddff8141/at-1ca029b7",
+  "expires_at": "2026-12-30T01:09:47Z",
+  "deadline": "2026-12-30T04:09:47Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/guests"
+}
