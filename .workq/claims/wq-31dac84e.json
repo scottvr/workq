@@ -1,0 +1,17 @@
+{
+  "task": "wq-31dac84e",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Show a table. `workq status`, `show`, `sprint` and `ledger` take `--table`, for people who want a quick look: one line per task, sprint or call, under a header, with columns that line up. `status --table` has the state, the start of the task, its ID, the worker, when work was last pushed, and the pull request. The others have what fits their list. In a terminal, long texts are cut so that a row fits its width. Otherwise, as in a pipe, nothing is cut. Characters that take two columns, such as Chinese ones, do not push the rest of the row out of line. Whatever a command prints today besides the list, such as notes for the maintainer or an error from GitHub, is not lost. `--table` and `--json` exclude each other, `--reverse` works with it where the command has it, and `show ID` refuses it. Exit codes and the output without it stay the same. Tests cover each command, an empty list, a long text in a terminal and in a pipe, and wide characters.",
+  "base": "54fe2a52b8640b8b34d770e3539a598c4adaff2b",
+  "worker": "sim-a",
+  "attempt": "at-09e97946",
+  "branch": "workq/wq-31dac84e/at-09e97946",
+  "expires_at": "2026-12-30T01:48:10Z",
+  "deadline": "2026-12-30T04:48:10Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/guests"
+}
