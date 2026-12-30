@@ -3,8 +3,10 @@ import contextlib
 import io
 import json
 import os
+import socket
 import subprocess
 import tempfile
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -90,7 +92,7 @@ class UpdateCheckTest(unittest.TestCase):
         package = self.installed(commit)
         message = self.check(package)
         self.assertIn("uv tool install --reinstall git+", message)
-        self.assertIn(str(self.remote), message)
+        self.assertIn(self.remote.as_uri(), message)
         self.assertIn("behind its remote", message)
 
     def test_an_installed_copy_up_to_date_is_silent(self):
@@ -117,6 +119,19 @@ class UpdateCheckTest(unittest.TestCase):
         timeout = subprocess.TimeoutExpired(["git", "ls-remote"], updating.TIMEOUT)
         with mock.patch.object(updating.subprocess, "run", side_effect=timeout):
             self.assertIsNone(self.check(package))
+
+    def test_a_server_that_accepts_and_never_answers_is_given_up_on_in_time(self):
+        # The connection is accepted by the system, and nobody reads from it.
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            local, _ = self.clone()
+            git(local, "remote", "set-url", "origin",
+                f"http://127.0.0.1:{server.getsockname()[1]}/project.git")
+            began = time.monotonic()
+            with mock.patch.object(updating, "TIMEOUT", 1):
+                self.assertIsNone(self.check(local / "workq" / "updating.py"))
+            took = time.monotonic() - began
+        self.assertGreaterEqual(took, 1)  # it did wait for an answer
+        self.assertLess(took, 30)
 
     def test_the_daily_limit_is_once_per_copy_and_uses_state_beside_the_ledger(self):
         local, _ = self.clone()

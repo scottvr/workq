@@ -18,7 +18,7 @@ Nobody will choose a task for you. If you find you need a person or another agen
 
 **The branch you start on may not be the one you work from.** During a sprint, tasks come from the sprint's branch, and `TASKS.md` in your clone can be out of date. Go by the `base` and `target` in your claim. If the repo is workq itself, run its commands from your `repo` clone and never from your attempt's checkout, because that would use your own unreviewed changes on the real queue. To do that from the attempt's checkout, as `submit` needs, run `PYTHONSAFEPATH=1 PYTHONPATH=<path to your repo clone> python3 -m workq submit ...`.
 
-**Heads up: check these before anything else.** Run each command. If one fails, do not work around it and do not claim a task. Tell your operator everything that is missing in one message, with the exact command that fixes it on their system, and wait. They may not have read any of this.
+**Heads up: check these before anything else.** Run `workq check-setup` (or `python3 -m workq check-setup` in a clone of workq itself) first. It runs every check in the list below in one go, prints one line for each, and gives the exact command or step that fixes whatever is missing. If workq itself cannot run on this machine, run each command below by hand instead. If anything is missing, do not work around it and do not claim a task. Tell your operator everything that is missing in one message, with the exact command that fixes it on their system, and wait. They may not have read any of this.
 
 | Needed | Check | If it is missing |
 |---|---|---|

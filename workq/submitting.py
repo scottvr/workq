@@ -121,9 +121,7 @@ class _Checkout:
             return False
         if changes in (f" M {TASKS}\0", f"M  {TASKS}\0"):
             # Accept a checkoff by hand, with or without the ID, but nothing else.
-            with open(os.path.join(self.top, TASKS), "rb") as file:
-                current = file.read()
-            if _finished(current, claim) == done:
+            if _finished(self._as_committed(), claim) == done:
                 return True
         names = "\n".join(f"  {line}" for line in changes.split("\0") if line)
         raise NotReady(f"commit or remove these changes first:\n{names}")
@@ -131,6 +129,19 @@ class _Checkout:
     def finished(self, claim):
         """Return TASKS.md as it will be committed, with the box checked and its ID added."""
         return _finished(self._git("cat-file", "blob", f"HEAD:{TASKS}"), claim)
+
+    def _as_committed(self):
+        """Return TASKS.md as Git would commit it, which can have other line endings.
+
+        A temporary index that starts from HEAD gets the file, as in a real commit. `hash-object
+        --path` would not do: with `core.autocrlf` it converts a file that was committed with CRLF
+        line endings, which a commit leaves alone.
+        """
+        with tempfile.TemporaryDirectory(prefix="workq-index-") as directory:
+            env = {"GIT_INDEX_FILE": os.path.join(directory, "index")}
+            self._git("read-tree", "HEAD", env=env)
+            self._git("update-index", "--", TASKS, env=env)
+            return self._git("cat-file", "blob", f":{TASKS}", env=env)
 
     def conflicts_with(self, target, content):
         """Return the paths that conflict when `target` is merged into the commit to be pushed.
@@ -201,13 +212,13 @@ class _Checkout:
             return sorted(paths)
 
     def finish_task(self, claim, edited):
-        """Check the box, add the ID, and commit that, unless it is there already."""
+        """Check the box, add the ID, and commit that, unless it is there already.
+
+        This edits the file as it is in the checkout, so it keeps its line endings.
+        """
         path = os.path.join(self.top, TASKS)
-        if edited:
-            with open(path, "rb") as file:
-                before = file.read()
-        else:
-            before = self._git("cat-file", "blob", f"HEAD:{TASKS}")
+        with open(path, "rb") as file:
+            before = file.read()
         after = _finished(before, claim)
         if not edited and after == before:
             return
@@ -222,12 +233,12 @@ class _Checkout:
             error = pushed.stderr.decode(errors="replace").strip()
             raise GitError(push_error(self.top, "origin", error))
 
-    def _run(self, *args, stdin=b""):
+    def _run(self, *args, stdin=b"", env=None):
         return subprocess.run(["git", "-C", self.top, *args], input=stdin, capture_output=True,
-                              env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+                              env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
 
-    def _git(self, *args, stdin=b""):
-        result = self._run(*args, stdin=stdin)
+    def _git(self, *args, stdin=b"", env=None):
+        result = self._run(*args, stdin=stdin, env=env)
         if result.returncode != 0:
             error = result.stderr.decode(errors="replace").strip()
             raise GitError(f"git {args[0]} failed: {error}")

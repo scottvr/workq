@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -124,7 +125,14 @@ def _has_local_commit(root, commit):
 def _run(args):
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     try:
-        return subprocess.run(args, capture_output=True, text=True, timeout=TIMEOUT, env=env)
+        # Not through a pipe: after a timeout, Python on Windows reads a pipe to its end, and Git's
+        # helper for the network can keep it open for much longer.
+        with tempfile.TemporaryFile() as out:
+            result = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=out,
+                                    stderr=subprocess.DEVNULL, timeout=TIMEOUT, env=env)
+            out.seek(0)
+            text = out.read().decode(errors="replace")
+        return subprocess.CompletedProcess(args, result.returncode, text)
     except (OSError, subprocess.SubprocessError):
         return None
 
