@@ -1,0 +1,17 @@
+{
+  "task": "wq-70745be8",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Check for conflicts with the box checked. `workq submit` looks for conflicts before it checks the task's box, so it misses one that the check-off itself causes. That happens when the box touches another one that was changed on the target meanwhile, without a blank line between them. Check what will really be pushed, with the box checked and its ID added, still before anything is committed, pushed or opened. A refusal changes neither the checkout nor any branch, as now. Submitting again after the conflict is settled works, also if the worker checked the box by hand while settling it. Tests cover boxes on touching lines with the other one checked on the target, the same with a blank line between them, and submitting again both ways.",
+  "base": "54fe2a52b8640b8b34d770e3539a598c4adaff2b",
+  "worker": "pi-jmasseo",
+  "attempt": "at-1548d188",
+  "branch": "workq/wq-70745be8/at-1548d188",
+  "expires_at": "2026-12-30T01:47:36Z",
+  "deadline": "2026-12-30T04:47:36Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/guests"
+}
