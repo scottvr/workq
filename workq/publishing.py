@@ -126,7 +126,8 @@ def publish(repo, source, *, section=None, dry_run=False, merge=False):
     if merge:
         pulls.merge(number)
         merged = True
-    return Published(branch, number, merged=merged, already=bool(open_pull), count=len(incoming))
+    return Published(branch, number, merged=merged, already=bool(open_pull) and not merged,
+                     count=len(incoming))
 
 
 def _read_source(source):
