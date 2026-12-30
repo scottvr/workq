@@ -1,6 +1,6 @@
 {
   "task": "wq-88b8dddd",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Project"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-88b8dddd/at-3027833d",
   "expires_at": "2026-12-30T04:27:14Z",
   "deadline": "2026-12-30T07:27:14Z",
-  "pr": null,
+  "pr": 113,
   "reason": null,
   "target": "sprint/faster-tests"
 }
