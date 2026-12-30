@@ -1,0 +1,19 @@
+{
+  "task": "wq-4b4160cd",
+  "state": "claimed",
+  "heading": [
+    "Project"
+  ],
+  "text": "(more-mutants) Prove more of the tests. `python3 -m tests.mutants` plants 30 deliberate mistakes, all in `workq/claims.py`, `workq/choosing.py`, `workq/holds.py` and `workq/submitting.py`. Add at least 20 in `workq/publishing.py`, `workq/sprints.py`, `workq/reviewing.py` and `workq/watching.py`, chosen where a bug would hurt most: a task published twice or lost, a sprint delivered without some of its work or closed while work is still claimed, a review that calls a failed check or a conflict clean, or news that is never reported. For each mistake that no test notices, add a test that does, or say in the pull request why it changes nothing. Add an option to run only the mistakes in the files that are named, because the whole run gets longer. The pull request lists each new mistake with its result, and the time of the whole run before and after on the same machine.",
+  "base": "c1d89c25f7a2022b50b3279e24021faf86196fc0",
+  "worker": "pi-jmasseo",
+  "attempt": "at-b472cd2b",
+  "branch": "workq/wq-4b4160cd/at-b472cd2b",
+  "expires_at": "2026-12-30T18:31:55Z",
+  "deadline": "2026-12-30T21:31:55Z",
+  "pr": null,
+  "reason": null,
+  "target": "main",
+  "worker_version": "0.2.0+c1d89c2",
+  "version_attempt": "at-b472cd2b"
+}
