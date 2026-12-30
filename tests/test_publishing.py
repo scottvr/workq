@@ -197,6 +197,42 @@ class PublishTest(test_choosing.ChoosingTest):
         self.assertIn("line 3: duplicates existing task", err)
         self.assertEqual(self.github()["pulls"], [])
 
+    def test_duplicates_within_one_file_are_refused(self):
+        self.tasks("- [ ] Existing.")
+        path = self.input("## Work\n\n- [ ] Same.\n- [ ] Same.\n")
+        before = git(self.remote, "for-each-ref")
+        code, out, err = self.publish(path)
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("line 4: duplicates the task on line 3", err)
+        self.assertEqual(git(self.remote, "for-each-ref"), before)
+        self.assertEqual(self.github()["pulls"], [])
+
+    def test_a_closed_pull_request_is_refused_instead_of_publishing_again(self):
+        self.tasks("- [ ] Existing.")
+        path = self.input("## Work\n\n- [ ] New.\n")
+        code, _, err = self.publish(path)
+        self.assertEqual((code, err), (0, ""))
+        pulls = self.github()["pulls"]
+        pulls[0]["state"] = "CLOSED"
+        self.save_pulls(pulls)
+        code, out, err = self.publish(path)
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("was closed without merging", err)
+        self.assertEqual(len(self.github()["pulls"]), 1)
+
+    def test_an_open_pull_request_to_another_base_is_refused(self):
+        self.tasks("- [ ] Existing.")
+        path = self.input("## Work\n\n- [ ] New.\n")
+        code, _, err = self.publish(path)
+        self.assertEqual((code, err), (0, ""))
+        pulls = self.github()["pulls"]
+        pulls[0]["baseRefName"] = "elsewhere"
+        self.save_pulls(pulls)
+        code, out, err = self.publish(path)
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("goes to elsewhere, not trunk", err)
+        self.assertEqual(len(self.github()["pulls"]), 1)
+
     def test_dry_run_prints_a_diff_and_changes_nothing(self):
         self.tasks("- [ ] Existing.")
         path = self.input("## Work\n\n- [ ] New task.\n")
