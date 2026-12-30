@@ -1,14 +1,3 @@
 {
-  "target": "sprint/faster-tests",
-  "holds": [
-    {
-      "task": null,
-      "heading": [
-        "Project"
-      ],
-      "text": "(prove-tests) Prove that the tests catch bugs. `python3 -m tests.mutants` makes one small, deliberate mistake at a time in a temporary copy of the repo, such as a reversed comparison, a missing check or a wrong exit code, runs the tests that should notice, and says for each mistake whether one failed. It never changes the checkout it is started from. Start with at least 25 mistakes in `workq/claims.py`, `workq/choosing.py`, `workq/holds.py` and `workq/submitting.py`, chosen where a bug would hurt most: two workers holding one task, a claim that is taken over too early, a result submitted for a claim that was lost, or a hold that is ignored. Each is listed with its file, the text it replaces and the tests to run, and one whose text is no longer in the file is reported as out of date, not as caught. For every mistake that no test noticed, add a test that does, or say in the pull request why it changes nothing. `-j` limits how many run at a time. It is not part of the normal test run, and `AGENTS.md` says when to use it. The pull request lists each mistake and the result.",
-      "for": "pgeorgopoulos",
-      "expires_at": "2026-12-31T03:17:17Z"
-    }
-  ]
+  "target": "sprint/faster-tests"
 }
