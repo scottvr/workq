@@ -306,10 +306,10 @@ class TableTest(StatusTest):
         self.assertEqual(header.split(), ["STATE", "ID", "WORKER", "PUSHED", "PR", "TASK"])
         cells = [[cell.strip() for cell in row.split("  ") if cell.strip()] for row in rows]
         self.assertEqual(cells[:4], [
-            ["available", "-", "-", "-", "-", "New."],
+            ["available", "line 3", "-", "-", "-", "New."],
             ["claimed", running.task, "bob", "10m ago", "-", "Running."],
             ["awaiting review", review.task, "\u6f22\u5b57", "10m ago", "5", "In review."],
-            ["available", "-", "-", "-", "-", long]])
+            ["available", "line 9", "-", "-", "-", long]])
         self.assertEqual(display_width(rows[2][:rows[2].index("In review.")]),
                          header.index("TASK"))
         self.assertIn("notes:\n", out)
@@ -330,7 +330,7 @@ class TableTest(StatusTest):
         self.assertIn(f"\n  {paused.task} is paused: Out of budget.\n", out)
         self.assertIn(f"\n  {unrecorded.task}: PR 3 is open but not recorded: running "
                       "`workq submit` again will record it\n", out)
-        self.assertIn("\n  line 3: ", out)
+        self.assertEqual(out.count("\n  line 3: several untagged boxes"), 1)
         self.assertIn(lost.task, out.split("for the maintainer to settle:")[1])
 
     def test_other_targets_have_a_column(self):

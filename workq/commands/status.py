@@ -74,7 +74,7 @@ def _show_table(status):
     _show_target(status)
     header = ("STATE", "ID", "WORKER", "PUSHED", "PR", "TASK")
     entries = status.tasks + status.elsewhere
-    rows = [(entry.state, _name(entry) or "-", *_work(entry, status.checked_at),
+    rows = [(entry.state, _label(entry), *_work(entry, status.checked_at),
              shorten(entry.task.text, math.inf)) for entry in entries]
     if status.elsewhere:
         header = ("TARGET", *header)
@@ -84,7 +84,8 @@ def _show_table(status):
     if rows:
         print()
         print_table(header, rows, cut=("TASK",))
-    notes = [note for entry in entries for note in _notes(entry, status.checked_at)]
+    notes = [note for entry in entries for note in _notes(entry, status.checked_at)
+             if note not in status.problems]
     if notes:
         print("\nnotes:")
         for note in notes:
@@ -104,17 +105,22 @@ def _work(entry, now):
 
 def _notes(entry, now):
     """Return what is worth knowing about a task and has no column in the table."""
-    claim, name = entry.claim, _name(entry) or f"line {entry.task.line}"
+    claim, label = entry.claim, _label(entry)
     running = entry.state == CLAIMED and not claim.expired(now)
     in_review = claim and entry.reason == f"{claim.task} is submitted as PR {claim.pr}"
     notes = [entry.reason] if entry.reason and not (running or in_review) else []
     if entry.unrecorded_pr:
         notes.append(_unrecorded(entry))
-    return [note if note.startswith(name) else f"{name}: {note}" for note in notes]
+    return [note if note.startswith(label) else f"{label}: {note}" for note in notes]
 
 
 def _name(entry):
     return entry.claim.task if entry.claim else entry.task.id
+
+
+def _label(entry):
+    """Return what the table and its notes call a task: its ID or, without one, its line."""
+    return _name(entry) or f"line {entry.task.line}"
 
 
 def _unrecorded(entry):
