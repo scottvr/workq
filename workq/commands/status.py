@@ -53,6 +53,7 @@ def _show(status):
         print("\nunfinished on other targets:")
         for entry in status.elsewhere:
             _show_entry(entry, status)
+    _show_holds(status)
     _show_problems(status)
 
 
@@ -63,6 +64,14 @@ def _show_target(status):
         print(f"target: {status.target} at {status.base[:12]}")
         if not status.tasks:
             print("no unchecked tasks")
+
+
+def _show_holds(status):
+    if status.holds:
+        print("\nholds:")
+        for hold in status.holds:
+            label = hold.task or shorten(hold.text)
+            print(f"  {label}: {hold.reason()} ({shorten(hold.text)})")
 
 
 def _show_problems(status):
@@ -86,12 +95,14 @@ def _show_table(status):
     if rows:
         print()
         print_table(header, rows, cut=("TASK",))
-    notes = [note for entry in entries for note in _notes(entry, status.checked_at)
-             if note not in status.problems]
+    held = {hold.reason() for hold in status.holds}  # shown below the notes
+    notes = [note for entry in entries if entry.reason not in held
+             for note in _notes(entry, status.checked_at) if note not in status.problems]
     if notes:
         print("\nnotes:")
         for note in notes:
             print(f"  {note}")
+    _show_holds(status)
     _show_problems(status)
 
 

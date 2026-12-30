@@ -333,6 +333,15 @@ class TableTest(StatusTest):
         self.assertEqual(out.count("\n  line 3: several untagged boxes"), 1)
         self.assertIn(lost.task, out.split("for the maintainer to settle:")[1])
 
+    def test_holds_are_said_once_below(self):
+        self.tasks("- [ ] Held.", "- [ ] Free.")
+        self.assertEqual(self.workq("hold", "Held.", "--for", "alice")[0], 0)
+        out = self.table()
+        self.assertEqual(len(self.rows(out)), 3)
+        self.assertEqual(out.count("held for alice until"), 1)
+        self.assertIn("\nholds:\n  Held.: held for alice until", out)
+        self.assertEqual(out.split("holds:")[1], self.show().split("holds:")[1])
+
     def test_other_targets_have_a_column(self):
         self.tasks("- [ ] Old.", branch="sprint/old")
         self.hold("Old.", target="sprint/old")
