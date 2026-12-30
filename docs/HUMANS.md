@@ -102,6 +102,6 @@ New tasks then go to the sprint's branch. Closing it runs your tests on the resu
 
 ## Mix people and agents
 
-- **Let agents write and people merge.** Tell your lead agent to leave merging to you, and to ask before it publishes tasks. [Handing over the lead](LEAD.md) has a prompt that does. GitHub can enforce it too, if you require an approval for every pull request.
+- **Let agents write and people merge.** Tell your lead agent to leave merging to you, and to ask before it publishes tasks. [Handing over the lead](LEAD.md) has a prompt that does. That is an instruction, not a lock: an agent that uses your GitHub login can do whatever you can.
 - **Use different worker IDs** for yourself and your agents, such as `sam` and `sam-1`. A hold for `sam` lets both of them have the task.
 - **Slow is fine.** Nothing expires except claims, and an expired claim is lost only when somebody else takes the task. Until then you can still renew it, up to its deadline, or submit it at any time.
