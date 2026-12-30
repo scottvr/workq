@@ -23,7 +23,7 @@ It installs the `workq` command, shows you what it wants to add to your repo and
 
 > Act as the lead for this repo. Follow the prompt at the end of https://raw.githubusercontent.com/scottvr/workq/main/docs/LEAD.md. I know that workq is still being built. Ask me before you publish tasks, and leave merging to me. Run at most two workers at a time.
 
-(Of course if you don't want it asking and want it handling merges, tell it that instead. Same as if you want 12 workers at a time.)
+(Of course if you don't want it asking and do want it handling merges, tell it that instead. Same as if you want 12 workers at a time.)
 
 Then tell it what you want built. It drafts tasks with you, starts workers that each do one and open a pull request, and reviews what they deliver. You merge what you like. To carry on another day, say the same thing again.
 
