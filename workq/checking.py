@@ -25,6 +25,8 @@ _TOKENS = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8
 _USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/@\s]+@")
 _NETWORK = re.compile(r"connect|resolve|network|timed out|timeout|offline|unreachable|tls|"
                       r"proxy|could not|failed to|no such host|api\.github\.com", re.I)
+# What Git says if it has no login and may not ask for one. It is not a network problem.
+_NO_GIT_LOGIN = re.compile(r"could not read (username|password)|terminal prompts disabled", re.I)
 _NOT_LOGGED_IN = re.compile(r"not logged|auth login|no oauth|not authenticated|authentication", re.I)
 
 
@@ -79,7 +81,7 @@ def _redact(text):
 
 
 def _looks_network(text):
-    return bool(_NETWORK.search(text))
+    return bool(_NETWORK.search(text)) and not _NO_GIT_LOGIN.search(text)
 
 
 def _run(command, repo=None, timeout=None, env=None):
