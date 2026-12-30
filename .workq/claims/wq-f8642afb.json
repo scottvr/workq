@@ -1,0 +1,19 @@
+{
+  "task": "wq-f8642afb",
+  "state": "claimed",
+  "heading": [
+    "Project"
+  ],
+  "text": "(docs-only-runs) Run fewer tests for documentation. A pull request that changes only Markdown files starts the whole test suite three times on GitHub, which takes about eight minutes on Windows. For such a pull request, run only the tests that read those files, on Linux with one Python version, and nothing on Windows. Find out which tests read Markdown files of this repo, and say so in the pull request. If a pull request changes any other file, or if it cannot be told what changed, everything runs as now, and so does every push to `main` and to a sprint's branch. The checks still show a result that `workq review` and `workq watch` understand, never one that stays pending. Use no new third-party action, no more permissions, and never `pull_request_target`. The pull request explains how both cases were tried. Needs: windows-tests, check-docs",
+  "base": "55152ab347c1dfd00cd161827e82d9db05d00554",
+  "worker": "pi-jmasseo-2",
+  "attempt": "at-059ef5f0",
+  "branch": "workq/wq-f8642afb/at-059ef5f0",
+  "expires_at": "2026-12-30T18:56:52Z",
+  "deadline": "2026-12-30T21:56:52Z",
+  "pr": null,
+  "reason": null,
+  "target": "main",
+  "worker_version": "0.2.0+55152ab",
+  "version_attempt": "at-059ef5f0"
+}
