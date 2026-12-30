@@ -621,7 +621,7 @@ class EndTest(SprintTest):
 
         code, out, err = self.workq("claim", "--worker", "eve")
         self.assertEqual((code, out), (3, ""))
-        self.assertIn("workq sprint end", err)
+        self.assertIn("The maintainer opens the next one, or runs `workq sprint end`", err)
 
         code, out, err = self.end()
         self.assertEqual((code, err), (0, ""))
