@@ -1,6 +1,6 @@
 {
   "task": "wq-0e3c06fb",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Project"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-0e3c06fb/at-5486a936",
   "expires_at": "2026-12-30T12:48:06Z",
   "deadline": "2026-12-31T00:42:04Z",
-  "pr": null,
+  "pr": 86,
   "reason": null,
   "target": "sprint/guests"
 }
