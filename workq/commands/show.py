@@ -1,6 +1,7 @@
 """`workq show`: look up finished tasks, or any one task, without changing anything."""
 import argparse
 import json
+import math
 import re
 import sys
 
@@ -8,6 +9,7 @@ from workq.claims import TIME_FORMAT, Queue
 from workq.commands import reporting_errors
 from workq.github import PullRequests
 from workq.showing import list_finished, show_task
+from workq.table import print_table
 from workq.tasks import shorten
 
 
@@ -24,12 +26,17 @@ def register(subparsers):
     parser.add_argument("--reverse", action="store_true",
                         help="list the oldest finished task first or, with an ID, the latest "
                              "attempt first")
-    parser.add_argument("--json", action="store_true", help="print the same facts as JSON")
-    parser.set_defaults(run=run)
+    form = parser.add_mutually_exclusive_group()
+    form.add_argument("--json", action="store_true", help="print the same facts as JSON")
+    form.add_argument("--table", action="store_true",
+                      help="print the list under a header, cut to the width of a terminal")
+    parser.set_defaults(run=run, parser=parser)
 
 
 @reporting_errors
 def run(args):
+    if args.task and args.table:
+        args.parser.error("--table is for the list and does not go with an ID")
     queue, pulls = Queue("."), PullRequests(".")
     if args.task:
         found = show_task(queue, pulls, args.task, reverse=args.reverse)
@@ -39,6 +46,8 @@ def run(args):
         print(json.dumps(found.to_data(), indent=2, ensure_ascii=False))
     elif args.task:
         _show_task(found)
+    elif args.table:
+        _show_table(found)
     else:
         _show_list(found)
     if found.github_error:
@@ -55,6 +64,16 @@ def _show_list(listing):
     for task in listing.tasks:
         print(f"{_date(task.merged_at)}  {_pr(task.pr):10}  {task.id or 'no ID':11}  "
               f"{task.worker or 'worker unknown'}  {shorten(task.text)}")
+
+
+def _show_table(listing):
+    if not listing.tasks:
+        print("no finished tasks")
+        return
+    print_table(("MERGED", "PR", "ID", "WORKER", "TASK"),
+                [(f"{task.merged_at:%Y-%m-%d}" if task.merged_at else "-", task.pr or "-",
+                  task.id or "-", task.worker or "-", shorten(task.text, math.inf))
+                 for task in listing.tasks], cut=("TASK",))
 
 
 def _show_task(task):

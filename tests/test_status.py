@@ -9,6 +9,7 @@ from tests.repos import git
 from tests.test_choosing import LONG_AGO
 from workq.github import PullRequests
 from workq.status import read_status
+from workq.table import display_width
 
 START = datetime(2026, 1, 5, 12, tzinfo=timezone.utc)
 
@@ -278,6 +279,88 @@ class OtherTargetTest(StatusTest):
         self.assertIn("merged into sprint/old", status.tasks[0].reason)
 
 
+class TableTest(StatusTest):
+    def table(self, width=None, code=0):
+        with mock.patch("workq.table.terminal_width", return_value=width):
+            result, out, _ = self.workq("status", "--table")
+        self.assertEqual(result, code)
+        return out
+
+    def rows(self, out):
+        """Return the header and the rows of the table, which is between blank lines."""
+        return out.split("\n\n")[1].splitlines()
+
+    def test_each_task_has_one_row(self):
+        long = "Read the \u6f22\u5b57 format. " + "Then write it. " * 20 + "End."
+        self.tasks("- [ ] New.", "- [ ] Running.", "- [ ] In review.", f"- [ ] {long}",
+                   "- [ ] Released.")
+        running, review = self.hold("Running."), self.hold("In review.", worker="\u6f22\u5b57")
+        self.write(self.hold("Released."), state="released", reason="Try again.")
+        self.push_result(running, datetime.now(timezone.utc) - timedelta(minutes=10, seconds=5))
+        git(self.repo, "push", "--quiet", "origin", f"HEAD:refs/heads/{review.branch}")
+        self.write(review, state="submitted", pr=5)
+        self.pulls((5, review.branch, "open"))
+        out = self.table()
+        header, *rows = self.rows(out)
+        self.assertTrue(out.startswith("target: trunk at "))
+        self.assertEqual(header.split(), ["STATE", "ID", "WORKER", "PUSHED", "PR", "TASK"])
+        cells = [[cell.strip() for cell in row.split("  ") if cell.strip()] for row in rows]
+        self.assertEqual(cells[:4], [
+            ["available", "-", "-", "-", "-", "New."],
+            ["claimed", running.task, "bob", "10m ago", "-", "Running."],
+            ["awaiting review", review.task, "\u6f22\u5b57", "10m ago", "5", "In review."],
+            ["available", "-", "-", "-", "-", long]])
+        self.assertEqual(display_width(rows[2][:rows[2].index("In review.")]),
+                         header.index("TASK"))
+        self.assertIn("notes:\n", out)
+        self.assertIn("released: Try again.", out)
+        self.assertNotIn("is submitted as", out)
+
+        rows = self.rows(self.table(width=90))[1:]
+        self.assertTrue(rows[3].endswith("..."))
+        self.assertTrue(all(display_width(row) <= 90 for row in rows))
+
+    def test_what_has_no_column_is_said_below(self):
+        self.tasks("- [ ] Twin.", "- [ ] Twin.", "- [ ] Paused.", "- [ ] Unrecorded.")
+        paused = self.write(self.hold("Paused."), state="paused", reason="Out of budget.")
+        unrecorded = self.hold("Unrecorded.")
+        lost = self.hold("Gone.")
+        self.pulls((3, unrecorded.branch, "open"))
+        out = self.table(width=60)
+        self.assertIn(f"\n  {paused.task} is paused: Out of budget.\n", out)
+        self.assertIn(f"\n  {unrecorded.task}: PR 3 is open but not recorded: running "
+                      "`workq submit` again will record it\n", out)
+        self.assertIn("\n  line 3: ", out)
+        self.assertIn(lost.task, out.split("for the maintainer to settle:")[1])
+
+    def test_other_targets_have_a_column(self):
+        self.tasks("- [ ] Old.", branch="sprint/old")
+        self.hold("Old.", target="sprint/old")
+        self.tasks("- [ ] New.")
+        self.assertEqual([row.split()[0] for row in self.rows(self.table())],
+                         ["TARGET", "trunk", "sprint/old"])
+        self.config('{"target": null}')
+        out = self.table()
+        self.assertIn("no work is offered", out)
+        self.assertEqual(len(self.rows(out)), 2)
+
+    def test_an_empty_list_has_no_header(self):
+        self.tasks("- [x] Done.")
+        self.assertEqual(self.table(), self.show())
+
+    def test_without_github_the_rest_is_shown_and_the_command_fails(self):
+        self.tasks("- [ ] New.", "- [ ] Expired.")
+        self.hold("Expired.", expired=True)
+        (self.bin / "gh.json").unlink()
+        code, out, err = self.workq("status", "--table")
+        self.assertEqual((code, len(self.rows(out))), (1, 3))
+        self.assertIn("gh auth login", err)
+
+    def test_it_does_not_go_with_json(self):
+        with self.assertRaises(SystemExit):
+            self.workq("status", "--table", "--json")
+
+
 class CommandTest(StatusTest):
     def test_json_has_every_fact(self):
         base = self.tasks("- [ ] Running.")
@@ -310,6 +393,7 @@ class CommandTest(StatusTest):
         before = everything()
         self.show()
         self.workq("status", "--json")
+        self.workq("status", "--table")
         self.assertEqual(everything(), before)
         self.assertTrue(all(call[:2] == ["pr", "list"] for call in self.gh_calls()))
 

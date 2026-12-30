@@ -2,6 +2,7 @@
 import json
 import sys
 import unittest
+from unittest import mock
 
 from tests import test_choosing
 from tests.repos import git, link_script
@@ -9,6 +10,7 @@ from tests.test_choosing import BASE
 from workq.claims import MAINTAINER
 from workq.github import PullRequests
 from workq.showing import list_finished, show_task
+from workq.table import display_width
 
 ID = "wq-0000000a"
 
@@ -327,6 +329,40 @@ class ShowTest(ShowingTest):
         self.tasks(f"- [ ] Later. <!-- workq:{ID} -->")
         self.config('{"target": null}')
         self.assertEqual(self.show(ID).state, "not offered")
+
+    def test_the_table_is_whole_in_a_pipe_and_cut_in_a_terminal(self):
+        self.tasks("- [ ] Unmerged.")
+        self.assertEqual(self.workq("show", "--table"), (0, "no finished tasks\n", ""))
+        long = "Read the \u6f22\u5b57 format. " + "Then write it. " * 20 + "End."
+        texts = {1: "One. - [ ] A step.", 2: long, 3: "Unmerged."}
+        claims = {number: self.submit(text, number) for number, text in texts.items()}
+        self.pulls((1, claims[1].branch, "merged", 8), (2, claims[2].branch, "merged", 9))
+        self.tasks("- [x] One.\n  - [x] A step.", f"- [x] {long}", "- [x] By hand.")
+        code, out, err = self.workq("show", "--table")
+        self.assertEqual((code, err), (0, ""))
+        header, second, first, by_hand = out.splitlines()
+        self.assertEqual(header.split(), ["MERGED", "PR", "ID", "WORKER", "TASK"])
+        self.assertEqual(second.split(maxsplit=4),
+                         ["2026-01-09", "2", claims[2].task, "bob", long])
+        self.assertEqual(first.split(maxsplit=4),
+                         ["2026-01-08", "1", claims[1].task, "bob", "One."])
+        self.assertEqual(by_hand.split(maxsplit=4), ["-", "-", "-", "-", "By hand."])
+        self.assertEqual({line.index(text) for line, text in (
+            (header, "TASK"), (second, "Read"), (first, "One."), (by_hand, "By hand."))},
+            {header.index("TASK")})
+        with mock.patch("workq.table.terminal_width", return_value=60):
+            out = self.workq("show", "--table", "--reverse")[1]
+        header, *rows = out.splitlines()
+        self.assertEqual([row.split()[1] for row in rows], ["1", "2", "-"])
+        self.assertTrue(rows[1].endswith("..."))
+        self.assertLessEqual(display_width(rows[1]), 60)
+
+    def test_the_table_goes_with_neither_an_id_nor_json(self):
+        for args in ((ID, "--table"), ("--table", "--json")):
+            with self.subTest(args), self.assertRaises(SystemExit) as refusal:
+                self.workq("show", *args)
+            self.assertEqual(refusal.exception.code, 2)
+        self.assertEqual(self.gh_calls(), [])
 
     def test_an_unknown_id_and_a_malformed_one_are_refused(self):
         self.tasks("- [ ] One.")

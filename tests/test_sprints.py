@@ -657,6 +657,34 @@ class ListTest(SprintTest):
             {"number": 20, "state": "closed", "merged_at": "2026-03-04T05:06:07Z"},
             {"number": 21, "state": "merged", "merged_at": "2026-03-04T05:06:07Z"}])
 
+    def test_the_table_has_every_sprint_and_what_the_list_says_besides(self):
+        self.three_sprints()
+        names = [f"sprint/{name}" for name in ("fourth", "third", "second", "first")]
+        for options, expected in (((), names), (("--reverse",), names[:1] + names[:0:-1])):
+            header, *rows, blank, counts = self.show("--table", *options).splitlines()
+            self.assertEqual([row.split()[1] for row in rows], expected)
+            self.assertEqual([row.split()[0] for row in rows], ["open", "past", "past", "past"])
+            self.assertEqual(blank, "")
+            self.assertRegex(counts, "^sprint/fourth: 2 available, .* 0 finished$")
+        self.assertIn("PR 20 closed without merging, PR 21 merged 2026-03-04", rows[1])
+        self.assertEqual(rows[1].index("PR 20"), header.index("PULL REQUESTS"))
+        with mock.patch("workq.table.terminal_width", return_value=60):
+            row = self.show("--table").splitlines()[4]
+        self.assertTrue(len(row) == 60 and row.endswith("..."), row)
+
+        claim = self.hold("One.", target="sprint/fourth")
+        self.assertEqual(self.close()[0], 3)
+        out = self.show("--table")
+        self.assertTrue(out.startswith("no sprint is open\n"))
+        self.assertRegex(out, r"\nclosing +sprint/fourth ")
+        self.assertIn(f"{claim.task}: claimed by bob until", out)
+        link_script(self.bin / "gh", "#!/bin/sh\necho offline >&2\nexit 1\n")
+        out = self.show("--table", code=1)
+        self.assertIn("pull request unknown", out)
+        self.assertIn("what it is waiting for is unknown", out)
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.workq("sprint", "--table", "--json")
+
     def test_unreadable_versions_of_the_config_are_passed_over(self):
         self.config("{")
         self.config("[]")
@@ -673,7 +701,7 @@ class ListTest(SprintTest):
                     git(self.repo, "status", "--porcelain=v2", "--branch"),
                     git(self.repo, "worktree", "list"))
         before = state()
-        for options in ((), ("--json",), ("--reverse",)):
+        for options in ((), ("--json",), ("--table",), ("--reverse",)):
             self.show(*options)
         self.assertEqual(state(), before)
 
@@ -693,7 +721,7 @@ class ListTest(SprintTest):
 
     def test_the_options_do_not_go_with_an_action(self):
         tip = self.tip()
-        for option in ("--json", "--reverse"):
+        for option in ("--json", "--table", "--reverse"):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 self.workq("sprint", option, "open", "second")
         self.assertEqual(self.tip(), tip)
@@ -707,6 +735,7 @@ class NoSprintTest(SprintTest):
                     self.config(config)
                 code, out, err = self.workq("sprint")
                 self.assertEqual((code, out, err), (0, "there has never been a sprint\n", ""))
+                self.assertEqual(self.workq("sprint", "--table"), (code, out, err))
                 data = json.loads(self.workq("sprint", "--json")[1])
                 self.assertEqual((data["open"], data["closing"], data["past"]), (None, None, []))
 
