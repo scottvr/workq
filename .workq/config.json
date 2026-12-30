@@ -1,3 +1,14 @@
 {
-  "target": "main"
+  "target": "main",
+  "holds": [
+    {
+      "task": null,
+      "heading": [
+        "Commands"
+      ],
+      "text": "(watch-feedback) Report review feedback in `workq watch`, as issue #117 asks. For the open pull request of every submitted attempt, print one line for each new conversation comment, inline review comment and formal review, also when the queue, the commits and the checks have not changed. With `--json`, the event has the task, attempt, worker ID, pull request number, author, the author's association with the repo as GitHub gives it, the kind of feedback, the state of a formal review, the time, GitHub's ID and the link. The association lets a reader tell a maintainer from a passer-by, because a lead often cannot formally request changes and writes an ordinary comment instead. An ordinary comment is never reported as a request for changes. Nothing is reported twice, and feedback written while GitHub could not be reached is reported once when it is back. Feedback from before `watch` started is left out, unless `--since TIME` asks for it. `watch` still changes nothing, and text from a comment cannot send control characters to the terminal. Keep the number of GitHub requests per look small, and say in the pull request how many there are with ten open pull requests.",
+      "for": "pgeorgopoulos",
+      "expires_at": "2026-12-31T16:26:00Z"
+    }
+  ]
 }
