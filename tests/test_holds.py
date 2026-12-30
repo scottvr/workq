@@ -44,6 +44,14 @@ class HoldTest(test_choosing.ChoosingTest):
         self.assertEqual(json.loads(out)["text"], "Held.")
         self.assertNotIn("holds", self.config())
 
+    def test_hold_reservation_beats_random_choice(self):
+        self.tasks("- [ ] Held.", "- [ ] Other.")
+        self.assertEqual(self.workq("hold", "Held", "--for", "alice")[0], 0)
+        with mock.patch.object(test_choosing.choosing.secrets, "choice",
+                               side_effect=lambda choices: choices[-1]):
+            _, claim = test_choosing.choosing.claim_task(self.repo, "alice")
+        self.assertEqual(claim.text, "Held.")
+
     def test_a_hold_matches_names_with_a_dash_and_nothing_else(self):
         self.tasks("- [ ] Held.")
         self.workq("hold", "Held", "--for", "alice")

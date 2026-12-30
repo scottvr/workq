@@ -2,7 +2,7 @@
 
 Draft. This covers setting up a repo for workq and working its queue with agents that you start yourself. The section on running `workq worker` will be written when that command exists.
 
-workq is still being built, without versioned releases, and may change underneath you. The [README](../../README.md) says what to expect. Use a new or throwaway repo the first time.
+workq is still being built. Until version 1.0.0, commands and file formats may change from one release to the next, and the [changelog](../../CHANGELOG.md) says how. The [README](../../README.md) says what to expect. Use a new or throwaway repo the first time.
 
 You need a GitHub repo and:
 
@@ -36,7 +36,7 @@ workq --help
 
 Or use `pip install git+https://github.com/scottvr/workq` in a virtual environment, and start your agent from a shell where it is active, so that workers find the `workq` command.
 
-To update, run `uv tool install --reinstall git+https://github.com/scottvr/workq`. Then run `workq init` in your repo again. It changes no file that is already there, but it says which of them differ from the new version. `CLAIMS.md` and `BOOTSTRAP.md` change along with the commands, so replace those with the new ones from [docs](https://github.com/scottvr/workq/tree/main/docs), through a pull request. Update between tasks, not while a worker is running.
+To update, run `uv tool install --reinstall git+https://github.com/scottvr/workq`, or `pip install --force-reinstall git+https://github.com/scottvr/workq` if you used pip. Then run `workq init` in your repo again. It changes no file that is already there, but it says which of them differ from the new version. `CLAIMS.md` and `BOOTSTRAP.md` change along with the commands, so replace those with the new ones from [docs](https://github.com/scottvr/workq/tree/main/docs), through a pull request. Update between tasks, not while a worker is running.
 
 ## 1. Set up the repo
 

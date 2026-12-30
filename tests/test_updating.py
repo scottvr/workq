@@ -49,7 +49,7 @@ class UpdateCheckTest(unittest.TestCase):
                 "commit", "--quiet", "--allow-empty", "-m", "Own work")
         return local, commit
 
-    def installed(self, commit, *, direct=True):
+    def installed(self, commit, *, direct=True, installer=None):
         """Make an installed-looking package tree, with direct_url.json unless not `direct`."""
         site = self.root / "site-packages"
         package = site / "workq"
@@ -57,6 +57,8 @@ class UpdateCheckTest(unittest.TestCase):
         (package / "updating.py").write_text("")
         info = site / "workq-0.0.1.dist-info"
         info.mkdir()
+        if installer:
+            (info / "INSTALLER").write_text(installer + "\n")
         if direct:
             (info / "direct_url.json").write_text(json.dumps({
                 "url": self.remote.as_uri(),
@@ -94,6 +96,19 @@ class UpdateCheckTest(unittest.TestCase):
         self.assertIn("uv tool install --reinstall git+", message)
         self.assertIn(self.remote.as_uri(), message)
         self.assertIn("behind its remote", message)
+
+    def test_a_copy_installed_with_pip_is_told_to_use_pip(self):
+        _, commit = self.clone()
+        self.advance_remote()
+        message = self.check(self.installed(commit, installer="pip"))
+        self.assertIn(f"`pip install --force-reinstall git+{self.remote.as_uri()}`", message)
+        self.assertNotIn("uv", message.split("git+")[0])
+
+    def test_a_copy_installed_with_uv_is_told_to_use_uv(self):
+        _, commit = self.clone()
+        self.advance_remote()
+        message = self.check(self.installed(commit, installer="uv"))
+        self.assertIn("uv tool install --reinstall git+", message)
 
     def test_an_installed_copy_up_to_date_is_silent(self):
         _, commit = self.clone()
