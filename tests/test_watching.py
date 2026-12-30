@@ -478,8 +478,9 @@ class WatchTest(test_choosing.ChoosingTest):
         code, out, err = self.watch(Clock(interrupt=2), "--json", "--since",
                                     "2026-01-05T11:00:00Z")
         self.assertEqual([item["id"] for item in self.feedback(out)], [1, 2])
-        with self.assertRaises(SystemExit):
-            self.watch(Clock(interrupt=2), "--since", "yesterday")
+        for bad in ("yesterday", "0001-01-01T00:00:00+14:00"):
+            with self.subTest(bad), self.assertRaises(SystemExit):
+                self.watch(Clock(interrupt=2), "--since", bad)
 
     def test_feedback_written_during_an_outage_is_reported_once_afterwards(self):
         self.tasks("- [ ] One.")
@@ -514,12 +515,17 @@ class WatchTest(test_choosing.ChoosingTest):
             self.set_pr(7, review_records=[])
             self.set_pr(8, state="MERGED", mergedAt="2026-01-05T12:00:40Z")
 
-        clock = Clock({1: write}, interrupt=3)
+        def listed():
+            self.set_pr(7, review_records=[{
+                "node_id": "PRR_4", "id": 4,
+                "html_url": "https://example.test/pull/7#pullrequestreview-4"}])
+
+        clock = Clock({1: write, 2: listed}, interrupt=4)
         code, out, err = self.watch(clock, "--json")
         events = [json.loads(line)["event"] for line in self.lines(out)]
         self.assertIn("merged", events)
         self.assertNotIn("outage", events)
-        self.assertEqual(self.feedback(out), [])
+        self.assertEqual([item["id"] for item in self.feedback(out)], [4])
 
     def test_feedback_cannot_send_control_characters(self):
         self.tasks("- [ ] One.")
