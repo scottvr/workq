@@ -1,0 +1,17 @@
+{
+  "task": "wq-1e6aa535",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Do not take back a failed task. A worker that keeps going can claim the same task again after it paused it, or after `workq reject` sent its result back, and fail again the same way. When `workq claim` picks at random, it skips a task if this worker ID paused or was rejected on an earlier attempt at it, and lists that as the reason. Other workers can still take it. The worker can still get it by naming it, as when the maintainer has changed something and wants it tried again. An attempt that only expired does not count. This is read from the history of the claim record and stores nothing new. Update `docs/CLAIMS.md`, and \"Keep going\" in `docs/BOOTSTRAP.md`. Tests cover a paused, a rejected and an expired attempt, another worker, and naming the task. Needs: choose-task",
+  "base": "204564a652a0fcaf3a64b3e85a1fe0b538750dc0",
+  "worker": "pi-jmasseo",
+  "attempt": "at-7f90d24c",
+  "branch": "workq/wq-1e6aa535/at-7f90d24c",
+  "expires_at": "2026-12-30T01:30:14Z",
+  "deadline": "2026-12-30T04:30:14Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/guests"
+}
