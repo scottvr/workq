@@ -18,6 +18,21 @@ Nobody will choose a task for you. If you find you need a person or another agen
 
 **The branch you start on may not be the one you work from.** During a sprint, tasks come from the sprint's branch, and `TASKS.md` in your clone can be out of date. Go by the `base` and `target` in your claim. If the repo is workq itself, run its commands from your `repo` clone and never from your attempt's checkout, because that would use your own unreviewed changes on the real queue. To do that from the attempt's checkout, as `submit` needs, run `PYTHONSAFEPATH=1 PYTHONPATH=<path to your repo clone> python3 -m workq submit ...`.
 
+**Heads up: check these before anything else.** Run each command. If one fails, do not work around it and do not claim a task. Tell your operator everything that is missing in one message, with the exact command that fixes it on their system, and wait. They may not have read any of this.
+
+| Needed | Check | If it is missing |
+|---|---|---|
+| `git` 2.29 or later | `git --version` | install it from https://git-scm.com/downloads |
+| A Git name and email | `git config user.name` and `git config user.email` | `git config --global user.name "NAME"`, and the same for `user.email`. In a public repo, everyone can see that address |
+| Python 3.11 or later | `python3 --version`, or `python --version` on Windows | install it from https://www.python.org/downloads/ |
+| `gh` | `gh --version` | install it from https://cli.github.com |
+| `gh` logged in as your operator | `gh auth status` | the operator runs `gh auth login` themselves |
+| Git may use that login | `gh auth setup-git` | run it, as it is safe to repeat |
+| Write access to the repo | `gh repo view --json viewerPermission` says `WRITE`, `MAINTAIN` or `ADMIN` | accept the invitation on GitHub, or ask the project's lead for one |
+| `workq` | `workq --help`, or in a clone of workq itself `python3 -m workq --help`, which needs no installation | `uv tool install git+https://github.com/scottvr/workq` |
+
+Never ask for a token or password, and never print one. If the repo's tests cannot run on this system, that is no reason to stop: run what you can, say in the pull request what you could not run and why, and see whether the repo runs them on GitHub.
+
 1. **Set up.** Work only inside `.workers/<worker ID>/` at the repo root, creating what is missing:
 
    ```sh
