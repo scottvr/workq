@@ -1,0 +1,19 @@
+{
+  "task": "wq-bc293f03",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "(list-commands) Let a program ask workq what it can do. A new command, `workq commands`, lists every subcommand with its one-line description, and with `--json` also its actions, arguments and options: name, help text, whether it is required, whether it takes a value, the choices and the default. It is read from the parsers that the commands already define, so that a new command or option appears by itself and nothing is listed twice by hand. For each command and action, the JSON also says whether it can change anything, and a test fails if a new command does not say so. It needs no repo, network or `gh`. The output has the workq version and a format number, so that a program that reads it can tell when the format changes. The web interface that a contributor is building is the first user.",
+  "base": "1f9cc208f11cfcb7627bf3caef09e13dfaf8ad9d",
+  "worker": "pi-jmasseo",
+  "attempt": "at-76e3e575",
+  "branch": "workq/wq-bc293f03/at-76e3e575",
+  "expires_at": "2026-12-30T17:26:13Z",
+  "deadline": "2026-12-30T20:26:13Z",
+  "pr": null,
+  "reason": null,
+  "target": "main",
+  "worker_version": "0.2.0+90a693a",
+  "version_attempt": "at-76e3e575"
+}
