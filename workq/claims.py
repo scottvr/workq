@@ -46,6 +46,10 @@ class GitError(ClaimsError):
     """A Git command failed for a reason other than a lost race."""
 
 
+class PushRefused(GitError):
+    """The remote can be reached but did not take the push, for a reason other than a lost race."""
+
+
 class LostRace(ClaimsError):
     """Somebody else changed the queue first. Load it again and decide again.
 
@@ -178,6 +182,10 @@ class Queue:
         self.repo = os.fspath(repo)
         self.remote = remote
         self.branch = branch
+
+    def check_clone(self):
+        """Raise GitError unless this is a clone with the remote. Nothing is fetched."""
+        self._git("remote", "get-url", self.remote)
 
     def load(self):
         """Fetch the queue branch and return its records."""
@@ -436,7 +444,7 @@ class Queue:
             if not self._contains(tip, commit):
                 if tip != snapshot.tip:
                     raise LostRace(f"the queue changed before {changed} could be updated")
-                raise GitError(push_error(self.repo, self.remote, _text(pushed.stderr)))
+                raise PushRefused(push_error(self.repo, self.remote, _text(pushed.stderr)))
 
     def _records(self, tip):
         """Yield the path and bytes of each record, in two Git calls however many there are."""
