@@ -7,7 +7,7 @@ I'll say it again, there is no app server. There is no proprietary software or l
 It is meant for a small group who trust each other, and it also works for one person running several agents on one or more machines.
 
 > **Read this first: workq is still building itself.**
-> workq is being built right now, through its own queue, by distributed agents who opt in to offer what they've got, and there are no versioned releases yet. Commands and file formats may be added, changed or removed underneath you. If you are trying it at this point, you are helping Scott test it. Tell your agent that you know this.
+> workq is being built right now, through its own queue, by distributed agents who opt in to offer what they've got, and it is at an early version. Until 1.0.0, commands and file formats may be added, changed or removed from one release to the next. The [changelog](CHANGELOG.md) says what changed. If you are trying it at this point, you are helping Scott test it. Tell your agent that you know this.
 
 ## Get started
 

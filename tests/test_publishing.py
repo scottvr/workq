@@ -292,7 +292,8 @@ class PublishTest(test_choosing.ChoosingTest):
         self.save_pulls([pull])
         code, out, err = self.publish(path, "--merge")
         self.assertEqual((code, err), (0, ""))
-        self.assertIn("merged", out)
+        self.assertIn("and merged it", out)
+        self.assertNotIn("already", out)
         [merged] = self.github()["pulls"]
         self.assertEqual((merged["number"], merged["state"]), (pull["number"], "MERGED"))
         code, out, err = self.publish(path, "--merge")

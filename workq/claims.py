@@ -182,6 +182,101 @@ class Snapshot:
         return claim
 
 
+def parse_record(path, content):
+    """Read the claim record at `path` from its bytes, or raise ClaimsError naming the path."""
+    try:
+        claim = Claim.from_json(content.decode())
+        if path != _path(claim.task):
+            raise ValueError(f"it is the record of {claim.task}")
+    except ValueError as error:
+        raise ClaimsError(f"bad claim record {path}: {error}") from error
+    return claim
+
+
+def claim_record(snapshot, heading, text, base, worker, *, task=None, lease=DEFAULT_LEASE,
+                 deadline=DEFAULT_DEADLINE, take_expired=False, target=None, now=None,
+                 worker_version=None):
+    """Return the record for a new claim on `snapshot`, or raise why it may not be taken."""
+    now = _utc(now)
+    if task is not None and not _TASK_ID.fullmatch(task):
+        raise ValueError(f"not a task ID: {task!r}")
+    if not _COMMIT_ID.fullmatch(base):
+        raise ValueError(f"not a full commit SHA: {base!r}")
+    held = snapshot.find(heading, text, task)
+    if held is not None:
+        if held.state in ("submitted", "paused"):
+            raise NotAvailable(f"{held.task} is {held.state}")
+        if held.state == "claimed" and not held.expired(now):
+            raise NotAvailable(f"{held.task} is claimed by {held.worker}")
+        if held.state == "claimed" and not take_expired:
+            raise NotAvailable(f"{held.task} has an expired claim by {held.worker}; "
+                               "check it for an open pull request before taking it")
+        task = held.task
+    elif task is None:
+        task = _new_id("wq")
+        while task in snapshot.claims:
+            task = _new_id("wq")
+    attempt = _new_id("at")
+    return Claim(task=task, state="claimed", heading=tuple(heading), text=text, base=base,
+                 worker=worker, attempt=attempt, branch=f"workq/{task}/{attempt}",
+                 expires_at=now + min(lease, deadline), deadline=now + deadline, target=target,
+                 worker_version=worker_version,
+                 version_attempt=attempt if worker_version is not None else None,
+                 unknown=held.unknown if held is not None else {})
+
+
+def renewal(snapshot, task, attempt, *, lease=DEFAULT_LEASE, now=None, worker_version=None):
+    """Return the record after renewing `task`, or raise why it may not be renewed."""
+    now = _utc(now)
+    claim = snapshot.held(task, attempt)
+    expires_at = now + lease
+    if claim.deadline is not None:
+        if now >= claim.deadline:
+            raise DeadlinePassed(f"{attempt} had until {claim.deadline.strftime(TIME_FORMAT)} "
+                                 f"to finish {task}")
+        expires_at = min(expires_at, claim.deadline)
+    changes = {"expires_at": expires_at}
+    if worker_version is not None:
+        changes.update(worker_version=worker_version, version_attempt=claim.attempt)
+    return replace(claim, **changes)
+
+
+def submission(snapshot, task, attempt, pr, *, worker_version=None):
+    """Return the record after submitting `task` as PR `pr`, or raise why it may not be."""
+    if type(pr) is not int or pr < 1:
+        raise ValueError(f"not a pull request number: {pr!r}")
+    claim = snapshot.held(task, attempt)
+    changes = {"state": "submitted", "pr": pr, "reason": None}
+    if worker_version is not None:
+        changes.update(worker_version=worker_version, version_attempt=claim.attempt)
+    return replace(claim, **changes)
+
+
+def stopped_record(claim, state, reason, *, worker_version=None):
+    """Return `claim` after pausing or releasing it."""
+    if state not in ("paused", "released"):
+        raise ValueError(f"unknown stop state {state!r}")
+    changes = {"state": state, "reason": reason}
+    if worker_version is not None:
+        changes.update(worker_version=worker_version, version_attempt=claim.attempt)
+    return replace(claim, **changes)
+
+
+def stopping(snapshot, task, attempt, state, reason, *, worker_version=None):
+    """Return the record after pausing or releasing `task`, or raise why it may not be."""
+    return stopped_record(snapshot.held(task, attempt), state, reason,
+                          worker_version=worker_version)
+
+
+def rejection(snapshot, task, attempt, pr, reason, *, pause=False):
+    """Return the record after rejecting submitted PR `pr`, or raise why it may not be."""
+    claim = snapshot.claims.get(task)
+    if claim is None or (claim.attempt, claim.state, claim.pr) != (attempt, "submitted", pr):
+        raise NotOwner(f"{task} is no longer submitted as PR {pr} by {attempt}; "
+                       "its record was not changed")
+    return stopped_record(claim, "paused" if pause else "released", reason)
+
+
 class Queue:
     """The queue branch of `remote`, reached through the local clone at `repo`."""
 
@@ -199,12 +294,7 @@ class Queue:
         tip = self._fetch(self.branch, _FETCHED_REF)
         claims = {}
         for path, content in self._records(tip):
-            try:
-                claim = Claim.from_json(content.decode())
-                if path != _path(claim.task):
-                    raise ValueError(f"it is the record of {claim.task}")
-            except ValueError as error:
-                raise ClaimsError(f"bad claim record {path}: {error}") from error
+            claim = parse_record(path, content)
             claims[claim.task] = claim
         return Snapshot(tip, claims)
 
@@ -349,32 +439,9 @@ class Queue:
         from an earlier attempt still reserves the task and only the caller can look for one.
         Raises LostRace if the queue has changed since the snapshot. Do no work until this returns.
         """
-        now = _utc(now)
-        if task is not None and not _TASK_ID.fullmatch(task):
-            raise ValueError(f"not a task ID: {task!r}")
-        if not _COMMIT_ID.fullmatch(base):
-            raise ValueError(f"not a full commit SHA: {base!r}")
-        held = snapshot.find(heading, text, task)
-        if held is not None:
-            if held.state in ("submitted", "paused"):
-                raise NotAvailable(f"{held.task} is {held.state}")
-            if held.state == "claimed" and not held.expired(now):
-                raise NotAvailable(f"{held.task} is claimed by {held.worker}")
-            if held.state == "claimed" and not take_expired:
-                raise NotAvailable(f"{held.task} has an expired claim by {held.worker}; "
-                                   "check it for an open pull request before taking it")
-            task = held.task
-        elif task is None:
-            task = _new_id("wq")
-            while task in snapshot.claims:
-                task = _new_id("wq")
-        attempt = _new_id("at")
-        claim = Claim(task=task, state="claimed", heading=tuple(heading), text=text, base=base,
-                      worker=worker, attempt=attempt, branch=f"workq/{task}/{attempt}",
-                      expires_at=now + min(lease, deadline), deadline=now + deadline, target=target,
-                      worker_version=worker_version,
-                      version_attempt=attempt if worker_version is not None else None,
-                      unknown=held.unknown if held is not None else {})
+        claim = claim_record(snapshot, heading, text, base, worker, task=task, lease=lease,
+                             deadline=deadline, take_expired=take_expired, target=target, now=now,
+                             worker_version=worker_version)
         extra = {}
         if change_config is not None:
             config = self.config(snapshot)
@@ -382,7 +449,7 @@ class Queue:
                 updated = change_config(config)
                 if updated != config:
                     extra[CONFIG] = json.dumps(updated, indent=2, ensure_ascii=False) + "\n"
-        message = f"Claim {task} for {worker} ({attempt})"
+        message = f"Claim {claim.task} for {claim.worker} ({claim.attempt})"
         if extra:
             return self._publish(snapshot, claim, message, extra)
         return self._publish(snapshot, claim, message)
@@ -394,29 +461,19 @@ class Queue:
         the deadline is reached. After LostRace, call this again: it checks ownership afresh.
         """
         now = _utc(now)
-        snapshot, claim = self._held(task, attempt)
-        expires_at = now + lease
-        if claim.deadline is not None:
-            if now >= claim.deadline:
-                raise DeadlinePassed(f"{attempt} had until {claim.deadline.strftime(TIME_FORMAT)} "
-                                     f"to finish {task}")
-            expires_at = min(expires_at, claim.deadline)
-        changes = {"expires_at": expires_at}
-        if worker_version is not None:
-            changes.update(worker_version=worker_version, version_attempt=claim.attempt)
-        return self._publish(snapshot, replace(claim, **changes),
+        snapshot = self.load()
+        claim = renewal(snapshot, task, attempt, lease=lease, now=now,
+                        worker_version=worker_version)
+        return self._publish(snapshot, claim,
                              f"Renew {task} for {claim.worker} ({claim.attempt})")
 
     def submit(self, task, attempt, pr, *, worker_version=None):
         """Record the pull request that delivers the task, even if the deadline has passed."""
         if type(pr) is not int or pr < 1:
             raise ValueError(f"not a pull request number: {pr!r}")
-        snapshot, claim = self._held(task, attempt)
-        changes = {"state": "submitted", "pr": pr, "reason": None}
-        if worker_version is not None:
-            changes.update(worker_version=worker_version, version_attempt=claim.attempt)
-        return self._publish(snapshot, replace(claim, **changes),
-                             f"Submit {task} as PR {pr} ({claim.attempt})")
+        snapshot = self.load()
+        claim = submission(snapshot, task, attempt, pr, worker_version=worker_version)
+        return self._publish(snapshot, claim, f"Submit {task} as PR {pr} ({claim.attempt})")
 
     def pause(self, task, attempt, reason, *, worker_version=None):
         """Stop a task until the maintainer releases it. `attempt` may be MAINTAINER."""
@@ -433,29 +490,18 @@ class Queue:
         after LostRace it can be called again.
         """
         snapshot = self.load()
-        claim = snapshot.claims.get(task)
-        if claim is None or (claim.attempt, claim.state, claim.pr) != (attempt, "submitted", pr):
-            raise NotOwner(f"{task} is no longer submitted as PR {pr} by {attempt}; "
-                           "its record was not changed")
-        return self._stopped(snapshot, claim, "paused" if pause else "released", reason)
+        claim = rejection(snapshot, task, attempt, pr, reason, pause=pause)
+        verb = {"paused": "Pause", "released": "Release"}[claim.state]
+        return self._publish(snapshot, claim, f"{verb} {claim.task} ({claim.attempt})")
 
     def _stop(self, task, attempt, state, reason, worker_version=None):
         if attempt is MAINTAINER:
             worker_version = None
-        return self._stopped(*self._held(task, attempt), state, reason, worker_version)
-
-    def _stopped(self, snapshot, claim, state, reason, worker_version=None):
-        verb = {"paused": "Pause", "released": "Release"}[state]
-        changes = {"state": state, "reason": reason}
-        if worker_version is not None:
-            changes.update(worker_version=worker_version, version_attempt=claim.attempt)
-        return self._publish(snapshot, replace(claim, **changes),
-                             f"{verb} {claim.task} ({claim.attempt})")
-
-    def _held(self, task, attempt):
-        """Fetch, and return the snapshot and record if `attempt` may change the task."""
         snapshot = self.load()
-        return snapshot, snapshot.held(task, attempt)
+        claim = stopping(snapshot, task, attempt, state, reason,
+                         worker_version=worker_version)
+        verb = {"paused": "Pause", "released": "Release"}[claim.state]
+        return self._publish(snapshot, claim, f"{verb} {claim.task} ({claim.attempt})")
 
     def _publish(self, snapshot, claim, message, extra=None):
         """Push one commit that writes one record on top of the snapshot, or raise."""

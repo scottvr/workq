@@ -8,7 +8,7 @@ from unittest import mock
 
 from tests import test_choosing, test_showing, test_submitting
 from tests.repos import commit_file, git, init_bare
-from workq import versioning
+from workq import __version__ as BASE, versioning
 
 
 class VersionTest(unittest.TestCase):
@@ -37,7 +37,7 @@ class VersionTest(unittest.TestCase):
         package.mkdir(parents=True, exist_ok=True)
         module = package / "versioning.py"
         module.write_text("")
-        info = site / "workq-0.0.1.dist-info"
+        info = site / f"workq-{BASE}.dist-info"
         info.mkdir(exist_ok=True)
         (info / "direct_url.json").write_text(json.dumps({
             "url": "https://example.invalid/workq.git",
@@ -47,12 +47,12 @@ class VersionTest(unittest.TestCase):
     def test_a_clone_reports_its_short_commit_and_dirty_state(self):
         root, module = self.clone()
         short = git(root, "rev-parse", "--short=7", "HEAD")
-        self.assertEqual(versioning.current_version(module), f"0.0.1+{short}")
+        self.assertEqual(versioning.current_version(module), f"{BASE}+{short}")
         (root / "tracked.txt").write_text("two\n")
-        self.assertEqual(versioning.current_version(module), f"0.0.1+{short}.dirty")
+        self.assertEqual(versioning.current_version(module), f"{BASE}+{short}.dirty")
         git(root, "checkout", "--quiet", "--", "tracked.txt")
         (root / "untracked.txt").write_text("new\n")
-        self.assertEqual(versioning.current_version(module), f"0.0.1+{short}")
+        self.assertEqual(versioning.current_version(module), f"{BASE}+{short}")
 
     def test_finding_a_clone_version_uses_at_most_two_local_git_commands(self):
         root, module = self.clone()
@@ -65,7 +65,7 @@ class VersionTest(unittest.TestCase):
 
         with mock.patch.object(versioning, "_run_git", side_effect=counted):
             label = versioning.current_version(module)
-        self.assertTrue(label.startswith("0.0.1+"))
+        self.assertTrue(label.startswith(f"{BASE}+"))
         self.assertLessEqual(len(calls), 2)
         for args in calls:
             self.assertFalse(any(word in args for word in ("fetch", "ls-remote", "push")))
@@ -76,20 +76,20 @@ class VersionTest(unittest.TestCase):
         with mock.patch.object(versioning, "_run_git",
                                side_effect=AssertionError("git was started")):
             label = versioning.current_version(module)
-        self.assertEqual(label, "0.0.1+0123456")
+        self.assertEqual(label, f"{BASE}+0123456")
 
     def test_an_unknown_copy_is_unknown_and_never_fails(self):
         package = self.root / "empty" / "workq" / "versioning.py"
         package.parent.mkdir(parents=True)
         package.write_text("")
-        self.assertEqual(versioning.current_version(package), "0.0.1+unknown")
+        self.assertEqual(versioning.current_version(package), f"{BASE}+unknown")
         with mock.patch.object(versioning, "_run_git", side_effect=OSError("no git")):
-            self.assertEqual(versioning.current_version(package), "0.0.1+unknown")
+            self.assertEqual(versioning.current_version(package), f"{BASE}+unknown")
 
     def test_commit_of_reads_valid_labels(self):
-        self.assertEqual(versioning.commit_of("0.0.1+ABCDEF1"), "abcdef1")
-        self.assertEqual(versioning.commit_of("0.0.1+abcdef1.dirty"), "abcdef1")
-        self.assertIsNone(versioning.commit_of("0.0.1+unknown"))
+        self.assertEqual(versioning.commit_of(f"{BASE}+ABCDEF1"), "abcdef1")
+        self.assertEqual(versioning.commit_of(f"{BASE}+abcdef1.dirty"), "abcdef1")
+        self.assertIsNone(versioning.commit_of(f"{BASE}+unknown"))
         self.assertIsNone(versioning.commit_of(None))
 
     def test_behind_main_checks_workq_commits_the_clone_knows(self):
@@ -99,62 +99,62 @@ class VersionTest(unittest.TestCase):
         local = self.root / "local"
         subprocess.run(["git", "clone", "--quiet", str(remote), str(local)], check=True)
         module = local / "workq" / "versioning.py"
-        label = f"0.0.1+{first[:7]}"
+        label = f"{BASE}+{first[:7]}"
         versioning.clear_cache()
         self.assertFalse(versioning.behind_main(label, module))
 
         second = commit_file(remote, "main", "workq/x.py", "two\n")
         git(local, "fetch", "--quiet", "origin")
         versioning.clear_cache()
-        self.assertTrue(versioning.behind_main(f"0.0.1+{first[:7]}", module))
+        self.assertTrue(versioning.behind_main(f"{BASE}+{first[:7]}", module))
         versioning.clear_cache()
-        self.assertFalse(versioning.behind_main(f"0.0.1+{second[:7]}", module))
+        self.assertFalse(versioning.behind_main(f"{BASE}+{second[:7]}", module))
 
         commit_file(remote, "main", "docs/note", "not workq code\n")
         git(local, "fetch", "--quiet", "origin")
         versioning.clear_cache()
-        self.assertFalse(versioning.behind_main(f"0.0.1+{second[:7]}", module))
+        self.assertFalse(versioning.behind_main(f"{BASE}+{second[:7]}", module))
         versioning.clear_cache()
-        self.assertFalse(versioning.behind_main("0.0.1+deadbee", module))
+        self.assertFalse(versioning.behind_main(f"{BASE}+deadbee", module))
         versioning.clear_cache()
-        self.assertFalse(versioning.behind_main("0.0.1+unknown", module))
+        self.assertFalse(versioning.behind_main(f"{BASE}+unknown", module))
 
 
 class VersionDisplayTest(test_showing.ShowingTest):
     def test_status_and_show_print_version_behind_main_and_not_reported(self):
         self.tasks("- [ ] One.", "- [ ] Two.")
         one = self.hold("One.")
-        one = self.write(one, worker_version="0.0.1+abcdef1",
+        one = self.write(one, worker_version=f"{BASE}+abcdef1",
                          version_attempt=one.attempt)
         two = self.hold("Two.")
 
         def behind(label, *args, **kwargs):
-            return label == "0.0.1+abcdef1"
+            return label == f"{BASE}+abcdef1"
 
         with mock.patch.object(versioning, "behind_main", side_effect=behind):
             code, out, err = self.workq("status")
         self.assertEqual((code, err), (0, ""))
-        self.assertIn(f"worker: bob ({one.attempt}) 0.0.1+abcdef1 (behind main)", out)
+        self.assertIn(f"worker: bob ({one.attempt}) {BASE}+abcdef1 (behind main)", out)
         self.assertIn(f"worker: bob ({two.attempt}) not reported", out)
         with mock.patch.object(versioning, "behind_main", side_effect=behind):
             data = json.loads(self.workq("status", "--json")[1])
         claims = {entry["task"]: entry["claim"] for entry in data["tasks"]}
         self.assertEqual((claims[one.task]["worker_version"], claims[one.task]["version"],
                           claims[one.task]["behind_main"]),
-                         ("0.0.1+abcdef1", "0.0.1+abcdef1", True))
+                         (f"{BASE}+abcdef1", f"{BASE}+abcdef1", True))
         self.assertEqual((claims[two.task]["worker_version"], claims[two.task]["version"],
                           claims[two.task]["behind_main"]),
                          (None, None, False))
         with mock.patch.object(versioning, "behind_main", side_effect=behind):
             code, table, err = self.workq("status", "--table")
         self.assertEqual((code, err), (0, ""))
-        self.assertIn("bob 0.0.1+abcdef1 (behind main)", table)
+        self.assertIn(f"bob {BASE}+abcdef1 (behind main)", table)
         self.assertIn("bob not reported", table)
 
         with mock.patch.object(versioning, "behind_main", side_effect=behind):
             code, out, err = self.workq("show", one.task)
         self.assertEqual((code, err), (0, ""))
-        self.assertIn(f"by bob 0.0.1+abcdef1 (behind main)", out)
+        self.assertIn(f"by bob {BASE}+abcdef1 (behind main)", out)
         with mock.patch.object(versioning, "behind_main", side_effect=behind):
             code, out, err = self.workq("show", two.task)
         self.assertEqual((code, err), (0, ""))
@@ -164,147 +164,147 @@ class VersionDisplayTest(test_showing.ShowingTest):
         attempt = data["attempts"][-1]
         self.assertEqual((attempt["worker_version"], attempt["version"],
                           attempt["behind_main"]),
-                         ("0.0.1+abcdef1", "0.0.1+abcdef1", True))
+                         (f"{BASE}+abcdef1", f"{BASE}+abcdef1", True))
 
     def test_a_version_of_another_attempt_counts_as_unknown(self):
         self.tasks("- [ ] One.")
         claim = self.hold("One.")
-        claim = self.write(claim, worker_version="0.0.1+abcdef1",
+        claim = self.write(claim, worker_version=f"{BASE}+abcdef1",
                            version_attempt="at-00000000")
         with mock.patch.object(versioning, "behind_main", side_effect=AssertionError):
             code, out, err = self.workq("status")
         self.assertEqual((code, err), (0, ""))
-        self.assertIn(f"worker: bob ({claim.attempt}) 0.0.1+unknown", out)
-        self.assertNotIn("0.0.1+abcdef1", out)
+        self.assertIn(f"worker: bob ({claim.attempt}) {BASE}+unknown", out)
+        self.assertNotIn(f"{BASE}+abcdef1", out)
         data = json.loads(self.workq("status", "--json")[1])
         stored = data["tasks"][0]["claim"]
         self.assertEqual((stored["worker_version"], stored["version"],
                           stored["behind_main"]),
-                         ("0.0.1+abcdef1", "0.0.1+unknown", False))
+                         (f"{BASE}+abcdef1", f"{BASE}+unknown", False))
         with mock.patch.object(versioning, "behind_main", side_effect=AssertionError):
             code, out, err = self.workq("show", claim.task)
         self.assertEqual((code, err), (0, ""))
-        self.assertIn(f"by bob 0.0.1+unknown", out)
-        self.assertNotIn("0.0.1+abcdef1", out)
+        self.assertIn(f"by bob {BASE}+unknown", out)
+        self.assertNotIn(f"{BASE}+abcdef1", out)
 
 
 class ShowingVersionTest(test_showing.ShowingTest):
     def test_show_list_and_finished_task_print_the_version(self):
         claim = self.submit("One.", 1)
-        claim = self.write(claim, worker_version="0.0.1+abcdef1",
+        claim = self.write(claim, worker_version=f"{BASE}+abcdef1",
                            version_attempt=claim.attempt)
         self.pulls((1, claim.branch, "merged", 9))
         self.tasks(f"- [x] One. <!-- workq:{claim.task} -->")
         with mock.patch.object(versioning, "behind_main", return_value=True):
             code, out, err = self.workq("show")
             self.assertEqual((code, err), (0, ""))
-            self.assertIn("bob 0.0.1+abcdef1 (behind main)", out)
+            self.assertIn(f"bob {BASE}+abcdef1 (behind main)", out)
             code, out, err = self.workq("show", claim.task)
-            self.assertIn("PR 1, 2026-01-09, bob 0.0.1+abcdef1 (behind main)", out)
+            self.assertIn(f"PR 1, 2026-01-09, bob {BASE}+abcdef1 (behind main)", out)
             data = json.loads(self.workq("show", "--json")[1])
             self.assertEqual((data["tasks"][0]["version"], data["tasks"][0]["behind_main"]),
-                             ("0.0.1+abcdef1", True))
+                             (f"{BASE}+abcdef1", True))
 
 
 class CommandVersionTest(test_choosing.ChoosingTest):
     def test_claim_renew_pause_write_version_and_maintainer_does_not(self):
         self.tasks("- [ ] One.")
         with mock.patch.object(versioning, "current_version",
-                               return_value="0.0.1+abc1234"):
+                               return_value=f"{BASE}+abc1234"):
             code, out, err = self.workq("claim", "--worker", "alice")
         self.assertEqual((code, err), (0, ""))
         claim = json.loads(out)
         self.assertEqual((claim["worker_version"], claim["version_attempt"]),
-                         ("0.0.1+abc1234", claim["attempt"]))
+                         (f"{BASE}+abc1234", claim["attempt"]))
 
         with mock.patch.object(versioning, "current_version",
-                               return_value="0.0.1+def5678"):
+                               return_value=f"{BASE}+def5678"):
             code, out, err = self.workq("renew", claim["task"], "--attempt", claim["attempt"])
         self.assertEqual((code, err), (0, ""))
         record = json.loads(out)
         self.assertEqual((record["worker_version"], record["version_attempt"]),
-                         ("0.0.1+def5678", claim["attempt"]))
+                         (f"{BASE}+def5678", claim["attempt"]))
 
         with mock.patch.object(versioning, "current_version",
-                               return_value="0.0.1+999aaaa"):
+                               return_value=f"{BASE}+999aaaa"):
             code, out, err = self.workq("pause", claim["task"], "--attempt", claim["attempt"],
                                         "--reason", "Stuck.")
         self.assertEqual((code, err), (0, ""))
         record = json.loads(out)
         self.assertEqual((record["state"], record["worker_version"], record["version_attempt"]),
-                         ("paused", "0.0.1+999aaaa", claim["attempt"]))
+                         ("paused", f"{BASE}+999aaaa", claim["attempt"]))
 
         with mock.patch.object(versioning, "current_version",
-                               return_value="0.0.1+bbbbbbb"):
+                               return_value=f"{BASE}+bbbbbbb"):
             code, out, err = self.workq("release", claim["task"], "--maintainer",
                                         "--reason", "Try again.")
         self.assertEqual((code, err), (0, ""))
         record = json.loads(out)
         self.assertEqual((record["state"], record["worker_version"], record["version_attempt"]),
-                         ("released", "0.0.1+999aaaa", claim["attempt"]))
+                         ("released", f"{BASE}+999aaaa", claim["attempt"]))
 
     def test_worker_release_writes_the_version(self):
         self.tasks("- [ ] One.")
         with mock.patch.object(versioning, "current_version",
-                               return_value="0.0.1+1111111"):
+                               return_value=f"{BASE}+1111111"):
             code, out, err = self.workq("claim", "--worker", "alice")
         self.assertEqual(code, 0, err)
         claim = json.loads(out)
         with mock.patch.object(versioning, "current_version",
-                               return_value="0.0.1+2222222"):
+                               return_value=f"{BASE}+2222222"):
             code, out, err = self.workq("release", claim["task"], "--attempt",
                                         claim["attempt"], "--reason", "Blocked.")
         self.assertEqual(code, 0, err)
         record = json.loads(out)
         self.assertEqual((record["state"], record["reason"], record["worker_version"],
                           record["version_attempt"]),
-                         ("released", "Blocked.", "0.0.1+2222222", claim["attempt"]))
+                         ("released", "Blocked.", f"{BASE}+2222222", claim["attempt"]))
 
     def test_a_worker_claim_renewal_and_maintainer_pause_use_the_right_version(self):
         self.tasks("- [ ] One.", "- [ ] Two.")
         with mock.patch.object(versioning, "current_version",
-                               return_value="0.0.1+1111111"):
+                               return_value=f"{BASE}+1111111"):
             code, out, err = self.workq("claim", "One.", "--worker", "alice")
         self.assertEqual(code, 0, err)
         claim = json.loads(out)
         with mock.patch.object(versioning, "current_version",
-                               return_value="0.0.1+2222222"):
+                               return_value=f"{BASE}+2222222"):
             code, out, err = self.workq("claim", "--worker", "alice")
         self.assertEqual(code, 0, err)
         renewed = json.loads(out)
         self.assertEqual((renewed["attempt"], renewed["worker_version"]),
-                         (claim["attempt"], "0.0.1+2222222"))
+                         (claim["attempt"], f"{BASE}+2222222"))
         with mock.patch.object(versioning, "current_version",
-                               return_value="0.0.1+3333333"):
+                               return_value=f"{BASE}+3333333"):
             code, out, err = self.workq("claim", "Two.", "--worker", "bob")
         self.assertEqual(code, 0, err)
         bob = json.loads(out)
         with mock.patch.object(versioning, "current_version",
-                               return_value="0.0.1+4444444"):
+                               return_value=f"{BASE}+4444444"):
             code, out, err = self.workq("pause", bob["task"], "--maintainer", "--reason", "Wait.")
         self.assertEqual(code, 0, err)
         record = json.loads(out)
         self.assertEqual((record["state"], record["worker_version"], record["version_attempt"]),
-                         ("paused", "0.0.1+3333333", bob["attempt"]))
+                         ("paused", f"{BASE}+3333333", bob["attempt"]))
         with mock.patch.object(versioning, "current_version",
-                               return_value="0.0.1+5555555"):
+                               return_value=f"{BASE}+5555555"):
             code, out, err = self.workq("release", bob["task"], "--maintainer", "--reason", "Go.")
         self.assertEqual(code, 0, err)
         record = json.loads(out)
         self.assertEqual((record["state"], record["worker_version"], record["version_attempt"]),
-                         ("released", "0.0.1+3333333", bob["attempt"]))
+                         ("released", f"{BASE}+3333333", bob["attempt"]))
 
 
 class SubmitVersionTest(test_submitting.SubmittingTest):
     def test_submit_writes_the_worker_version(self):
         self.claim = self.start()
         with mock.patch.object(versioning, "current_version",
-                               return_value="0.0.1+feed123"):
+                               return_value=f"{BASE}+feed123"):
             code, out, err = self.submit()
         self.assertEqual((code, err), (0, ""))
         record = json.loads(out)
         self.assertEqual((record["worker_version"], record["version_attempt"]),
-                         ("0.0.1+feed123", self.claim.attempt))
+                         (f"{BASE}+feed123", self.claim.attempt))
 
 
 if __name__ == "__main__":

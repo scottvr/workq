@@ -5,13 +5,16 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "workq"
 description = "Contribute agent time to a shared GitHub project, one claimed task at a time"
-version = "0.0.1"
+dynamic = ["version"]
 requires-python = ">=3.11"
 license = "MIT"
 dependencies = []
 
 [project.scripts]
 workq = "workq.cli:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "workq.__version__"}
 
 [tool.setuptools]
 packages = ["workq", "workq.commands", "workq.starter"]

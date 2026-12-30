@@ -21,7 +21,7 @@ The exact format and rules for claims, for anyone writing a worker or acting as 
   "pr": null,
   "reason": null,
   "target": "main",
-  "worker_version": "0.0.1+85d1a6d",
+  "worker_version": "0.2.0+85d1a6d",
   "version_attempt": "at-91be04d7"
 }
 ```
