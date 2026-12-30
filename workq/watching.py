@@ -162,8 +162,7 @@ class Watcher:
             if item.kind == "review":
                 known = links[item.pr].get(item.node_id)
                 if known is None:
-                    raise GitHubError(f"GitHub does not list review {item.node_id} "
-                                      f"of PR {item.pr} yet")
+                    continue  # not listed yet: not seen either, so the next look tries again
                 item = replace(item, id=known[0], url=known[1])
             resolved.append(item)
         return sorted(resolved, key=lambda item: (item.time, item.kind, item.id or 0))
@@ -325,7 +324,7 @@ def _plain(value):
 
 
 def _feedback_key(item):
-    return item.kind, item.id if item.kind != "review" else item.node_id
+    return item.kind, item.node_id or item.id
 
 
 def _reason(error):

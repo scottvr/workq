@@ -484,20 +484,42 @@ class WatchTest(test_choosing.ChoosingTest):
     def test_feedback_written_during_an_outage_is_reported_once_afterwards(self):
         self.tasks("- [ ] One.")
         self.submitted(7)
-        saved = (self.bin / "gh.json").read_text()
+        saved = json.loads((self.bin / "gh.json").read_text())
 
         def break_github():
             (self.bin / "gh.json").unlink()
 
-        def restore():
-            (self.bin / "gh.json").write_text(saved)
-            self.comment(7, 9, "Back?")
+        def write_while_down():
+            # Written while GitHub cannot be reached, and put back with the rest.
+            saved[0].setdefault("comments", []).append({
+                "id": "IC_9", "url": "https://example.test/pull/7#issuecomment-9",
+                "author": {"login": "lead"}, "authorAssociation": "OWNER", "body": "Back?",
+                "createdAt": self.AFTER})
 
-        clock = Clock({1: break_github, 2: restore}, interrupt=4)
+        def restore():
+            (self.bin / "gh.json").write_text(json.dumps(saved))
+
+        clock = Clock({1: break_github, 2: write_while_down, 3: restore}, interrupt=5)
         code, out, err = self.watch(clock, "--json")
         events = [json.loads(line)["event"] for line in self.lines(out)]
         self.assertEqual(events.count("outage"), 1)
         self.assertEqual([item["id"] for item in self.feedback(out)], [9])
+
+    def test_a_review_that_is_not_listed_yet_does_not_hide_other_news(self):
+        self.tasks("- [ ] One.")
+        self.submitted(7)
+
+        def write():
+            self.review(7, 4, "COMMENTED")
+            self.set_pr(7, review_records=[])
+            self.set_pr(8, state="MERGED", mergedAt="2026-01-05T12:00:40Z")
+
+        clock = Clock({1: write}, interrupt=3)
+        code, out, err = self.watch(clock, "--json")
+        events = [json.loads(line)["event"] for line in self.lines(out)]
+        self.assertIn("merged", events)
+        self.assertNotIn("outage", events)
+        self.assertEqual(self.feedback(out), [])
 
     def test_feedback_cannot_send_control_characters(self):
         self.tasks("- [ ] One.")
