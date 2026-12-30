@@ -43,6 +43,14 @@ class PullRequestDetails(PullRequest):
 
 
 @dataclass(frozen=True)
+class CheckResult:
+    name: str
+    result: str
+    url: str | None = None
+    time: str | None = None  # internal, for comparing with the target branch
+
+
+@dataclass(frozen=True)
 class Access:
     """A repo, and whether the login of `gh` may push to it."""
 
@@ -157,6 +165,61 @@ class PullRequests:
                 pull["isCrossRepository"], tuple(comment["body"] for comment in pull["comments"]))
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             raise GitHubError(f"cannot read the output of gh pr view: {error!r}") from error
+
+    def files(self, number):
+        """Return the paths of the files changed by pull request `number`."""
+        data = self._view(number, "files")
+        try:
+            files = data["files"]
+            if not isinstance(files, list):
+                raise TypeError("files is not a list")
+            paths = []
+            for item in files:
+                if isinstance(item, str):
+                    paths.append(item)
+                elif isinstance(item, dict) and isinstance(item.get("path"), str):
+                    paths.append(item["path"])
+                else:
+                    raise ValueError(f"unexpected file entry: {item!r}")
+        except (KeyError, TypeError, ValueError) as error:
+            raise GitHubError(f"cannot read the output of gh pr view for files: {error!r}") from error
+        return tuple(paths)
+
+    def checks(self, number):
+        """Return the GitHub checks reported for pull request `number`."""
+        data = self._view(number, "statusCheckRollup")
+        rollup = data.get("statusCheckRollup")
+        if rollup is None:
+            rollup = []
+        if not isinstance(rollup, list):
+            raise GitHubError("cannot read the output of gh pr view for status checks")
+        checks = []
+        try:
+            for item in rollup:
+                if not isinstance(item, dict):
+                    raise TypeError(f"unexpected check: {item!r}")
+                name = item.get("name") or item.get("context") or "check"
+                result = (item.get("conclusion") or item.get("state")
+                          or item.get("status") or "UNKNOWN")
+                url = item.get("detailsUrl") or item.get("targetUrl")
+                time = (item.get("completedAt") or item.get("startedAt")
+                        or item.get("updatedAt") or item.get("createdAt"))
+                checks.append(CheckResult(str(name), str(result),
+                                          url if isinstance(url, str) else None,
+                                          time if isinstance(time, str) else None))
+        except (TypeError, ValueError) as error:
+            raise GitHubError(f"cannot read the output of gh pr view for checks: {error!r}") from error
+        return tuple(checks)
+
+    def _view(self, number, fields):
+        output = _run("gh", "pr", "view", str(number), "--repo", self._url(), "--json", fields)
+        try:
+            data = json.loads(output)
+        except ValueError as error:
+            raise GitHubError(f"cannot read the output of gh pr view: {error!r}") from error
+        if not isinstance(data, dict):
+            raise GitHubError("unexpected output of gh pr view")
+        return data
 
     def comment(self, number, body):
         _run("gh", "pr", "comment", str(number), "--repo", self._url(), "--body-file", "-",
