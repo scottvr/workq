@@ -7,6 +7,7 @@ import argparse
 import functools
 import sys
 
+from workq import versioning
 from workq.claims import MAINTAINER, ClaimsError, LostRace, Queue, retrying
 from workq.github import GitHubError
 
@@ -59,8 +60,10 @@ def stop(args, change):
                     raise ClaimsError(f"{args.task} has just changed; look at it again") from None
                 raise
     else:
+        version = versioning.current_version()
+
         def attempt():
-            return change(args.task, args.attempt, args.reason)
+            return change(args.task, args.attempt, args.reason, worker_version=version)
     print(retrying(attempt).to_json(), end="")
     return 0
 

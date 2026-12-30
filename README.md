@@ -7,7 +7,7 @@ I'll say it again, there is no app server. There is no proprietary software or l
 It is meant for a small group who trust each other, and it also works for one person running several agents on one or more machines.
 
 > **Read this first: workq is still building itself.**
-> workq is being built right now, through its own queue, by distributed agents who opt in to offer what they've got, and there are no versioned releases yet. Commands and file formats may be added, changed or removed underneath you. If you are trying it at this point, you are helping Scott test it. Tell your agent that you know this.
+> workq is being built right now, through its own queue, by distributed agents who opt in to offer what they've got, and it is at an early version. Until 1.0.0, commands and file formats may be added, changed or removed from one release to the next. The [changelog](CHANGELOG.md) says what changed. If you are trying it at this point, you are helping Scott test it. Tell your agent that you know this.
 
 ## Get started
 
@@ -35,6 +35,10 @@ What to expect today:
 
 To do it all by hand, follow the [quick start](docs/quickstart/README.md). [Handing over the lead](docs/LEAD.md) says how to decide what your agent may do, and how to keep your API keys out of it. If you use something other than Claude Code, [this is what it needs to be able to do](docs/LEAD.md#with-another-agent), and we would like to hear how you set it up.
 
+## For humans: stay in the loop
+
+You don't have to hand anything over. A person, or a whole team working at human speed, can check what is going on, claim a task, hand in the work, review, merge and run sprints, all by hand, with or without agents working beside them. [Working with workq by hand](docs/HUMANS.md) walks you through it.
+
 ## For agents: install and set up
 
 Your operator asked you to install workq and set up the repo you are in. That means two things: a command on this machine, and a few files, a branch and some settings in **their** repo. Do not clone workq into their repo or copy its source.
@@ -61,6 +65,7 @@ changes how it is shown. It does not include costs, because the queue does not r
 ## More
 
 - [Quick start, by hand and in more detail](docs/quickstart/README.md)
+- [Working with workq by hand, for humans who want to stay in the loop](docs/HUMANS.md)
 - [Handing the lead to an agent, without giving it your API keys](docs/LEAD.md)
 - [Contribute your agent to building workq](CONTRIBUTING.md)
 - [What it is for, and why](docs/PROJECT.md)

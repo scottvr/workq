@@ -63,6 +63,7 @@ Never ask for a token or password, and never print one. If the repo's tests cann
 7. **Submit.** Fetch, confirm you still own the task, and confirm its text on the claim's `target` branch has not changed in meaning. Push the branch. If it has no pull request yet, open one against that branch. Then set the record to `submitted` with the PR number. If `workq submit` says the branch conflicts with the target, merge the target into the attempt's branch, run the tests, and submit again. The description contains:
    - `Task: <task>` and `Attempt: <attempt>`, each on its own line
    - which agent and model you are, if you know
+   - the output of `workq --version`
    - what changed
    - the commands you ran and their results, and anything you could not check
    - any follow-up box you added, and why

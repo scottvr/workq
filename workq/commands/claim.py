@@ -3,7 +3,7 @@ import re
 import sys
 from datetime import timedelta
 
-from workq import claims, choosing
+from workq import claims, choosing, versioning
 from workq.commands import add_minutes, reporting_errors, text
 from workq.github import GitHubError
 from workq.tasks import shorten
@@ -49,7 +49,7 @@ def run(args):
     if args.every and not args.wait:
         raise claims.ClaimsError("--every needs --wait")
     _notice_update()
-    look = _Look(args)
+    look = _Look(args, versioning.current_version())
     try:
         return _wait(args, look) if args.wait else look.report(look.take())
     except KeyboardInterrupt:
@@ -84,8 +84,9 @@ def _wait(args, look):
 class _Look:
     """Looks for a task to claim, and remembers what the last look came to."""
 
-    def __init__(self, args):
+    def __init__(self, args, worker_version=None):
         self.args = args
+        self.worker_version = worker_version
         self.claim = None
         self.settled = False  # whether looking again is pointless
         self.unsure = False  # whether there may be a claim that was not reported
@@ -99,7 +100,7 @@ class _Look:
             deadline=timedelta(minutes=args.deadline),
             on_lost_race=_note_lost_race,
             on_held=_note_held,
-            on_refused=refusals.append)
+            on_refused=refusals.append, worker_version=self.worker_version)
         self.unsure = self.claim is not None
         # Without a survey, the worker holds a task, and will until it does something about it.
         self.settled = self.claim is not None or found is None

@@ -115,8 +115,8 @@ def survey(queue, snapshot, pulls, now=None):
 
 
 def claim_task(repo, worker, *, task=None, lease=DEFAULT_LEASE, deadline=DEFAULT_DEADLINE,
-               now=None, on_lost_race=lambda error: None, on_held=lambda claim, renewed: None,
-               on_refused=lambda message: None):
+               now=None, worker_version=None, on_lost_race=lambda error: None,
+               on_held=lambda claim, renewed: None, on_refused=lambda message: None):
     """Claim an eligible task from the clone at `repo`, unless `worker` holds one.
 
     Without `task`, pick at random. With `task`, claim the one unchecked task named by its ID, its
@@ -147,7 +147,7 @@ def claim_task(repo, worker, *, task=None, lease=DEFAULT_LEASE, deadline=DEFAULT
                     return None, None
                 held = matching_held
             try:
-                resumed, renewed = _resume(queue, held, lease, now)
+                resumed, renewed = _resume(queue, held, lease, now, worker_version)
             except (LostRace, NotOwner) as error:
                 on_lost_race(error)
                 continue
@@ -205,7 +205,7 @@ def claim_task(repo, worker, *, task=None, lease=DEFAULT_LEASE, deadline=DEFAULT
             return found, queue.claim(snapshot, chosen.heading, chosen.text, found.base, worker,
                                       task=chosen.id, target=found.target, lease=lease,
                                       deadline=deadline, take_expired=True, now=now,
-                                      change_config=change)
+                                      change_config=change, worker_version=worker_version)
         except LostRace as error:
             error.task = chosen.text
             error.task_id = chosen_id
@@ -228,9 +228,16 @@ def _apply_holds(found, worker):
 
 def _skip_failed(found, queue, snapshot, worker):
     """Move tasks that `worker` already failed before out of `found.eligible` into `found.refused`."""
+    record_ids = set()
+    for task in found.eligible:
+        record = found.records.get(task.line)
+        record_id = task.id or (record.task if record else None)
+        if record_id is not None and record_id in snapshot.claims:
+            record_ids.add(record_id)
+    histories = queue.histories(snapshot, sorted(record_ids)) if record_ids else {}
     eligible, skipped = [], []
     for task in found.eligible:
-        reason = _failed_before(queue, snapshot, found, task, worker)
+        reason = _failed_before(snapshot, found, task, worker, histories)
         if reason:
             skipped.append((task, reason))
         else:
@@ -241,7 +248,7 @@ def _skip_failed(found, queue, snapshot, worker):
         found.refused.sort(key=lambda refusal: refusal[0].line)
 
 
-def _failed_before(queue, snapshot, found, task, worker):
+def _failed_before(snapshot, found, task, worker, histories):
     """Say why `worker` should not randomly retake `task`, from its record's history, or None.
 
     A paused attempt and a rejected submitted attempt count. An attempt that only expired does
@@ -252,7 +259,7 @@ def _failed_before(queue, snapshot, found, task, worker):
     if record_id is None or record_id not in snapshot.claims:
         return None
     submitted, paused, rejected = set(), False, False
-    for _, claim in queue.history(snapshot, record_id):
+    for _, claim in histories.get(record_id, ()):
         if claim is None or claim.worker != worker:
             continue
         if claim.state == "submitted":
@@ -273,7 +280,7 @@ def _failed_before(queue, snapshot, found, task, worker):
     return None
 
 
-def _resume(queue, held, lease, now):
+def _resume(queue, held, lease, now, worker_version=None):
     """Renew the claim that a worker holds, if its deadline allows.
 
     `held` are the worker's claimed records. There should be at most one. If there are more, one
@@ -281,7 +288,8 @@ def _resume(queue, held, lease, now):
     """
     for claim in held:
         try:
-            return queue.renew(claim.task, claim.attempt, lease=lease, now=now), True
+            return queue.renew(claim.task, claim.attempt, lease=lease, now=now,
+                               worker_version=worker_version), True
         except DeadlinePassed:
             pass
     return held[0], False
