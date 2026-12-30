@@ -396,6 +396,82 @@ class CollisionRulesTest(unittest.TestCase):
                 self.assertEqual(clock, [])
 
 
+class QueueWiringTest(unittest.TestCase):
+    """The Queue methods still pass each decision's parameters and publish the result."""
+
+    def queue(self, snapshot):
+        queue = Queue("unused")
+        published = {}
+
+        def publish(current, claim, message, extra=None):
+            published.update(snapshot=current, claim=claim, message=message, extra=extra)
+            return claim
+        queue.load = lambda: snapshot
+        queue._publish = publish
+        return queue, published
+
+    def test_claim_passes_target_task_and_lengths(self):
+        queue, published = self.queue(snapshot())
+        claim = queue.claim(snapshot(), HEADING, TEXT, BASE, "alice",
+                            task="wq-0000000a", target="sprint/first",
+                            lease=timedelta(minutes=5), deadline=timedelta(minutes=9), now=NOW)
+        self.assertEqual(claim.task, "wq-0000000a")
+        self.assertEqual(claim.target, "sprint/first")
+        self.assertEqual(claim.expires_at, NOW + timedelta(minutes=5))
+        self.assertEqual(claim.deadline, NOW + timedelta(minutes=9))
+        self.assertIs(published["claim"], claim)
+
+    def test_claim_will_not_take_an_expired_claim_unless_asked(self):
+        expired = make_claim(expires_at=NOW, worker="old")
+        queue, published = self.queue(snapshot(expired))
+        with self.assertRaises(NotAvailable):
+            queue.claim(snapshot(expired), HEADING, TEXT, BASE, "new", now=NOW,
+                        take_expired=False)
+        self.assertEqual(published, {})
+        taken = queue.claim(snapshot(expired), HEADING, TEXT, BASE, "new", now=NOW,
+                            take_expired=True)
+        self.assertEqual((taken.task, taken.worker), (expired.task, "new"))
+
+    def test_renew_passes_lease(self):
+        claim = make_claim()
+        queue, published = self.queue(snapshot(claim))
+        renewed = queue.renew(claim.task, claim.attempt, lease=timedelta(minutes=7), now=LATER)
+        self.assertEqual(renewed.expires_at, LATER + timedelta(minutes=7))
+        self.assertIs(published["claim"], renewed)
+
+    def test_submit_and_stop_publish_the_changed_record(self):
+        claim = make_claim()
+        queue, published = self.queue(snapshot(claim))
+        submitted = queue.submit(claim.task, claim.attempt, 12)
+        self.assertEqual((submitted.state, submitted.pr), ("submitted", 12))
+        self.assertIs(published["claim"], submitted)
+        paused = queue.pause(claim.task, claim.attempt, "Out of budget.")
+        self.assertEqual((paused.state, paused.reason), ("paused", "Out of budget."))
+        self.assertIs(published["claim"], paused)
+        released = queue.release(claim.task, claim.attempt, "Try again.")
+        self.assertEqual((released.state, released.reason), ("released", "Try again."))
+        self.assertIs(published["claim"], released)
+
+    def test_reject_passes_pause(self):
+        claim = make_claim()
+        submitted = make_claim(state="submitted", pr=12)
+        queue, published = self.queue(snapshot(submitted))
+        paused = queue.reject(submitted.task, submitted.attempt, 12, "Not right.", pause=True)
+        self.assertEqual((paused.state, paused.reason), ("paused", "Not right."))
+        self.assertIs(published["claim"], paused)
+        released = queue.reject(submitted.task, submitted.attempt, 12, "Not right.", pause=False)
+        self.assertEqual((released.state, released.reason), ("released", "Not right."))
+        self.assertEqual(claim.state, "claimed")
+
+    def test_load_checks_the_record_path(self):
+        good = make_claim(task="wq-0000000a").to_json().encode()
+        queue = Queue("unused")
+        queue._fetch = lambda *args: "tip"
+        queue._records = lambda tip: [(f".workq/claims/wq-00000000.json", good)]
+        with self.assertRaisesRegex(ClaimsError, "wq-00000000.json"):
+            queue.load()
+
+
 class ClaimsTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()

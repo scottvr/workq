@@ -483,11 +483,6 @@ class Queue:
         verb = {"paused": "Pause", "released": "Release"}[claim.state]
         return self._publish(snapshot, claim, f"{verb} {claim.task} ({claim.attempt})")
 
-    def _held(self, task, attempt):
-        """Fetch, and return the snapshot and record if `attempt` may change the task."""
-        snapshot = self.load()
-        return snapshot, snapshot.held(task, attempt)
-
     def _publish(self, snapshot, claim, message, extra=None):
         """Push one commit that writes one record on top of the snapshot, or raise."""
         if not extra and snapshot.claims.get(claim.task) == claim:
