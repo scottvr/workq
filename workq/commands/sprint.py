@@ -39,7 +39,7 @@ def register(subparsers):
                     "pull request to the default branch. Merging it is up to you.")
     closing.add_argument("--test", required=True, type=text, metavar="COMMAND",
                          help="the shell command that runs the repo's tests. It runs on this "
-                              "machine, in a temporary checkout")
+                              "machine, in a temporary checkout, with sh or, on Windows, cmd.exe")
     closing.set_defaults(run=run_close)
     actions.add_parser(
         "end", help="make the default branch the target again",

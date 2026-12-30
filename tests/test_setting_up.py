@@ -211,7 +211,7 @@ class InitTest(test_sprints.SprintTest):
                 before = self.github()
                 self.github(**state)
                 for path, content in files.items():
-                    (self.repo / path).write_text(content)
+                    (self.repo / path).write_text(content, newline="\n")
                 seen = self.everything()
                 self.assert_refused(self.init(), part)
                 self.assertEqual(self.everything(), seen)
@@ -241,6 +241,11 @@ class InitTest(test_sprints.SprintTest):
             self.assertIn(part, out)
         with mock.patch("sys.stdin") as stdin, mock.patch("builtins.input") as answer:
             stdin.isatty.return_value = True
+            answer.side_effect = EOFError  # as on Windows without a terminal, where NUL is one
+            code, _, err = self.workq("init")
+            self.assertEqual(code, 1)
+            self.assertIn("--yes", err)
+            answer.side_effect = None
             answer.return_value = ""
             self.assertEqual(self.workq("init")[0], 1)
             self.assertEqual(self.everything(), before)

@@ -46,11 +46,10 @@ def run(args):
 
 
 def _agreed():
-    if not sys.stdin.isatty():
-        print("workq: to go ahead without a terminal, add --yes", file=sys.stderr)
-        return False
-    try:
-        return input("Go ahead? [y/N] ").strip().lower() in ("y", "yes")
-    except EOFError:
-        print()
-        return False
+    if sys.stdin.isatty():
+        try:
+            return input("Go ahead? [y/N] ").strip().lower() in ("y", "yes")
+        except EOFError:  # Windows says that NUL is a terminal
+            print()
+    print("workq: to go ahead without a terminal, add --yes", file=sys.stderr)
+    return False
