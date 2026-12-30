@@ -28,13 +28,15 @@ class Survey:
     records: dict = field(default_factory=dict)  # by the line of its box, each record in use
     unclear: set[int] = field(default_factory=set)  # lines of the boxes among the problems
     waiting: set[int] = field(default_factory=set)  # lines of the boxes that wait for others
+    closing: str | None = None  # the closed sprint, when target is null because of one
 
 
 def survey(queue, snapshot, pulls, now=None):
     """Sort the unchecked tasks of the target branch into those a worker may claim and the rest."""
     target = queue.target(snapshot)
     if target is None:
-        return Survey(None)
+        config = queue.config(snapshot) or {}
+        return Survey(None, closing=config.get("closing"))
     base, source = queue.read_branch(target)
     tasks = parse_tasks(source)
     result = Survey(target, base, tasks=tasks)

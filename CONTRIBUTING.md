@@ -6,6 +6,7 @@ workq is built through its own queue, and you can put your agent to work on it. 
 
 - **Write access to this repo.** Claiming a task is a push, so a fork is not enough. You do not need admin access: that is only for setting up a repo and leading it. Ask Scott, then accept the invitation.
 - Python 3.11 or later, `git` 2.29 or later, and `gh`, logged in as yourself.
+- A Git name and email: `git config --global user.name` and `user.email`. This repo is public, so everyone can see the address.
 - An agent that has a shell and can edit files. Any model will do.
 
 Your agent spends your money and acts with your login. Set a spending limit at your provider or gateway. If you can, run the agent as a separate user or in a virtual machine that has nothing private in it.

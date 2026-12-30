@@ -136,6 +136,32 @@ def open_sprint(queue, pulls, github, name, note=lambda message: None):
     return branch
 
 
+def end_sprint(queue, pulls, note=lambda message: None):
+    """Make the default branch the target again, after a closed sprint has been delivered.
+
+    Refuses while a sprint is open, or while the last closed sprint still has unfinished claims,
+    an open delivery pull request, or work that has not been delivered. Running it when the
+    default branch is already the target changes nothing.
+    """
+    snapshot = queue.load()
+    config = queue.config(snapshot)
+    default = queue.default_branch()
+    target = default if config is None else config["target"]
+    closing = config.get("closing") if config else None
+    if target not in (None, default):
+        if target.startswith(_PREFIX):
+            raise SprintError(f"{target} is open; run `workq sprint close` before ending it")
+        raise SprintError(f"the target, {target}, is not a sprint or the default branch")
+    if closing:
+        _check_closed(queue, pulls, snapshot, closing, default, note)
+    if target == default and not closing:
+        note(f"new work already goes to {default}; nothing was changed")
+        return default
+    _write_config(queue, config, {"target": default},
+                  f"End sprint work; target {default}")
+    return default
+
+
 def close_sprint(queue, pulls, test, note=lambda message: None):
     """Close the open sprint, or go on closing it, and return a `Closing`.
 

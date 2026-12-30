@@ -4,7 +4,7 @@ import sys
 from unittest import mock
 
 from tests import test_choosing
-from tests.repos import git, link_script
+from tests.repos import git, link_program
 from tests.test_choosing import BASE
 from workq.claims import LostRace, Queue
 from workq.github import GitHubError, PullRequests
@@ -46,7 +46,7 @@ WHY = "It drops empty fields."
 class RejectingTest(test_choosing.ChoosingTest):
     def setUp(self):
         super().setUp()
-        link_script(self.bin / "gh", FAKE_GH)
+        link_program(self.bin / "gh", FAKE_GH)
 
     def start(self, *, text="Parse.", recorded=True, expired=False, **changes):
         """Give bob a task with a pull request, number 7."""

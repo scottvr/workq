@@ -574,6 +574,9 @@ _PUSH_STATUS = re.compile(
 _COLLISION_REASONS = ("fetch first", "non-fast-forward", "incorrect old value provided",
                       "failed to update ref", "failed to lock", "cannot lock ref",
                       "reference already exists", "stale info")
+# Servers may put the ref-lock detail in parentheses, for example "cannot lock ref '...':
+# is at A but expected B" or "cannot lock ref '...': Unable to create '...lock': File exists."
+_COLLISION_PREFIXES = ("cannot lock ref ",)
 
 
 def _collision_refusal(error):
@@ -581,9 +584,11 @@ def _collision_refusal(error):
     text = _text(error)
     reasons = [match.group("why") for match in _PUSH_STATUS.finditer(text)]
     if reasons:
-        return any(reason in _COLLISION_REASONS for reason in reasons)
+        return any(reason in _COLLISION_REASONS
+                   or reason.startswith(_COLLISION_PREFIXES) for reason in reasons)
     return ("cannot lock ref" in text
-            and ("but expected" in text or "incorrect old value" in text))
+            and any(part in text for part in ("but expected", "incorrect old value", "File exists",
+                                              "lock file", "reference already exists")))
 
 
 def _path(task):
