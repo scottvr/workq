@@ -300,7 +300,7 @@ class WatchTest(test_choosing.ChoosingTest):
         self.assertEqual(sum("outage:" in line for line in lines), 1)
         self.assertEqual(clock.slept, [60, 60, 60, 60])
 
-    def test_a_github_outage_is_said_once_and_recovery_reports_changes(self):
+    def test_a_github_outage_is_said_once_and_queue_changes_continue(self):
         self.tasks("- [ ] One.")
         saved = (self.bin / "gh.json").read_text()
 
@@ -317,9 +317,64 @@ class WatchTest(test_choosing.ChoosingTest):
         code, out, err = self.watch(clock)
         self.assertEqual((code, err), (130, ""))
         lines = self.lines(out)
+        self.assertEqual(len(lines), 4)
+        self.assertIn("outage:", lines[1])
+        self.assertIn("published:", lines[2])
+        self.assertIn("Two.", lines[2])
+        self.assertIn("recovered:", lines[3])
         self.assertEqual(sum("outage:" in line for line in lines), 1)
-        self.assertTrue(any(line.split(" ", 1)[1].startswith("recovered:") for line in lines))
-        self.assertTrue(any("published:" in line and "Two." in line for line in lines))
+
+    def test_one_line_per_change_while_json_keeps_the_original_reason(self):
+        self.tasks("- [ ] One.")
+        claim = self.hold("One.")
+        clock = Clock({1: lambda: self.write(claim, state="paused",
+                                             reason="first line\nsecond line")}, interrupt=2)
+        code, out, err = self.watch(clock)
+        self.assertEqual((code, err), (130, ""))
+        lines = self.lines(out)
+        self.assertEqual(len(lines), 2)
+        self.assertIn("paused:", lines[1])
+        self.assertIn("first line second line", lines[1])
+
+        clock = Clock({1: lambda: self.write(claim, state="released",
+                                             reason="third line\nfourth line")}, interrupt=2)
+        code, out, err = self.watch(clock, "--json")
+        self.assertEqual((code, err), (130, ""))
+        objects = [json.loads(line) for line in self.lines(out)]
+        self.assertEqual([obj["event"] for obj in objects], ["summary", "released"])
+        self.assertEqual(objects[1]["reason"], "third line\nfourth line")
+
+    def test_github_down_still_reports_queue_changes_at_once(self):
+        self.tasks("- [ ] One.")
+        open_pr = {"number": 7, "headRefName": "workq/wq-00000007/at-00000007",
+                   "state": "OPEN", "mergedAt": None, "isCrossRepository": False, "checks": []}
+        self.prs(open_pr)
+        merged = json.dumps([{**open_pr, "state": "MERGED",
+                              "mergedAt": "2026-01-05T12:03:00Z"}])
+        holder = {}
+
+        def break_github():
+            (self.bin / "gh.json").unlink()
+
+        def claim_during_outage():
+            holder["claim"] = self.hold("One.")
+
+        def restore_with_merge():
+            (self.bin / "gh.json").write_text(merged)
+
+        clock = Clock({1: break_github, 2: claim_during_outage,
+                       3: restore_with_merge}, interrupt=4)
+        code, out, err = self.watch(clock)
+        self.assertEqual((code, err), (130, ""))
+        lines = self.lines(out)
+        self.assertEqual(len(lines), 5)
+        self.assertIn("outage:", lines[1])
+        self.assertIn("claimed:", lines[2])
+        self.assertTrue(lines[2].startswith((START + timedelta(minutes=2)).strftime(
+            "%Y-%m-%dT%H:%M:%SZ")))
+        self.assertIn("recovered:", lines[3])
+        self.assertIn("merged: PR 7", lines[4])
+        self.assertEqual(sum("outage:" in line for line in lines), 1)
 
     def test_ctrl_c_ends_without_a_traceback(self):
         self.tasks("- [ ] One.")

@@ -113,7 +113,7 @@ It warns plainly when the pull request changes `.github/`, `AGENTS.md`, `CLAUDE.
 
 `workq watch` keeps running and prints one line, with the time, whenever something changes: a task published, claimed, submitted, merged, paused, released or held; a claim whose lease expired; a pull request whose checks finished, with their result; or a sprint opened or closed. It starts with one line that sums up the current state, and it leaves out renewals.
 
-It looks every 60 seconds by default, or every `--every SECONDS`, which may not be less than 15. Each line is flushed at once. `--json` prints one JSON object per line instead. If the remote or GitHub cannot be reached, it says so once, keeps trying, and says when it is back; it misses no change of the queue that happened meanwhile. Ctrl-C ends it without a traceback. It changes nothing.
+It looks every 60 seconds by default, or every `--every SECONDS`, which may not be less than 15. Each line is flushed at once. `--json` prints one JSON object per line instead. If the remote or GitHub cannot be reached, it says so once, keeps trying, and says when it is back; it misses no change of the queue that happened meanwhile. While only GitHub is down, queue changes are still reported and pull request news waits until it returns. Ctrl-C ends it without a traceback. It changes nothing.
 
 ## Prompt
 

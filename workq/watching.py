@@ -23,7 +23,8 @@ class Event:
         return {"time": self.time.strftime(TIME_FORMAT), "event": self.kind, **self.data}
 
     def line(self):
-        return f"{self.time.strftime(TIME_FORMAT)} {_body(self.kind, self.data)}"
+        body = " ".join(_body(self.kind, self.data).split())
+        return f"{self.time.strftime(TIME_FORMAT)} {body}"
 
 
 def watch_loop(watcher, every, emit):
@@ -49,6 +50,7 @@ class Watcher:
         self.repo = repo
         self.queue = Queue(repo)
         self.started = False
+        self.github_ready = False
         self.in_outage = False
         self.last_claims = {}
         self.claim_versions = {}
@@ -64,13 +66,6 @@ class Watcher:
         now = now.astimezone(timezone.utc).replace(microsecond=0)
         try:
             snapshot = self.queue.load()
-            pulls = PullRequests(self.repo)
-            results = pulls.results()
-            status = read_status(self.queue, pulls, now, snapshot=snapshot)
-            if status.github_error:
-                raise GitHubError(status.github_error)
-            open_numbers = [pull.number for pull in results if pull.state == "open"]
-            checks_by_pr = {number: pulls.checks(number) for number in open_numbers}
             config_versions = self.queue.config_history(snapshot)
             current_config = self.queue.config(snapshot)
             if not self.started:
@@ -81,23 +76,91 @@ class Watcher:
                 for task_id, claim in snapshot.claims.items():
                     if self.last_claims.get(task_id) != claim:
                         histories[task_id] = self.queue.history(snapshot, task_id)
-        except (ClaimsError, GitHubError) as error:
+        except ClaimsError as error:
+            return self._failed(now, error)
+
+        pulls = PullRequests(self.repo)
+        github_error = None
+        results = None
+        checks_by_pr = {}
+        try:
+            results = pulls.results()
+            open_numbers = [pull.number for pull in results if pull.state == "open"]
+            checks_by_pr = {number: pulls.checks(number) for number in open_numbers}
+        except GitHubError as error:
+            github_error = error
+
+        try:
+            status = read_status(self.queue, pulls, now, snapshot=snapshot)
+        except GitHubError as error:
+            github_error = github_error or error
+            status = None
+        except ClaimsError as error:
             return self._failed(now, error)
 
         if not self.started:
             events = []
-            if self.in_outage:
+            if github_error is None and self.in_outage:
                 events.append(Event(now, "recovered", {}))
                 self.in_outage = False
-            self._baseline(snapshot, status, results, checks_by_pr, config_versions,
-                           current_config, histories, now)
+            self._baseline(snapshot, status, config_versions, current_config,
+                           histories, now)
+            if github_error is None and results is not None:
+                self._baseline_github(results, checks_by_pr)
             events.append(Event(now, "summary", _summary_data(status, results)))
+            if github_error is not None and not self.in_outage:
+                self.in_outage = True
+                events.append(Event(now, "outage", {"reason": _reason(github_error)}))
             return events
 
         events = []
-        if self.in_outage:
+        if github_error is not None:
+            if not self.in_outage:
+                self.in_outage = True
+                events.append(Event(now, "outage", {"reason": _reason(github_error)}))
+        elif self.in_outage:
             events.append(Event(now, "recovered", {}))
             self.in_outage = False
+
+        events += self._queue_events(snapshot, status, config_versions, current_config,
+                                     histories, now)
+        if github_error is None and results is not None:
+            if not self.github_ready:
+                self._baseline_github(results, checks_by_pr)
+            else:
+                events += self._pull_events(results, checks_by_pr, snapshot, now)
+        return events
+
+    def _failed(self, now, error):
+        if self.in_outage:
+            return []
+        self.in_outage = True
+        return [Event(now, "outage", {"reason": _reason(error)})]
+
+    def _baseline(self, snapshot, status, config_versions, current_config, histories, now):
+        self.started = True
+        self.last_claims = dict(snapshot.claims)
+        self.claim_versions = {task_id: len(versions) for task_id, versions in histories.items()}
+        self.expired_seen = {
+            (task_id, claim.attempt, claim.expires_at)
+            for task_id, claim in snapshot.claims.items()
+            if claim.state == "claimed" and now >= claim.expires_at
+        }
+        self.seen_tasks = {_task_key(entry) for entry in status.tasks} if status else set()
+        self.config_versions = len(config_versions)
+        self.last_config = current_config
+        self.last_config_holds = {_hold_key(hold) for hold in parse_holds(current_config)}
+
+    def _baseline_github(self, results, checks_by_pr):
+        self.pr_states = {pull.number: pull.state for pull in results}
+        self.checks_state = {
+            number: _checks_state(list(checks))
+            for number, checks in checks_by_pr.items()
+        }
+        self.github_ready = True
+
+    def _queue_events(self, snapshot, status, config_versions, current_config, histories, now):
+        events = []
 
         # Config changes: sprints and holds, in the order the history wrote them.
         previous = self.last_config
@@ -125,15 +188,16 @@ class Watcher:
         self.last_config_holds = {_hold_key(hold) for hold in parse_holds(current_config)}
 
         # Newly published tasks.
-        for entry in sorted(status.tasks, key=lambda entry: entry.task.line):
-            key = _task_key(entry)
-            if key not in self.seen_tasks:
-                self.seen_tasks.add(key)
-                events.append(Event(now, "published", {
-                    "task": entry.task.id or (entry.claim.task if entry.claim else None),
-                    "text": entry.task.text, "heading": list(entry.task.heading),
-                    "line": entry.task.line,
-                }))
+        if status is not None:
+            for entry in sorted(status.tasks, key=lambda entry: entry.task.line):
+                key = _task_key(entry)
+                if key not in self.seen_tasks:
+                    self.seen_tasks.add(key)
+                    events.append(Event(now, "published", {
+                        "task": entry.task.id or (entry.claim.task if entry.claim else None),
+                        "text": entry.task.text, "heading": list(entry.task.heading),
+                        "line": entry.task.line,
+                    }))
 
         # Claim record changes, including several between two looks. Renewals are left out.
         for task_id in sorted(self.last_claims.keys() | snapshot.claims.keys()):
@@ -161,7 +225,10 @@ class Watcher:
             if now >= claim.expires_at and key not in self.expired_seen:
                 self.expired_seen.add(key)
                 events.append(Event(now, "expired", _claim_data(task_id, claim)))
+        return events
 
+    def _pull_events(self, results, checks_by_pr, snapshot, now):
+        events = []
         # Newly merged pull requests.
         for pull in sorted(results, key=lambda pull: pull.number):
             previous_state = self.pr_states.get(pull.number)
@@ -173,7 +240,7 @@ class Watcher:
         self.pr_states = {pull.number: pull.state for pull in results}
 
         # Pull requests whose checks have all finished.
-        open_numbers = set(open_numbers)
+        open_numbers = {pull.number for pull in results if pull.state == "open"}
         for number in list(self.checks_state):
             if number not in open_numbers:
                 del self.checks_state[number]
@@ -192,46 +259,24 @@ class Watcher:
             self.checks_state[pull.number] = (finished, signature)
         return events
 
-    def _failed(self, now, error):
-        if self.in_outage:
-            return []
-        self.in_outage = True
-        reason = " ".join(str(error).split())
-        return [Event(now, "outage", {"reason": reason or "cannot reach the queue or GitHub"})]
 
-    def _baseline(self, snapshot, status, results, checks_by_pr, config_versions,
-                  current_config, histories, now):
-        self.started = True
-        self.last_claims = dict(snapshot.claims)
-        self.claim_versions = {task_id: len(versions) for task_id, versions in histories.items()}
-        self.expired_seen = {
-            (task_id, claim.attempt, claim.expires_at)
-            for task_id, claim in snapshot.claims.items()
-            if claim.state == "claimed" and now >= claim.expires_at
-        }
-        self.seen_tasks = {_task_key(entry) for entry in status.tasks}
-        self.config_versions = len(config_versions)
-        self.last_config = current_config
-        self.last_config_holds = {_hold_key(hold) for hold in parse_holds(current_config)}
-        self.pr_states = {pull.number: pull.state for pull in results}
-        self.checks_state = {
-            number: _checks_state(list(checks))
-            for number, checks in checks_by_pr.items()
-        }
-
+def _reason(error):
+    return " ".join(str(error).split()) or "cannot reach the queue or GitHub"
 
 def _summary_data(status, results):
     counts = {state: 0 for state in (AVAILABLE, CLAIMED, IN_REVIEW, PAUSED, WAITING, BLOCKED)}
-    for entry in status.tasks:
-        counts[entry.state] = counts.get(entry.state, 0) + 1
+    if status is not None:
+        for entry in status.tasks:
+            counts[entry.state] = counts.get(entry.state, 0) + 1
     return {
-        "target": status.target,
-        "base": status.base,
-        "total": len(status.tasks),
+        "target": status.target if status else None,
+        "base": status.base if status else None,
+        "total": len(status.tasks) if status else 0,
         "tasks": counts,
-        "other_targets": len(status.elsewhere),
-        "holds": len(status.holds),
-        "open_pull_requests": sum(1 for pull in results if pull.state == "open"),
+        "other_targets": len(status.elsewhere) if status else 0,
+        "holds": len(status.holds) if status else 0,
+        "open_pull_requests": None if results is None else sum(
+            1 for pull in results if pull.state == "open"),
     }
 
 
@@ -301,7 +346,10 @@ def _body(kind, data):
         if data["other_targets"]:
             parts.append(f"{data['other_targets']} on other targets")
         parts.append(f"{data['holds']} holds")
-        parts.append(f"{data['open_pull_requests']} open pull requests")
+        if data["open_pull_requests"] is None:
+            parts.append("open pull requests unknown")
+        else:
+            parts.append(f"{data['open_pull_requests']} open pull requests")
         return "; ".join(parts)
     if kind == "published":
         return f"published: {_label(data)} — {shorten(data['text'], 100)}"

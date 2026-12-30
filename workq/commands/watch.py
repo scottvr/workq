@@ -18,8 +18,9 @@ def register(subparsers):
                     "often as --every SECONDS says, but not more often than every 15. --json "
                     "prints one object per line instead. If the remote or GitHub cannot be "
                     "reached, it says so once, keeps trying, and says when it is back; it misses "
-                    "no change of the queue that happened meanwhile. Ctrl-C ends it. It never "
-                    "changes anything.")
+                    "no change of the queue that happened meanwhile. While only GitHub is down, "
+                    "queue changes are still reported and pull request news waits until it "
+                    "returns. Ctrl-C ends it. It never changes anything.")
     parser.add_argument("--every", type=_seconds, default=60, metavar="SECONDS",
                         help="how often to look, in seconds (default 60, minimum 15)")
     parser.add_argument("--json", action="store_true", help="print one JSON object per line")
