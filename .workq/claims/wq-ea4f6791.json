@@ -1,0 +1,17 @@
+{
+  "task": "wq-ea4f6791",
+  "state": "claimed",
+  "heading": [
+    "Project"
+  ],
+  "text": "(claims-tests) Test the rules for claims without Git. `tests/test_claims.py` has 30 tests that start Git about 1,300 times, and nearly all of their time goes to that. Whether a claim has expired, who may take, renew, submit or release it, what the new record says, and whether a record can be read are decisions that need no repo. Where such a decision is mixed with Git calls in `workq/claims.py`, move it into a function of its own that behaves the same, and test it directly. Keep real Git repos for what depends on Git: pushes, two workers at the same moment, history and unusual repos. No case that is tested now may be lost: the pull request lists each old test and where its cases are tested now. It gives the time and the number of Git starts of the file before and after, measured on the same machine. Do not change how workq itself calls Git, because (fewer-git-starts) does that.",
+  "base": "e9cddc0285517080860857d3f90a3d1b82a4e8f1",
+  "worker": "pi-jmasseo-2",
+  "attempt": "at-2b512443",
+  "branch": "workq/wq-ea4f6791/at-2b512443",
+  "expires_at": "2026-12-30T04:17:57Z",
+  "deadline": "2026-12-30T07:17:57Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/faster-tests"
+}
