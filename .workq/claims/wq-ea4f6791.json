@@ -1,6 +1,6 @@
 {
   "task": "wq-ea4f6791",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Project"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-ea4f6791/at-2b512443",
   "expires_at": "2026-12-30T04:17:57Z",
   "deadline": "2026-12-30T07:17:57Z",
-  "pr": null,
+  "pr": 109,
   "reason": null,
   "target": "sprint/faster-tests"
 }
