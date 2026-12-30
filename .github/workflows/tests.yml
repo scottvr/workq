@@ -16,25 +16,105 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  tests:
-    name: Python ${{ matrix.python }}${{ matrix.os == 'windows-latest' && ' on Windows' || '' }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.minutes }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:  # the oldest supported version and the newest stable one
-          - {os: ubuntu-latest, python: "3.11", minutes: 10}
-          - {os: ubuntu-latest, python: "3.x", minutes: 10}
-          # Windows takes much longer to start a program, and the tests start Git all the time.
-          - {os: windows-latest, python: "3.x", minutes: 20, args: "-j 16"}
+  changes:
+    name: Find changed files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.detect.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Detect documentation-only pull request
+        id: detect
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          docs_only=false
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
+            docs_only=$(python3 .github/scripts/changed_docs_only.py "$BASE_SHA" "$HEAD_SHA" || echo false)
+          fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+
+  tests_311:
+    name: Python 3.11
+    needs: changes
+    # Run everything as before, including when the changed files could not be read.
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: ${{ matrix.python }}
+          python-version: "3.11"
           check-latest: true
       - run: python --version && git --version
-      - run: python -m tests.parallel --slowest 20 ${{ matrix.args }}
+      - run: python -m tests.parallel --slowest 20
+
+  tests_latest:
+    name: Python 3.x
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.x"
+          check-latest: true
+      - run: python --version && git --version
+      - run: python -m tests.parallel --slowest 20
+
+  tests_windows:
+    name: Python 3.x on Windows
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.x"
+          check-latest: true
+      - run: python --version && git --version
+      - run: python -m tests.parallel --slowest 20 -j 16
+
+  docs:
+    name: Documentation tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.11"
+          check-latest: true
+      - run: python --version && git --version
+      - run: >-
+          python -m unittest
+          tests.test_docs
+          tests.test_tasks
+          tests.test_setting_up
+          tests.test_anthropic
+          tests.test_openai
+          tests.test_price_catalogs
+          tests.test_prices

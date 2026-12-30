@@ -13,7 +13,10 @@
   file, for example `--file workq/sprints.py`.
 - GitHub runs the tests too, on Linux with the oldest and the newest Python and on Windows with the
   newest, for every pull request to `main` or a sprint and every push to those branches:
-  `.github/workflows/tests.yml`. If a test fails only there, fix the cause and do not skip the test.
+  `.github/workflows/tests.yml`. A pull request that changes only Markdown files gets only the tests
+  that read Markdown files, on Linux. If you add a test module that reads a Markdown file of this
+  repo, add it to the `docs` job in the workflow; nothing else will run it for those pull requests.
+  If a test fails only there, fix the cause and do not skip the test.
 - On Windows, type `python` for `python3`. A shell command in a test must mean the same to `sh` and
   `cmd.exe`, and a file that Git compares is written with `newline="\n"`.
 - Starting `git` takes most of the test time. Start from a prepared repo and set the scene with the
