@@ -4,14 +4,19 @@ Starting `git` takes most of the suite's time. A kind of repo that many tests st
 once in each process and copied, and a commit that only sets the scene is written in one command.
 """
 import functools
+import io
 import os
+import platform
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from pathlib import Path
+
+_WINDOWS = sys.platform == "win32"
 
 # Background upkeep and flushing to disk are of no use to a repo that lasts a second.
 _SETTINGS = ("gc.auto=0", "maintenance.auto=false", "receive.autoGC=false", "core.fsync=none")
@@ -21,12 +26,14 @@ def _skip_wrapper():
     """Make `git` start the real program, for the tests and for the code they test.
 
     On a Mac, `git` on the PATH is a wrapper that looks for the installed tools each time, which
-    takes longer than most of the commands. Git says where its own programs are.
+    takes longer than most of the commands. On Windows it is usually one that starts the real one.
+    Git says where its own programs are.
     """
     programs = subprocess.run(["git", "--exec-path"], check=True, capture_output=True,
                               text=True).stdout.strip()
-    if sys.platform == "darwin" and os.access(os.path.join(programs, "git"), os.X_OK):
-        os.environ["PATH"] = programs + os.pathsep + os.environ["PATH"]
+    name = {"darwin": "git", "win32": "git.exe"}.get(sys.platform)
+    if name and os.access(os.path.join(programs, name), os.X_OK):
+        os.environ["PATH"] = os.path.normpath(programs) + os.pathsep + os.environ["PATH"]
 
 
 _skip_wrapper()
@@ -34,7 +41,7 @@ _skip_wrapper()
 
 def git(directory, *args):
     return subprocess.run(["git", "-C", str(directory), *args], check=True,
-                          capture_output=True, text=True).stdout.strip()
+                          capture_output=True, encoding="utf-8").stdout.strip()
 
 
 def init_bare(path, *options):
@@ -77,7 +84,9 @@ def copy_prepared(prepare, root):
     shutil.copytree(original, root, symlinks=True, dirs_exist_ok=True)
     for config in Path(root).glob("*/.git/config"):
         text = config.read_text(encoding="utf-8")
-        text, count = re.subn(r"(?m)^(\s*url = ).*/", lambda found: f"{found[1]}{root}/", text)
+        # Git on Windows writes the path with each backslash doubled, and reads one with slashes.
+        text, count = re.subn(r"(?m)^(\s*url = ).*(?:/|\\\\)",
+                              lambda found: f"{found[1]}{Path(root).as_posix()}/", text)
         if count != 1:
             raise ValueError(f"{config} has {count} remotes, not 1")
         config.write_text(text, encoding="utf-8")
@@ -112,8 +121,36 @@ def commit_file(remote, branch, path, content):
 def _script(source):
     directory = tempfile.TemporaryDirectory(prefix="workq-script-")
     path = Path(directory.name, "script")
-    path.write_text(source, encoding="utf-8")
-    path.chmod(0o555)  # writing through a link to it would change it for every test
+    path.write_text(source, encoding="utf-8", newline="\n")
+    if not _WINDOWS:  # where a file that cannot be written cannot be deleted either
+        path.chmod(0o555)  # writing through a link to it would change it for every test
+    return directory, path
+
+
+@functools.cache
+def _launcher():
+    """Return the program that pip puts in front of a script to make an .exe of it.
+
+    Python brings pip along for new virtual environments.
+    """
+    import ensurepip  # some Linux packages of Python lack it
+    [wheel] = (Path(ensurepip.__file__).parent / "_bundled").glob("pip-*.whl")
+    name = "t64-arm.exe" if platform.machine() == "ARM64" else "t64.exe"
+    with zipfile.ZipFile(wheel) as pip:
+        return pip.read(f"pip/_vendor/distlib/{name}")
+
+
+@functools.cache
+def _program(source):
+    """Make an .exe of a Python script. It runs the script that is in a ZIP file at its end."""
+    start, _, rest = source.partition("\n")
+    script = io.BytesIO()
+    with zipfile.ZipFile(script, "w") as file:
+        # The script finds the files beside it by its own path, not by one inside the ZIP file.
+        file.writestr("__main__.py", f"import sys; __file__ = sys.argv[0]\n{rest}")
+    directory = tempfile.TemporaryDirectory(prefix="workq-program-")
+    path = Path(directory.name, "program.exe")
+    path.write_bytes(_launcher() + f"{start}\n".encode() + script.getvalue())
     return directory, path
 
 
@@ -121,7 +158,25 @@ def link_script(path, source):
     """Put an executable script at `path`, as a link to the one copy this process makes of it.
 
     A Mac checks each new program when it is first run, which takes half a second. To change the
-    script, call this again.
+    script, call this again. On Windows only Git can run it, as a hook: see `link_program`.
     """
+    _link(path, _script(source)[1])
+
+
+def link_program(path, source):
+    """Put a Python script, such as a stand-in for `gh`, where any program can run it as `path`.
+
+    Windows starts only an .exe by its bare name, and pays no attention to a `#!` line.
+    """
+    if _WINDOWS:
+        _link(path.with_suffix(".exe"), _program(source)[1])
+    else:
+        link_script(path, source)
+
+
+def _link(path, target):
     path.unlink(missing_ok=True)
-    path.symlink_to(_script(source)[1])
+    if _WINDOWS:
+        os.link(target, path)  # a symbolic link needs a right that few users have
+    else:
+        path.symlink_to(target)

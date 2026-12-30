@@ -5,7 +5,7 @@ import sys
 import unittest
 
 from tests import test_submitting
-from tests.repos import link_script
+from tests.repos import link_program, link_script
 from tests.test_choosing import BASE
 from workq.claims import GitError, LostRace
 
@@ -48,8 +48,8 @@ def invitation(repo="Lead/Project", permissions="write", expired=False):
 class AccessTest(test_submitting.SubmittingTest):
     def setUp(self):
         super().setUp()
-        link_script(self.bin / "gh-pulls", test_submitting.FAKE_GH)
-        link_script(self.bin / "gh", FAKE_GH)
+        link_program(self.bin / "gh-pulls", test_submitting.FAKE_GH)
+        link_program(self.bin / "gh", FAKE_GH)
         hook = self.remote / "hooks" / "pre-receive"
         hook.parent.mkdir(exist_ok=True)
         link_script(hook, REFUSING_HOOK)

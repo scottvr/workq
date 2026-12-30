@@ -182,7 +182,7 @@ class RaceTest(ClaimsTest):
     def test_a_push_that_fails_without_a_race_is_a_git_error(self):
         hook = self.remote / "hooks" / "pre-receive"
         hook.parent.mkdir(exist_ok=True)
-        hook.write_text("#!/bin/sh\necho no thanks >&2\nexit 1\n")
+        hook.write_text("#!/bin/sh\necho no thanks >&2\nexit 1\n", newline="\n")
         hook.chmod(0o755)
         snapshot = self.alice.load()
         self.assert_refused(GitError, lambda: self.claim(self.alice, "alice", snapshot))

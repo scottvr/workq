@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from tests.repos import clone, commit_file, copy_prepared, git, init_bare, link_script
+from tests.repos import clone, commit_file, copy_prepared, git, init_bare, link_program
 from workq import choosing, cli
 from workq.choosing import claim_task
 from workq.claims import (DEFAULT_DEADLINE, DEFAULT_LEASE, MAINTAINER, Claim, ClaimsError,
@@ -59,7 +59,7 @@ class ChoosingTest(unittest.TestCase):
 
         self.bin = self.root / "bin"
         self.bin.mkdir()
-        link_script(self.bin / "gh", FAKE_GH)
+        link_program(self.bin / "gh", FAKE_GH)
         self.pulls()
         path = mock.patch.dict(os.environ,
                                {"PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"})
@@ -154,7 +154,7 @@ class SurveyTest(ChoosingTest):
                    (3, f"workq/{reserved.task}/at-00000002", "open"))
         self.assert_survey(["Free."], {"Reserved.": "PR 3 is open"})
         [call] = self.gh_calls()
-        self.assertEqual(call[call.index("--repo") + 1], str(self.remote))
+        self.assertEqual(call[call.index("--repo") + 1], self.remote.as_posix())
 
     def test_an_expired_claim_is_left_alone_if_github_cannot_be_asked(self):
         self.tasks("- [ ] Expired.", "- [ ] New.")

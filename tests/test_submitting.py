@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from tests import test_choosing
-from tests.repos import git, link_script
+from tests.repos import git, link_program
 from workq import cli, submitting
 from workq.claims import LostRace, Queue
 from workq.github import GitHubError, PullRequests
@@ -53,7 +53,7 @@ TEXT = "Parse `v1.2` files. Tests cover both line endings."
 class SubmittingTest(test_choosing.ChoosingTest):
     def setUp(self):
         super().setUp()
-        link_script(self.bin / "gh", FAKE_GH)
+        link_program(self.bin / "gh", FAKE_GH)
 
     def start(self, *, target="trunk", expired=False, text=TEXT, box=None):
         """Claim a task as bob and commit some work for it in the clone."""
@@ -397,7 +397,7 @@ class RunAgainTest(SubmittingTest):
         self.start()
         hook = self.root / "hooks" / "pre-commit"
         hook.parent.mkdir()
-        hook.write_text("#!/bin/sh\necho no commits today >&2\nexit 1\n")
+        hook.write_text("#!/bin/sh\necho no commits today >&2\nexit 1\n", newline="\n")
         hook.chmod(0o755)
         git(self.repo, "config", "core.hooksPath", str(hook.parent))
         code, _, err = self.submit()

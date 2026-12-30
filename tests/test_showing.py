@@ -4,7 +4,7 @@ import sys
 import unittest
 
 from tests import test_choosing
-from tests.repos import git, link_script
+from tests.repos import git, link_program
 from tests.test_choosing import BASE
 from workq.claims import MAINTAINER
 from workq.github import PullRequests
@@ -34,7 +34,7 @@ print(json.dumps([{{name: pull[name] for name in options["--json"].split(",")}}
 class ShowingTest(test_choosing.ChoosingTest):
     def setUp(self):
         super().setUp()
-        link_script(self.bin / "gh", FAKE_GH)
+        link_program(self.bin / "gh", FAKE_GH)
 
     def pulls(self, *pulls):
         """Set the pull requests on GitHub, each as (number, branch, state), and the day in January

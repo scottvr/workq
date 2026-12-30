@@ -111,7 +111,7 @@ class MergeTest(unittest.TestCase):
             def commit(edit, start):
                 git(repo, "checkout", "--quiet", "--detach", start)
                 for name, source in cases.items():
-                    (repo / name).write_text(edit(source), encoding="utf-8")
+                    (repo / name).write_text(edit(source), encoding="utf-8", newline="\n")
                 git(repo, "add", ".")
                 git(repo, "commit", "--quiet", "-m", "Edit")
                 return git(repo, "rev-parse", "HEAD")
@@ -234,7 +234,8 @@ class TidyTest(MovingTest):
         [pull] = self.pulls_from("workq-tidy/")
         git(self.repo, "fetch", "--quiet", "origin")
         git(self.repo, "checkout", "--quiet", "--detach", "origin/trunk")
-        (self.repo / "TASKS.md").write_text(source.replace("[ ]", "[x]"), encoding="utf-8")
+        (self.repo / "TASKS.md").write_text(source.replace("[ ]", "[x]"), encoding="utf-8",
+                                             newline="\n")
         git(self.repo, "commit", "--quiet", "-am", "Do both neighbors")
         git(self.repo, "merge", "--quiet", "--no-ff", "-m", "Merge",
             f"origin/{pull['headRefName']}")
@@ -380,14 +381,15 @@ class SprintCloseTest(MovingTest):
         return self.raw("sprint-close/first", path)
 
     def test_the_sprints_pull_request_moves_them(self):
-        code, _, err = self.close(f"grep -q {ID} COMPLETED.md && ! grep -q {ID} TASKS.md")
+        code, _, err = self.close(f"git grep -q {ID} COMPLETED.md && "
+                                  f"(git grep -q {ID} TASKS.md && exit 1 || exit 0)")
         self.assertEqual(code, 0, err)
         self.assertEqual(self.side("TASKS.md"), "## Work\n\n\n- [ ] Two.\n\n- [ ] Three.\n")
         [task] = parse_tasks(self.side("COMPLETED.md"))
         self.assertEqual((task.id, task.heading[0]), (ID, "sprint/first"))
         self.assertIn(ID, self.raw("sprint/first", "TASKS.md"))
         side = self.branch("sprint-close/first")
-        self.assertEqual(self.close("false")[0], 0)  # nothing new, so the tests do not run
+        self.assertEqual(self.close("exit 1")[0], 0)  # nothing new, so the tests do not run
         self.assertEqual(self.branch("sprint-close/first"), side)
         self.assertEqual(len(self.pulls_from("sprint-close/")), 1)
 
