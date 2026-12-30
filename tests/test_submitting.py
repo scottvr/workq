@@ -114,6 +114,15 @@ class SubmittingTest(test_choosing.ChoosingTest):
                       git(self.remote, "show", f"{self.claim.branch}:TASKS.md"))
         self.assertEqual(self.commits(), [f"Check off {self.claim.task}", "Write parser.py"])
 
+    def refuse_commits(self):
+        """Install a hook that makes `git commit` fail, and return its path."""
+        hook = self.root / "hooks" / "pre-commit"
+        hook.parent.mkdir()
+        hook.write_text("#!/bin/sh\necho no commits today >&2\nexit 1\n")
+        hook.chmod(0o755)
+        git(self.repo, "config", "core.hooksPath", str(hook.parent))
+        return hook
+
     def commits(self):
         return git(self.repo, "log", "--format=%s", f"{self.claim.base}..").splitlines()
 
@@ -202,13 +211,95 @@ class SubmitTest(SubmittingTest):
         self.assertEqual(git(self.repo, "diff", "--shortstat", "HEAD~"),
                          "1 file changed, 1 insertion(+), 1 deletion(-)")
 
-
     def test_a_pull_request_from_a_fork_is_not_taken_for_the_result(self):
         self.start()
         self.pulls({"number": 1, "state": "OPEN", "headRefName": self.claim.branch,
                     "baseRefName": "trunk", "fork": True})
         self.assertEqual(self.submit()[0], 0)
         self.assertEqual((self.created(), self.record().pr), (1, 2))
+
+
+class WindowsLineEndingsTest(SubmittingTest):
+    """With `core.autocrlf=true`, TASKS.md has CRLF line endings in the checkout and LF in Git."""
+
+    def start(self, **options):
+        super().start(**options)
+        self.path = self.repo / "TASKS.md"
+        git(self.repo, "config", "core.autocrlf", "true")
+        self.path.unlink()  # Git converts a file only when it writes it
+        git(self.repo, "checkout", "--quiet", "--", "TASKS.md")
+        self.assert_endings("lf", "crlf")
+
+    def assert_endings(self, stored, checked_out):
+        # The other helpers read text, in which both kinds of line ending look the same.
+        self.assertEqual(git(self.repo, "ls-files", "--eol", "TASKS.md").split()[:2],
+                         [f"i/{stored}", f"w/{checked_out}"])
+
+    def edit(self, old, new):
+        content = self.path.read_bytes()
+        self.assertEqual(content.count(old.encode()), 1)
+        self.path.write_bytes(content.replace(old.encode(), new.encode()))
+
+    def assert_submitted(self):
+        code, _, err = self.submit()
+        self.assertEqual(code, 0, err)
+        self.assert_delivered()
+        self.assert_endings("lf", "crlf")
+        self.assertEqual(git(self.repo, "diff", "--shortstat", "HEAD~"),
+                         "1 file changed, 1 insertion(+), 1 deletion(-)")
+
+    def test_a_plain_submit(self):
+        self.start()
+        self.assert_submitted()
+
+    def test_a_box_checked_by_hand(self):
+        self.start()
+        self.edit(f"[ ] {TEXT}", f"[x] {TEXT}")
+        self.assert_submitted()
+
+    def test_a_box_checked_by_hand_with_its_id(self):
+        self.start()
+        self.edit(f"[ ] {TEXT}", f"[x] {TEXT} <!-- workq:{self.claim.task} -->")
+        self.assert_submitted()
+
+    def test_a_commit_that_failed(self):
+        self.start()
+        hook = self.refuse_commits()
+        code, _, err = self.submit()
+        self.assertEqual(code, 1)
+        self.assertIn("no commits today", err)
+        self.assert_endings("lf", "crlf")
+        self.assertIn("TASKS.md", git(self.repo, "status", "--porcelain"))
+        hook.unlink()
+        self.assert_submitted()
+
+    def test_another_uncommitted_edit(self):
+        self.start()
+        self.edit(f"[ ] {TEXT}", f"[x] {TEXT}")
+        self.edit("Another task.", "Another task, reworded.")
+        content = self.path.read_bytes()
+        self.assert_refused("commit or remove these changes first:\n   M TASKS.md")
+        self.assertEqual(self.path.read_bytes(), content)
+
+    def test_a_file_that_was_committed_with_them(self):
+        """Git leaves such a file alone, although it would convert a new one."""
+        super().start()
+        self.path = self.repo / "TASKS.md"
+        self.path.write_bytes(self.path.read_bytes().replace(b"\n", b"\r\n"))
+        git(self.repo, "commit", "--quiet", "-a", "-m", "Use CRLF")
+        git(self.repo, "config", "core.autocrlf", "true")
+        self.edit(f"[ ] {TEXT}", f"[x] {TEXT}")
+        code, _, err = self.submit()
+        self.assertEqual(code, 0, err)
+        self.assert_endings("crlf", "crlf")
+        self.assertEqual(git(self.repo, "diff", "--shortstat", "HEAD~"),
+                         "1 file changed, 1 insertion(+), 1 deletion(-)")
+
+    def test_line_endings_changed_by_hand_without_the_setting(self):
+        self.start()
+        git(self.repo, "config", "core.autocrlf", "false")
+        self.edit(f"[ ] {TEXT}", f"[x] {TEXT}")
+        self.assert_refused("commit or remove these changes first")
 
 
 class RefusalTest(SubmittingTest):
@@ -479,11 +570,7 @@ class RunAgainTest(SubmittingTest):
 
     def test_a_commit_that_failed(self):
         self.start()
-        hook = self.root / "hooks" / "pre-commit"
-        hook.parent.mkdir()
-        hook.write_text("#!/bin/sh\necho no commits today >&2\nexit 1\n")
-        hook.chmod(0o755)
-        git(self.repo, "config", "core.hooksPath", str(hook.parent))
+        hook = self.refuse_commits()
         code, _, err = self.submit()
         self.assertEqual(code, 1)
         self.assertIn("no commits today", err)
