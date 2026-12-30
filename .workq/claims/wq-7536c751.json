@@ -1,0 +1,17 @@
+{
+  "task": "wq-7536c751",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Wait for work. `workq claim --wait MINUTES` looks again when nothing is eligible, until it has claimed a task or the time is up, and then exits as `workq claim` does now. It looks every 10 minutes, or as often as `--every MINUTES` says, but never more than once a minute. It says once that it is waiting, and again only when the reason changes. If the remote or GitHub cannot be reached while it waits, it says so and keeps trying until the time is up. Ctrl-C stops it without a traceback and leaves no claim behind that it did not report. Use it in place of the shell loop's `until` line in `CONTRIBUTING.md` if that makes the loop simpler, and under \"Keep going\" in `docs/BOOTSTRAP.md`. Tests do not really wait, and cover a task that appears later, time running out, a failure that passes, and Ctrl-C.",
+  "base": "204564a652a0fcaf3a64b3e85a1fe0b538750dc0",
+  "worker": "jpmasseo-1",
+  "attempt": "at-273a2cfc",
+  "branch": "workq/wq-7536c751/at-273a2cfc",
+  "expires_at": "2026-12-30T01:31:59Z",
+  "deadline": "2026-12-30T04:31:59Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/guests"
+}
