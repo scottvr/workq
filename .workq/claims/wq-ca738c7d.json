@@ -1,0 +1,17 @@
+{
+  "task": "wq-ca738c7d",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Notice an outdated workq. When `workq claim` or `workq status` runs from a copy that lacks commits of the default branch it came from, it says so in one line on stderr, with the command that updates it: `git pull` in a clone, or the reinstall command for an installed copy. A clone is compared with its own remote. For an installed copy, the address and commit are in the `direct_url.json` that installers write. If there is no such file, it says nothing. It looks at most once a day for each copy, and remembers that beside the ledger, not in the repo. It gives up after a few seconds without an answer. Output on stdout, exit codes and what gets claimed never change because of it, a failure is silent, and `WORKQ_NO_UPDATE_CHECK=1` turns it off. It never updates anything itself. The test suite turns it off, except in its own tests. They cover a clone and an installed copy that are behind and up to date, a clone with commits of its own, no network, a remote that never answers, and the daily limit.",
+  "base": "258461d5c786b43287bbfb7ba54a5439a0745fd5",
+  "worker": "pi-jmasseo",
+  "attempt": "at-cb4b3f0e",
+  "branch": "workq/wq-ca738c7d/at-cb4b3f0e",
+  "expires_at": "2026-12-30T02:23:41Z",
+  "deadline": "2026-12-30T05:23:41Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/guests"
+}
