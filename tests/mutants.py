@@ -1,7 +1,7 @@
 """Check that focused tests notice small mistakes in the claim workflow.
 
-Run with ``python3 -m tests.mutants [-j JOBS]``. Each mutation gets a fresh temporary copy of
-the repository; the checkout this command was started from is never edited.
+Run with ``python3 -m tests.mutants [-j JOBS] [--file FILE ...]``. Each mutation gets a fresh
+temporary copy of the repository; the checkout this command was started from is never edited.
 """
 import argparse
 import os
@@ -135,6 +135,113 @@ MUTATIONS = (
              "deadline=deadline, take_expired=False, now=now,",
              ("tests.test_choosing.ClaimCommandTest.test_an_expired_claim_is_retaken_under_the_same_id",),
              "the caller may take an expired claim after checking for an open PR"),
+    # Publishing rules.
+    Mutation("workq/publishing.py", "if merged_pull:", "if False:",
+             ("tests.test_publishing.PublishTest."
+              "test_merge_merges_the_pull_request_or_leaves_it_open_on_refusal",),
+             "a merged publication is reported, not published a second time"),
+    Mutation("workq/publishing.py", "if item.task.text in existing_by_text:", "if False:",
+             ("tests.test_publishing.PublishTest."
+              "test_a_retry_does_not_open_a_duplicate_after_the_target_moved",),
+             "a task already on the target or in COMPLETED.md is refused"),
+    Mutation("workq/publishing.py", "if item.task.text in seen_text:", "if False:",
+             ("tests.test_publishing.PublishTest.test_duplicates_within_one_file_are_refused",),
+             "the same task cannot be published twice in one file"),
+    Mutation("workq/publishing.py", "if closed_pull and not open_pull:", "if False:",
+             ("tests.test_publishing.PublishTest."
+              "test_a_closed_pull_request_is_refused_instead_of_publishing_again",),
+             "a closed publication pull request is not silently replaced"),
+    Mutation("workq/publishing.py", "if open_pull and open_pull.base != target:", "if False:",
+             ("tests.test_publishing.PublishTest."
+              "test_an_open_pull_request_to_another_base_is_refused",),
+             "an existing open publication PR must target the right branch"),
+    Mutation("workq/publishing.py", "if target is None:", "if False:",
+             ("tests.test_publishing.PublishTest.test_a_null_target_says_so_and_changes_nothing",),
+             "a null target publishes nothing and says why"),
+
+    # Sprint rules.
+    Mutation("workq/sprints.py",
+             'if claim.target == branch and claim.state in ("claimed", "submitted")',
+             'if claim.target == branch and claim.state in ("claimed",)',
+             ("tests.test_sprints.CloseTest."
+              "test_it_waits_for_unfinished_claims_and_takes_no_new_ones",),
+             "submitted claims wait for their review before a sprint closes"),
+    Mutation("workq/sprints.py", "and not pulls.merged(claim)]", "and pulls.merged(claim)]",
+             ("tests.test_sprints.CloseTest.test_it_opens_one_pull_request_and_merges_nothing",),
+             "a merged result does not count as unfinished work"),
+    Mutation("workq/sprints.py", 'if "open" in delivery:\n        waiting.pr = delivery["open"]',
+             'if False:\n        waiting.pr = delivery["open"]',
+             ("tests.test_sprints.CloseTest.test_the_next_sprint_waits_for_the_pull_request",),
+             "an open delivery PR blocks closing or opening the next sprint"),
+    Mutation("workq/sprints.py", "if status:\n                raise SprintError(",
+             "if not status:\n                raise SprintError(",
+             ("tests.test_sprints.CloseTest."
+              "test_changes_on_the_default_branch_are_merged_and_tested",),
+             "passing tests let a sprint close, failing tests stop it"),
+    Mutation("workq/sprints.py", "if merged.returncode:", "if False:",
+             ("tests.test_sprints.CloseTest.test_a_conflict_is_left_to_the_maintainer",),
+             "a merge conflict stops sprint delivery and names the files"),
+    Mutation("workq/sprints.py", "if missing:", "if False:",
+             ("tests.test_sprints.OpenTest.test_everything_is_checked_before_anything_changes",),
+             "a missing ruleset protection stops opening a sprint"),
+
+    # Review rules.
+    Mutation("workq/reviewing.py",
+             "        if code == 0:\n            info[\"merge\"] = Merge(True, [])\n        else:",
+             "        if code == 0 or True:\n            info[\"merge\"] = Merge(True, [])\n        else:",
+             ("tests.test_review.ReviewTest.test_a_conflict_is_reported",),
+             "a conflicting pull request is never called clean"),
+    Mutation("workq/reviewing.py",
+             'checks = [{"name": check.name, "result": check.result, "url": check.url}',
+             'checks = [{"name": check.name, "result": "SUCCESS", "url": check.url}',
+             ("tests.test_review.ReviewTest.test_a_failed_check_is_reported",),
+             "the report keeps a failed check's result instead of showing success"),
+    Mutation("workq/reviewing.py", "return target_time > earliest", "return target_time < earliest",
+             ("tests.test_review.ReviewTest.test_target_moved_since_the_checks_ran",),
+             "a target commit newer than the checks is reported as moved"),
+    Mutation("workq/reviewing.py",
+             "if core is not None and core.fork:\n        return None",
+             "if False:\n        return None",
+             ("tests.test_review.ReviewTest.test_a_fork_fetches_its_pull_ref_and_is_not_matched_to_a_claim",),
+             "a fork pull request is not matched to a task claim"),
+    Mutation("workq/reviewing.py",
+             "return Counter(_box_signature(box) for box in base) != Counter(\n        _box_signature(box) for box in head)",
+             "return False",
+             ("tests.test_review.ReviewTest.test_plain_warnings_for_sensitive_changes_and_other_boxes",),
+             "changes to other boxes in TASKS.md are warned about"),
+    Mutation("workq/reviewing.py", "info[\"merge\"] = Merge(False, _lines(conflicts))",
+             "info[\"merge\"] = Merge(False, [])",
+             ("tests.test_review.ReviewTest.test_a_conflict_is_reported",),
+             "a merge conflict names the conflicting files"),
+
+    # Watch rules.
+    Mutation("workq/watching.py", "if key not in self.seen_tasks:", "if key in self.seen_tasks:",
+             ("tests.test_watching.WatchTest.test_summary_then_a_published_task_and_json",),
+             "a newly published task is reported"),
+    Mutation("workq/watching.py", "if same_claim:\n        return None",
+             "if same_claim:\n        return current.state",
+             ("tests.test_watching.WatchTest.test_renewals_are_left_out",),
+             "a renewed claim is not reported as a new change"),
+    Mutation("workq/watching.py",
+             "finished = bool(checks) and all(check.result.upper() not in _PENDING for check in checks)",
+             "finished = bool(checks) and all(check.result.upper() in _PENDING for check in checks)",
+             ("tests.test_watching.WatchTest.test_checks_finish_with_their_result",),
+             "checks are reported when they finish, not while pending"),
+    Mutation("workq/watching.py",
+             "if item.time >= self.cutoff and _feedback_key(item) not in self.feedback_seen]",
+             "if item.time <= self.cutoff and _feedback_key(item) not in self.feedback_seen]",
+             ("tests.test_watching.WatchTest."
+              "test_each_kind_of_feedback_is_reported_once_and_old_feedback_is_left_out",),
+             "feedback older than the watch cutoff is left out"),
+    Mutation("workq/watching.py", "self.feedback_seen.add(key)", "pass",
+             ("tests.test_watching.WatchTest."
+              "test_each_kind_of_feedback_is_reported_once_and_old_feedback_is_left_out",),
+             "the same feedback is reported only once"),
+    Mutation("workq/watching.py",
+             'if (isinstance(new_closing, str) and new_closing.startswith("sprint/")\n                    and new_closing != old_closing):',
+             'if (isinstance(new_closing, str) and new_closing.startswith("sprint/")\n                    and new_closing == old_closing):',
+             ("tests.test_watching.WatchTest.test_sprint_opened_and_closed",),
+             "a closed sprint is reported"),
 )
 
 
@@ -187,11 +294,29 @@ def main():
                         help="how many mutations to test at a time (default: %(default)s)")
     parser.add_argument("--timeout", type=int, default=180,
                         help="seconds allowed for each focused test run")
+    parser.add_argument("--file", action="append", default=[], metavar="FILE",
+                        help="only run mistakes in this file; repeat to name more "
+                             "(for example workq/sprints.py)")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be at least 1")
+    available = {mutation.file for mutation in MUTATIONS}
+    short = {Path(file).name: file for file in available}
+    chosen, unknown = set(), []
+    for name in args.file:
+        path = Path(name).as_posix()
+        file = path if path in available else short.get(Path(name).name)
+        if file is None:
+            unknown.append(name)
+        else:
+            chosen.add(file)
+    if unknown:
+        parser.error("no mutations in " + ", ".join(unknown))
+    mutations = [(number, mutation)
+                 for number, mutation in enumerate(MUTATIONS, 1)
+                 if not chosen or mutation.file in chosen]
     root = Path(__file__).resolve().parent.parent
-    baseline_tests = sorted({test for mutation in MUTATIONS for test in mutation.tests})
+    baseline_tests = sorted({test for _, mutation in mutations for test in mutation.tests})
     with tempfile.TemporaryDirectory(prefix="workq-mutants-baseline-") as directory:
         baseline = Path(directory) / "repo"
         shutil.copytree(root, baseline,
@@ -205,7 +330,7 @@ def main():
     outcomes = []
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         futures = [pool.submit(_run_one, number, mutation, root, args.timeout)
-                   for number, mutation in enumerate(MUTATIONS, 1)]
+                   for number, mutation in mutations]
         for future in as_completed(futures):
             outcomes.append(future.result())
     outcomes.sort()
