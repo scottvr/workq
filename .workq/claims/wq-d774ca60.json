@@ -1,0 +1,19 @@
+{
+  "task": "wq-d774ca60",
+  "state": "claimed",
+  "heading": [
+    "Project"
+  ],
+  "text": "(check-docs) Check the docs with a test. In `README.md`, `AGENTS.md`, `CONTRIBUTING.md` and every Markdown file under `docs/`, each workq command, action and option that is shown as code must exist, going by the same catalog that `workq commands --json` prints, and each relative link must lead to a file and, if it names one, a heading that exist. Plans for commands that are not built yet, such as `workq worker`, are named in one short list in the test, and the test fails when a name on that list has been built or is no longer mentioned. The message gives the file, the line and what is wrong. Correct what the test finds. It needs no network and does not check links to other sites. It is a test module of its own, `tests/test_docs.py`, so that it can be run alone.",
+  "base": "fd1dc889877d2522a717905a70233e562687b9b4",
+  "worker": "pi-jmasseo-2",
+  "attempt": "at-fa1dbdd9",
+  "branch": "workq/wq-d774ca60/at-fa1dbdd9",
+  "expires_at": "2026-12-30T18:37:33Z",
+  "deadline": "2026-12-30T21:37:33Z",
+  "pr": null,
+  "reason": null,
+  "target": "main",
+  "worker_version": "0.2.0+fd1dc88",
+  "version_attempt": "at-fa1dbdd9"
+}
