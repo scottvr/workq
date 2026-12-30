@@ -1,6 +1,7 @@
 """Check the Markdown docs against the workq command catalog and against the files they link."""
 import re
 import shlex
+import tempfile
 import unittest
 from pathlib import Path
 from urllib.parse import unquote
@@ -19,23 +20,30 @@ DOC_FILES = [
 # if the docs stop mentioning it.
 PLANNED = {"worker"}
 
-# argparse gives every workq command line these options, even though `workq commands --json` lists
-# only subcommands and their own options.
-GLOBAL_OPTIONS = {"--help", "--version"}
+# argparse gives every workq command and action these help options, and the top-level program
+# also has --version, even though `workq commands --json` lists only subcommands and their options.
+HELP_OPTIONS = {"-h", "--help"}
+GLOBAL_OPTIONS = HELP_OPTIONS | {"--version"}
 
 COMMAND_RE = re.compile(r"(?<![\w./:-])(?:python3?\s+-m\s+workq|workq)(?![\w./:-])")
+OTHER_COMMAND_RE = re.compile(
+    r"(?<![\w./:-])(?:git|gh|gpg|security|uv|pip|python3?|bash|sh|curl|cat|read|export)\b")
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
-LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\)")
+LIST_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+LINK_RE = re.compile(
+    r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\)", re.DOTALL)
+REFERENCE_LINK_RE = re.compile(r"!?\[[^\]]+\]\[[^\]]*\]")
+REFERENCE_DEF_RE = re.compile(r"^\s*\[[^\]]+\]:\s*\S+.*$", re.MULTILINE)
 
 
-def _markdown_text(path):
-    """Return the lines outside fenced code, and the logical lines inside fenced code.
+def _markdown_parts(text):
+    """Split Markdown `text` into its original lines, fenced-blanked text, and fenced snippets.
 
     Fenced code keeps its original line numbers. A trailing backslash joins the next line, so an
     option on a continuation line belongs to the command above it.
     """
-    lines = path.read_text(encoding="utf-8").splitlines()
+    lines = text.splitlines()
     plain = []
     fenced = []
     in_fence = False
@@ -56,11 +64,11 @@ def _markdown_text(path):
                 in_fence = False
                 i = 0
                 while i < len(block):
-                    start, text = block[i]
-                    while text.rstrip().endswith("\\") and i + 1 < len(block):
-                        text = text.rstrip()[:-1] + " " + block[i + 1][1].lstrip()
+                    start, content = block[i]
+                    while content.rstrip().endswith("\\") and i + 1 < len(block):
+                        content = content.rstrip()[:-1] + " " + block[i + 1][1].lstrip()
                         i += 1
-                    fenced.append((start, text))
+                    fenced.append((start, content))
                     i += 1
             plain.append("")
         elif in_fence:
@@ -68,13 +76,11 @@ def _markdown_text(path):
             plain.append("")
         else:
             plain.append(line)
-    # An unclosed fence should not happen in the docs, but keep its lines rather than lose them.
     if in_fence:
-        for start, text in block:
-            fenced.append((start, text))
+        for start, content in block:
+            fenced.append((start, content))
 
-    text = "\n".join(plain) + "\n"
-    return lines, text, fenced
+    return lines, "\n".join(plain) + "\n", fenced
 
 
 def _inline_spans(text):
@@ -123,21 +129,18 @@ def _mask_inline(text):
     return "".join(chars)
 
 
-def _snippets(path):
+def _snippets_from_text(text):
     """Yield (line, text, kind) for inline spans and fenced-code logical lines."""
-    _, text, fenced = _markdown_text(path)
+    _, plain, fenced = _markdown_parts(text)
     for number, line in fenced:
         yield number, line, "fence"
-    for number, span in _inline_spans(text):
+    for number, span in _inline_spans(plain):
         yield number, span, "span"
 
 
-def _tokens(text):
-    """Split the arguments after `workq` into shell words, stopping at a shell operator."""
-    try:
-        words = shlex.split(text, comments=True, posix=True)
-    except ValueError as error:
-        raise ValueError(str(error)) from error
+def _shell_tokens(text):
+    """Split shell words after `workq`, stopping at shell operators."""
+    words = shlex.split(text, comments=True, posix=True)
     result = []
     for word in words:
         if word in ("||", "&&", "|", ";", "&", ")", "("):
@@ -153,17 +156,17 @@ def _catalog():
     commands = {command["name"]: command for command in data["commands"]}
 
     def options_of(nodes):
-        options = set()
+        found = set()
         for node in nodes:
-            options.update(option["name"] for option in node["options"])
-            options.update(options_of(node["actions"]))
-        return options
+            found.update(option["name"] for option in node["options"])
+            found.update(options_of(node["actions"]))
+        return found
 
     return commands, options_of(data["commands"])
 
 
 def _invocations(text):
-    """Yield (start offset, remaining text) for each workq command call in `text`."""
+    """Yield (match, remaining text) for each workq command call in `text`."""
     matches = list(COMMAND_RE.finditer(text))
     for index, match in enumerate(matches):
         end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
@@ -188,27 +191,28 @@ def _parse_command(tokens, commands, where):
             return problems, name
         return [f"{where}: unknown workq command {name!r}"], name
 
-    command = commands[name]
-    node = command
+    node = commands[name]
     action = None
     action_name = None
     index = 1
     while index < len(tokens):
         token = tokens[index]
-        if node["actions"] and action is None:
-            if not token.startswith("-"):
-                actions = {item["name"]: item for item in node["actions"]}
-                if token in actions:
-                    action = actions[token]
-                    action_name = token
-                    node = action
-                    index += 1
-                    continue
-                problems.append(f"{where}: workq {name} has no action {token!r}")
+        if node["actions"] and action is None and not token.startswith("-"):
+            actions = {item["name"]: item for item in node["actions"]}
+            if token in actions:
+                action = actions[token]
+                action_name = token
+                node = action
                 index += 1
                 continue
+            problems.append(f"{where}: workq {name} has no action {token!r}")
+            index += 1
+            continue
         if token.startswith("-"):
             option_name = token.split("=", 1)[0]
+            if option_name in HELP_OPTIONS:
+                index += 1
+                continue
             options = {option["name"]: option for option in node["options"]}
             if option_name not in options:
                 context = f"workq {name}" + (f" {action_name}" if action_name else "")
@@ -225,42 +229,114 @@ def _parse_command(tokens, commands, where):
     return problems, name
 
 
-def _paragraph_at(lines, number):
-    """Return the lines of the blank-line block containing 1-based `number`."""
+def _paragraph_bounds(lines, number):
+    """Return the start and end indexes of the blank-line block around 1-based `number`."""
     index = number - 1
     if index < 0 or index >= len(lines):
-        return []
+        return 0, 0
     start = index
     while start > 0 and lines[start - 1].strip():
         start -= 1
-    end = index
-    while end + 1 < len(lines) and lines[end + 1].strip():
-        end += 1
-    return lines[start:end + 1]
-
-
-def _section_at(lines, number):
-    """Return the lines of the section containing 1-based `number`."""
-    index = number - 1
-    start = index
-    while start > 0 and not HEADING_RE.match(lines[start]):
-        start -= 1
     end = index + 1
-    while end < len(lines) and not HEADING_RE.match(lines[end]):
+    while end < len(lines) and lines[end].strip():
         end += 1
-    return lines[start:end]
+    return start, end
 
 
-def _workq_context(lines, number):
-    """Whether a standalone option on this line is describing a workq command."""
-    paragraph = "\n".join(_paragraph_at(lines, number))
-    if re.search(r"\bworkq\b", paragraph):
-        return True
-    # A later paragraph in a workq section can talk about an option without repeating the command.
-    # Do not treat options of other programs (gpg, security, git, ...) in the same section as workq's.
-    if re.search(r"\b(?:gpg|security|git|gh|uv|pip|python3?|tests\.parallel)\b", paragraph):
-        return False
-    return bool(re.search(r"\bworkq\b", "\n".join(_section_at(lines, number))))
+def _context_lines(lines, number):
+    """Return the paragraph, or the single list item, containing 1-based `number`."""
+    start, end = _paragraph_bounds(lines, number)
+    index = number - 1
+    markers = [i for i in range(start, end) if LIST_RE.match(lines[i])]
+    if not markers:
+        return lines[start:end]
+    before = [i for i in markers if i <= index]
+    if not before:
+        return lines[start:markers[0]]
+    item_start = before[-1]
+    after = [i for i in markers if i > index]
+    item_end = after[0] if after else end
+    return lines[item_start:item_end]
+
+
+def _shows_workq_command(block):
+    """Whether a block shows a workq command, not merely the word in a path."""
+    snippets = [snippet for _, snippet, _ in _snippets_from_text(block)]
+    return any(any(True for _ in _invocations(snippet)) for snippet in snippets)
+
+
+def _shows_other_command(block):
+    """Whether a block shows a command of another program, such as python3 -m tests.mutants."""
+    for _, snippet, _ in _snippets_from_text(block):
+        without_workq = COMMAND_RE.sub(" ", snippet)
+        if OTHER_COMMAND_RE.search(without_workq):
+            return True
+    return False
+
+
+def check_commands(text, name="<document>", commands=None, option_names=None):
+    """Return every problem with workq commands, actions and options shown in `text`."""
+    if commands is None or option_names is None:
+        default_commands, default_options = _catalog()
+        commands = default_commands if commands is None else commands
+        option_names = default_options if option_names is None else option_names
+    all_options = option_names | GLOBAL_OPTIONS
+    lines, _, _ = _markdown_parts(text)
+    problems = []
+    for number, snippet, kind in _snippets_from_text(text):
+        invocations = list(_invocations(snippet))
+        if invocations:
+            for _, rest in invocations:
+                where = f"{name}:{number}"
+                try:
+                    tokens = _shell_tokens(rest)
+                except ValueError as error:
+                    problems.append(f"{where}: cannot read workq command: {error}")
+                    continue
+                found, _ = _parse_command(tokens, commands, where)
+                problems.extend(found)
+            continue
+        if kind != "span" or not snippet.lstrip().startswith("--"):
+            continue
+        block = "\n".join(_context_lines(lines, number))
+        if not _shows_workq_command(block) or _shows_other_command(block):
+            continue
+        try:
+            tokens = _shell_tokens(snippet)
+        except ValueError:
+            continue
+        for token in tokens:
+            if not token.startswith("--"):
+                continue
+            option = token.split("=", 1)[0]
+            if option not in all_options:
+                problems.append(f"{name}:{number}: unknown workq option {option!r}")
+    return problems
+
+
+def command_names(text):
+    """Return every command name called as `workq NAME` or `python3 -m workq NAME` in `text`."""
+    names = set()
+    for _, snippet, _ in _snippets_from_text(text):
+        for _, rest in _invocations(snippet):
+            try:
+                tokens = _shell_tokens(rest)
+            except ValueError:
+                continue
+            if tokens and not tokens[0].startswith("-"):
+                names.add(tokens[0])
+    return names
+
+
+def planned_problems(mentioned, commands, planned=PLANNED):
+    """Return problems with the list of unbuilt commands, given those mentioned in the docs."""
+    problems = []
+    for name in sorted(planned):
+        if name in commands:
+            problems.append(f"PLANNED lists {name!r}, but workq now builds that command")
+        if name not in mentioned:
+            problems.append(f"PLANNED lists {name!r}, but no doc mentions `workq {name}`")
+    return problems
 
 
 def _slug(title):
@@ -270,14 +346,15 @@ def _slug(title):
     title = re.sub(r"<[^>]+>", "", title)
     title = title.strip().lower()
     title = re.sub(r"[^\w\s-]", "", title)
-    return re.sub(r"\s+", "-", title)
+    return re.sub(r"\s", "-", title)
 
 
-def _headings(path):
-    _, text, _ = _markdown_text(path)
+def headings(text):
+    """Return every GitHub-style heading anchor in Markdown `text`."""
+    _, plain, _ = _markdown_parts(text)
     seen = {}
     found = set()
-    for line in text.splitlines():
+    for line in plain.splitlines():
         match = HEADING_RE.match(line)
         if not match:
             continue
@@ -291,6 +368,193 @@ def _headings(path):
     return found
 
 
+def _line_at(text, offset):
+    return text.count("\n", 0, offset) + 1
+
+
+def check_links(text, path, root, name=None):
+    """Return every problem with relative links shown in Markdown `text`.
+
+    `path` says where the document lives so relative targets can be resolved; `root` is the
+    repository boundary. The document itself need not exist on disk.
+    """
+    path = Path(path)
+    root = Path(root).resolve()
+    if name is None:
+        name = path.name
+    _, plain, _ = _markdown_parts(text)
+    masked = _mask_inline(plain)
+    problems = []
+    reference_lines = set()
+    for match in REFERENCE_DEF_RE.finditer(masked):
+        reference_lines.add(_line_at(masked, match.start()))
+    for match in REFERENCE_LINK_RE.finditer(masked):
+        line = _line_at(masked, match.start())
+        if line not in reference_lines:
+            problems.append(
+                f"{name}:{line}: reference-style link {match.group(0)!r} is not supported; "
+                "use an inline link")
+    for match in REFERENCE_DEF_RE.finditer(masked):
+        line = _line_at(masked, match.start())
+        problems.append(
+            f"{name}:{line}: reference-style link definition {match.group(0).strip()!r} is "
+            "not supported; use an inline link")
+
+    heading_cache = {path.resolve(): headings(text)}
+    for match in LINK_RE.finditer(masked):
+        line = _line_at(masked, match.start())
+        target = match.group(1).strip("<>")
+        if not target:
+            continue
+        if target.startswith("#"):
+            anchor = unquote(target[1:])
+            if anchor not in heading_cache[path.resolve()]:
+                problems.append(f"{name}:{line}: heading #{anchor} does not exist")
+            continue
+        if target.startswith(("/", "//")):
+            continue
+        if re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", target):
+            continue
+        path_part, _, anchor = target.partition("#")
+        path_part = unquote(path_part)
+        anchor = unquote(anchor)
+        destination = (path.parent / path_part).resolve()
+        try:
+            destination.relative_to(root)
+        except ValueError:
+            problems.append(f"{name}:{line}: relative link {target!r} leaves the repo")
+            continue
+        if not destination.exists():
+            problems.append(f"{name}:{line}: relative link {target!r} has no file or folder")
+            continue
+        if anchor and destination.suffix.lower() == ".md":
+            if destination not in heading_cache:
+                heading_cache[destination] = headings(destination.read_text(encoding="utf-8"))
+            if anchor not in heading_cache[destination]:
+                problems.append(
+                    f"{name}:{line}: relative link {target!r} has no heading #{anchor}")
+    return problems
+
+
+class CommandCheckTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.commands, cls.options = _catalog()
+
+    def check(self, text):
+        return check_commands(text, "doc.md", self.commands, self.options)
+
+    def test_valid_commands_actions_options_and_help(self):
+        text = (
+            "`workq claim --worker ID`\n"
+            "`workq sprint open NAME`\n"
+            "`workq sprint close --test \"COMMAND\"`\n"
+            "`workq prices set p m --input 1 --output 2 --cached-input`\n"
+            "`workq claim --help` and `workq claim -h`\n"
+            "`workq --help` and `workq --version`\n"
+            "```sh\n"
+            "workq check-backend --provider p \\\n"
+            "  --model m --daily-usd 1 --per-task-usd 1\n"
+            "```\n")
+        self.assertEqual(self.check(text), [])
+
+    def test_each_kind_of_bad_command_is_reported_with_file_and_line(self):
+        cases = {
+            "unknown command": ("`workq nonsense`", "unknown workq command 'nonsense'"),
+            "unknown action": ("`workq sprint nonsense`", "has no action 'nonsense'"),
+            "unknown option": ("`workq review --nonsense`", "has no option '--nonsense'"),
+            "bad global option": ("`workq --nonsense`", "workq has no option '--nonsense'"),
+            "continued option": (
+                "```sh\nworkq check-backend --provider p \\\n  --nonsense v\n```",
+                "has no option '--nonsense'"),
+            "lone option": ("`workq watch` takes `--nonsense`.", "unknown workq option '--nonsense'"),
+        }
+        for label, (text, expected) in cases.items():
+            with self.subTest(label):
+                problems = self.check(text)
+                self.assertTrue(problems, label)
+                self.assertTrue(any(expected in problem for problem in problems), problems)
+                self.assertTrue(any(problem.startswith("doc.md:") for problem in problems),
+                                problems)
+
+    def test_lone_options_need_a_workq_command_and_no_other_program(self):
+        text = (
+            "- Run `python3 -m tests.mutants --file x` on `workq/sprints.py`.\n"
+            "- `workq status`\n"
+            "- `--nonsense`\n"
+            "- Use `workq status` and `python3 -m tests.mutants --file x` with `--nonsense`.\n"
+        )
+        self.assertEqual(self.check(text), [])
+        self.assertEqual(self.check("- `workq status`\n- `--nonsense`\n"), [])
+        self.assertEqual(self.check(text), [])
+
+
+class LinkCheckTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        (self.root / "folder").mkdir()
+        (self.root / "other.md").write_text("# Cats & dogs\n\n## Heading\n", encoding="utf-8")
+        self.path = self.root / "doc.md"
+
+    def check(self, text):
+        return check_links(text, self.path, self.root, "doc.md")
+
+    def test_valid_links_include_folders_and_github_heading_anchors(self):
+        text = (
+            "# Cats & dogs\n\n"
+            "[folder](folder/)\n"
+            "[other](other.md)\n"
+            "[same](#cats--dogs)\n"
+            "[other heading](other.md#cats--dogs)\n")
+        self.assertEqual(self.check(text), [])
+
+    def test_broken_file_heading_and_bad_slug_are_reported(self):
+        text = (
+            "# Cats & dogs\n\n"
+            "[missing](nope.md)\n"
+            "[heading](other.md#nope)\n"
+            "[wrong slug](#cats-dogs)\n")
+        problems = self.check(text)
+        self.assertTrue(any("doc.md:3:" in p and "nope.md" in p for p in problems), problems)
+        self.assertTrue(any("doc.md:4:" in p and "no heading" in p for p in problems), problems)
+        self.assertTrue(any("doc.md:5:" in p and "cats-dogs" in p for p in problems), problems)
+
+    def test_a_link_whose_text_runs_over_two_lines_is_checked(self):
+        problems = self.check("[some\ntext](nope.md)\n")
+        self.assertTrue(any("doc.md:1:" in p and "nope.md" in p for p in problems), problems)
+
+    def test_reference_links_are_refused_with_a_clear_message(self):
+        problems = self.check("[x][y]\n\n[y]: nope.md\n")
+        self.assertTrue(any("reference-style" in p and p.startswith("doc.md:") for p in problems),
+                        problems)
+
+    def test_a_link_may_not_leave_the_repo(self):
+        outside = self.root.parent / "outside-doc-test.md"
+        outside.write_text("# Outside\n", encoding="utf-8")
+        self.addCleanup(outside.unlink)
+        problems = self.check("[outside](../outside-doc-test.md)\n")
+        self.assertTrue(any("leaves the repo" in p for p in problems), problems)
+
+
+class PlannedCheckTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.commands, _ = _catalog()
+
+    def test_a_planned_command_that_is_built_is_reported(self):
+        problems = planned_problems({"claim"}, self.commands, {"claim"})
+        self.assertTrue(any("now builds" in p for p in problems), problems)
+
+    def test_a_planned_command_that_is_no_longer_mentioned_is_reported(self):
+        problems = planned_problems(set(), self.commands, {"worker"})
+        self.assertTrue(any("no doc mentions" in p for p in problems), problems)
+
+    def test_a_planned_command_that_is_unbuilt_and_mentioned_passes(self):
+        self.assertEqual(planned_problems({"worker"}, self.commands, {"worker"}), [])
+
+
 class DocsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -300,95 +564,22 @@ class DocsTest(unittest.TestCase):
         problems = []
         for path in DOC_FILES:
             rel = path.relative_to(ROOT).as_posix()
-            lines, _, _ = _markdown_text(path)
-            for number, snippet, kind in _snippets(path):
-                matches = list(_invocations(snippet))
-                if matches:
-                    for match, rest in matches:
-                        where = f"{rel}:{number}"
-                        try:
-                            tokens = _tokens(rest)
-                        except ValueError as error:
-                            problems.append(f"{where}: cannot read workq command: {error}")
-                            continue
-                        found, _ = _parse_command(tokens, self.commands, where)
-                        problems.extend(found)
-                    continue
-                if kind != "span" or not snippet.lstrip().startswith("--"):
-                    continue
-                if not _workq_context(lines, number):
-                    continue
-                try:
-                    tokens = _tokens(snippet)
-                except ValueError:
-                    continue
-                for token in tokens:
-                    if not token.startswith("--"):
-                        continue
-                    option = token.split("=", 1)[0]
-                    if option not in self.option_names:
-                        problems.append(f"{rel}:{number}: unknown workq option {option!r}")
+            problems.extend(check_commands(path.read_text(encoding="utf-8"), rel,
+                                           self.commands, self.option_names))
         self.assertFalse(problems, "\n".join(problems))
 
     def test_planned_commands_are_not_built_and_are_still_mentioned(self):
         mentioned = set()
         for path in DOC_FILES:
-            for _, snippet, _ in _snippets(path):
-                for _, rest in _invocations(snippet):
-                    try:
-                        tokens = _tokens(rest)
-                    except ValueError:
-                        continue
-                    if tokens and not tokens[0].startswith("-"):
-                        mentioned.add(tokens[0])
-        problems = []
-        for name in sorted(PLANNED):
-            if name in self.commands:
-                problems.append(f"PLANNED lists {name!r}, but workq now builds that command")
-            if name not in mentioned:
-                problems.append(f"PLANNED lists {name!r}, but no doc mentions `workq {name}`")
+            mentioned.update(command_names(path.read_text(encoding="utf-8")))
+        problems = planned_problems(mentioned, self.commands)
         self.assertFalse(problems, "\n".join(problems))
 
     def test_relative_links_and_headings_exist(self):
         problems = []
-        heading_cache = {}
         for path in DOC_FILES:
             rel = path.relative_to(ROOT).as_posix()
-            _, text, _ = _markdown_text(path)
-            plain = _mask_inline(text)
-            for number, line in enumerate(plain.splitlines(), 1):
-                for match in LINK_RE.finditer(line):
-                    target = match.group(1).strip("<>")
-                    if not target or target.startswith(("#", "/", "//")):
-                        if target.startswith("#"):
-                            local = target[1:]
-                            if local not in _headings(path):
-                                problems.append(
-                                    f"{rel}:{number}: heading #{local} does not exist")
-                        continue
-                    if re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", target):
-                        continue
-                    path_part, _, anchor = target.partition("#")
-                    path_part = unquote(path_part)
-                    anchor = unquote(anchor)
-                    destination = (path.parent / path_part).resolve()
-                    try:
-                        destination.relative_to(ROOT)
-                    except ValueError:
-                        problems.append(
-                            f"{rel}:{number}: relative link {target!r} leaves the repo")
-                        continue
-                    if not destination.is_file():
-                        problems.append(
-                            f"{rel}:{number}: relative link {target!r} has no file")
-                        continue
-                    if anchor and destination.suffix.lower() == ".md":
-                        if destination not in heading_cache:
-                            heading_cache[destination] = _headings(destination)
-                        if anchor not in heading_cache[destination]:
-                            problems.append(
-                                f"{rel}:{number}: relative link {target!r} has no heading "
-                                f"#{anchor}")
+            problems.extend(check_links(path.read_text(encoding="utf-8"), path, ROOT, rel))
         self.assertFalse(problems, "\n".join(problems))
 
 
