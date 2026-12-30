@@ -1,6 +1,6 @@
 {
   "task": "wq-4b4160cd",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Project"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-4b4160cd/at-b472cd2b",
   "expires_at": "2026-12-30T18:31:55Z",
   "deadline": "2026-12-30T21:31:55Z",
-  "pr": null,
+  "pr": 126,
   "reason": null,
   "target": "main",
   "worker_version": "0.2.0+c1d89c2",
