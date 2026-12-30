@@ -132,6 +132,14 @@ class UpdateCheckTest(unittest.TestCase):
             took = time.monotonic() - began
         self.assertGreaterEqual(took, 1)  # it did wait for an answer
         self.assertLess(took, 30)
+        # Git's helper for the network outlives Git until the server closes the connection. Windows
+        # does not remove a directory that a program is running in, so wait for the helper to end.
+        for _ in range(100):
+            try:
+                local.rename(local.with_name("unused"))
+                break
+            except PermissionError:
+                time.sleep(0.1)
 
     def test_the_daily_limit_is_once_per_copy_and_uses_state_beside_the_ledger(self):
         local, _ = self.clone()
