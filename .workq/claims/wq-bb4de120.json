@@ -1,0 +1,17 @@
+{
+  "task": "wq-bb4de120",
+  "state": "claimed",
+  "heading": [
+    "Project"
+  ],
+  "text": "(fewer-git-starts) Start Git less often. Starting a program is slow on some machines, and one `workq status` or `workq claim` starts Git many times. Count the starts of `claim`, `status`, `show`, `submit` and `renew` against a queue with 50 tasks, then ask Git for several things in one go where that is possible, for example with `git cat-file --batch`, `git for-each-ref` or one `git fetch` for several branches. What the commands print, their exit codes, what they write and how they notice a lost race stay the same, and Git 2.29 is still enough. Do not keep anything between runs. Aim for at most half the starts for `claim` and `status`. If that cannot be reached safely, say what stands in the way. A test for each of those two commands fails if its number of starts grows clearly again. The pull request gives the starts and the time of each command before and after, measured on the same machine. Do not restructure `tests/test_claims.py`, because (claims-tests) does that.",
+  "base": "e9cddc0285517080860857d3f90a3d1b82a4e8f1",
+  "worker": "pi-jmasseo",
+  "attempt": "at-9b0dd78a",
+  "branch": "workq/wq-bb4de120/at-9b0dd78a",
+  "expires_at": "2026-12-30T04:18:04Z",
+  "deadline": "2026-12-30T07:18:04Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/faster-tests"
+}
