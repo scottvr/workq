@@ -1,6 +1,6 @@
 {
   "task": "wq-c247f767",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Commands"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-c247f767/at-3a97d5bc",
   "expires_at": "2026-12-30T17:41:27Z",
   "deadline": "2026-12-30T20:29:34Z",
-  "pr": null,
+  "pr": 124,
   "reason": null,
   "target": "main",
   "worker_version": "0.2.0+1f9cc20",
