@@ -135,7 +135,10 @@ class _Look:
 def _nothing(found):
     """Say why no task of this survey can be claimed."""
     if found.target is None:
-        return [f"nothing to claim: the target in {claims.CONFIG} is null, so no work is offered"]
+        message = f"nothing to claim: the target in {claims.CONFIG} is null, so no work is offered"
+        if found.closing:
+            message += "; run `workq sprint end` to make the default branch the target again"
+        return [message]
     if not found.refused:
         return [f"nothing to claim: TASKS.md on {found.target} has no unchecked boxes"]
     return [f"nothing to claim on {found.target}",
