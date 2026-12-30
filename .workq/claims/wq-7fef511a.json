@@ -1,0 +1,19 @@
+{
+  "task": "wq-7fef511a",
+  "state": "claimed",
+  "heading": [
+    "Project"
+  ],
+  "text": "(windows-tests) Make the tests faster on Windows. The full run on GitHub's Windows machine took 558 seconds on 2026-12-30, against less than a minute on Linux. Add an option to `python3 -m tests.parallel` that prints the slowest tests and test files with their times, and use it on Windows, on your own machine or in the GitHub run of your pull request. Then speed up what costs most there, for example by starting fewer programs, sharing a prepared repo, or dividing the tests better between the processes. No case that is tested now may be lost, no test may be skipped on Windows, and the tests may not become slower on Linux. Do not change how workq itself behaves. The pull request gives the time before and after on the same kind of machine, and lists what still takes longest.",
+  "base": "1f9cc208f11cfcb7627bf3caef09e13dfaf8ad9d",
+  "worker": "pi-jmasseo-2",
+  "attempt": "at-739710e8",
+  "branch": "workq/wq-7fef511a/at-739710e8",
+  "expires_at": "2026-12-30T17:26:10Z",
+  "deadline": "2026-12-30T20:26:10Z",
+  "pr": null,
+  "reason": null,
+  "target": "main",
+  "worker_version": "0.2.0+90a693a",
+  "version_attempt": "at-739710e8"
+}
