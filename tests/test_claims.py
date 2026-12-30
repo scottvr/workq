@@ -375,6 +375,13 @@ class OwnershipTest(ClaimsTest):
                             lambda: self.alice.release(claim.task, claim.attempt, "retry"))
         self.assert_refused(NotOwner, lambda: self.alice.renew("wq-00000000", claim.attempt))
 
+    def test_a_pull_request_number_must_be_positive(self):
+        claim = self.claim(self.alice, "alice")
+        before = self.tip()
+        with self.assertRaises(ValueError):
+            self.alice.submit(claim.task, claim.attempt, 0)
+        self.assertEqual(self.tip(), before)
+
 
 class DeadlineTest(ClaimsTest):
     def test_renewing_neither_moves_the_deadline_nor_passes_it(self):
@@ -496,6 +503,17 @@ class AvailabilityTest(ClaimsTest):
         taken = retake()
         self.assertEqual((taken.task, taken.worker, taken.pr, taken.reason),
                          (claim.task, "bob", None, None))
+
+    def test_an_unexpired_claim_cannot_be_replaced_even_when_take_expired(self):
+        claim = self.claim(self.alice, "alice")
+        self.assert_refused(
+            NotAvailable,
+            lambda: self.claim(self.bob, "bob", now=NOW + timedelta(minutes=30),
+                               take_expired=True))
+
+    def test_an_expired_claim_needs_take_expired(self):
+        self.claim(self.alice, "alice")
+        self.assert_refused(NotAvailable, lambda: self.claim(self.bob, "bob", now=LATER))
 
     def test_a_tagged_task_is_found_by_id_after_its_text_changes(self):
         claim = self.claim(self.alice, "alice", task="wq-0000000a")
