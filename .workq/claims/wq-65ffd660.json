@@ -1,0 +1,17 @@
+{
+  "task": "wq-65ffd660",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Publish tasks in one command. `workq publish FILE` adds the unchecked boxes in FILE, or in standard input for `-`, to `TASKS.md` on the current target branch through a pull request, so that a maintainer does not need a checkout of that branch. A box goes under the heading above it in FILE, or the one that `--section` names, and a heading that is missing is added at the end. Everything is checked first, with the rules that claiming uses: a box that is malformed, already checked, a duplicate of an open or finished task, or that needs a task nobody can find is reported with its line, and then nothing is published. Boxes keep a blank line between them, and the rest of the file stays byte for byte the same. `--dry-run` prints the change and stops. `--merge` also merges the pull request, if GitHub allows it. Running it again after a failure carries on with the pull request that is already there and never publishes a task twice. If no work is offered because the target is `null`, it says so and changes nothing. Describe it in `docs/LEAD.md`. Tests cover each refusal, steps and needs, CRLF files, and carrying on after a failure at each stage.",
+  "base": "455e511e67bd11c94c87cd4019e9a3d86fe114a7",
+  "worker": "pi-jmasseo",
+  "attempt": "at-358a7dbd",
+  "branch": "workq/wq-65ffd660/at-358a7dbd",
+  "expires_at": "2026-12-30T03:34:32Z",
+  "deadline": "2026-12-30T06:34:32Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/lead-tools"
+}
