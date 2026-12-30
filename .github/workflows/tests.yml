@@ -37,4 +37,10 @@ jobs:
           python-version: ${{ matrix.python }}
           check-latest: true
       - run: python --version && git --version
+      - name: Exclude test files from Windows scanning
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $temp = python -c "import tempfile; print(tempfile.gettempdir())"
+          Add-MpPreference -ExclusionPath $temp, "$env:RUNNER_TEMP", "$env:GITHUB_WORKSPACE", "C:\Program Files\Git" -ErrorAction SilentlyContinue
       - run: python -m tests.parallel --slowest 20

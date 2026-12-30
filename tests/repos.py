@@ -70,11 +70,43 @@ def _configure(git_dir, *settings):
             config.write(f"[{section}]\n\t{key} = {value}\n")
 
 
+class _Prepared:
+    def __init__(self, name):
+        self.name = name
+
+
 @functools.cache
 def _prepared(prepare):
-    directory = tempfile.TemporaryDirectory(prefix="workq-prepared-")
-    prepare(Path(directory.name))
-    return directory  # it is removed when the process ends
+    shared = os.environ.get("WORKQ_PREPARED_DIR")
+    if not shared:
+        directory = tempfile.TemporaryDirectory(prefix="workq-prepared-")
+        prepare(Path(directory.name))
+        return directory  # it is removed when the process ends
+    owner = getattr(prepare, "__self__", None)
+    name = owner.__qualname__ if owner is not None else prepare.__qualname__
+    label = f"{prepare.__module__}.{name}.{prepare.__name__}".replace(".", "_")
+    target = Path(shared) / label
+    lock = Path(shared) / (label + ".lock")
+    while not target.exists():
+        try:
+            lock.mkdir()
+            break
+        except FileExistsError:
+            time.sleep(0.05)
+    else:
+        return _Prepared(target)
+    try:
+        if not target.exists():
+            building = Path(tempfile.mkdtemp(prefix=label + "-", dir=shared))
+            try:
+                prepare(building)
+                os.rename(building, target)
+            except BaseException:
+                shutil.rmtree(building, ignore_errors=True)
+                raise
+    finally:
+        shutil.rmtree(lock, ignore_errors=True)
+    return _Prepared(target)
 
 
 def copy_prepared(prepare, root):
@@ -82,7 +114,7 @@ def copy_prepared(prepare, root):
 
     Clones in it get the remotes beside them in the copy.
     """
-    original = _prepared(prepare).name
+    original = os.fspath(_prepared(prepare).name)
     shutil.copytree(original, root, symlinks=True, dirs_exist_ok=True)
     for config in Path(root).glob("*/.git/config"):
         text = config.read_text(encoding="utf-8")

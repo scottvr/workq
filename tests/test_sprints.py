@@ -773,13 +773,21 @@ class ListTest(SprintTest):
                 self.assertEqual(self.past(), ["sprint/first"])
 
     def three_sprints(self):
+        """Create the same history as opening/closing three sprints, without their Git work."""
         self.pull("sprint-close/first", "CLOSED", 20)
         self.pull("sprint-close/first", "MERGED", 21)
-        self.config('{"target": null, "closing": "sprint/first"}')
-        for name in ("second", "third"):
-            self.assertEqual(self.open(name)[0], 0)
-            self.assertEqual(self.close()[0], 0)
-        self.assertEqual(self.open("fourth")[0], 0)
+        versions = [
+            '{"target": null, "closing": "sprint/first"}',
+            '{"target": "sprint/second"}',
+            '{"target": null, "closing": "sprint/second"}',
+            '{"target": "sprint/third"}',
+            '{"target": null, "closing": "sprint/third"}',
+            '{"target": "sprint/fourth"}',
+        ]
+        for content in versions:
+            self.config(content)
+        git(self.remote, "update-ref", "refs/heads/sprint/fourth", self.start)
+        self.tasks("- [ ] One.", "- [ ] Two.", branch="sprint/fourth")
 
     def test_past_sprints_are_listed_in_either_order(self):
         self.three_sprints()  # within a second or so, so the dates do not tell their order

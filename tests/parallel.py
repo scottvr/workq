@@ -99,17 +99,31 @@ def run(start, top, jobs, slowest=0):
     timings = []
     problems = 0
     # A new interpreter for each process, on every platform, so that they share nothing.
-    with ProcessPoolExecutor(jobs, multiprocessing.get_context("spawn")) as pool:
-        for future in as_completed([pool.submit(run_batch, batch) for batch in batches(tests)]):
-            try:
-                passed, found, took = future.result()
-            except Exception as error:  # the tests of this batch stay in `missing`
-                passed, found, took = [], [("a batch of tests was lost", f"{error}\n")], []
-            missing.subtract(passed)
-            timings += took
-            problems += len(found)
-            for name, details in found:
-                print(f"{'=' * 70}\n{name}\n{'-' * 70}\n{details}", file=sys.stderr)
+    import tempfile
+    prepared = (tempfile.TemporaryDirectory(prefix="workq-prepared-shared-")
+                if os.name == "nt" else None)
+    previous = os.environ.get("WORKQ_PREPARED_DIR")
+    if prepared is not None:
+        os.environ["WORKQ_PREPARED_DIR"] = prepared.name
+    try:
+        with ProcessPoolExecutor(jobs, multiprocessing.get_context("spawn")) as pool:
+            for future in as_completed([pool.submit(run_batch, batch) for batch in batches(tests)]):
+                try:
+                    passed, found, took = future.result()
+                except Exception as error:  # the tests of this batch stay in `missing`
+                    passed, found, took = [], [("a batch of tests was lost", f"{error}\n")], []
+                missing.subtract(passed)
+                timings += took
+                problems += len(found)
+                for name, details in found:
+                    print(f"{'=' * 70}\n{name}\n{'-' * 70}\n{details}", file=sys.stderr)
+    finally:
+        if prepared is not None:
+            if previous is None:
+                os.environ.pop("WORKQ_PREPARED_DIR", None)
+            else:
+                os.environ["WORKQ_PREPARED_DIR"] = previous
+            prepared.cleanup()
     unfinished = sorted(name for name, count in missing.items() if count)
     for name in unfinished:
         print(f"did not run and pass: {name}", file=sys.stderr)
