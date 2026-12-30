@@ -5,7 +5,7 @@ import sys
 from workq.claims import TIME_FORMAT, Queue
 from workq.commands import reporting_errors, text
 from workq.github import PullRequests, Repo
-from workq.sprints import close_sprint, list_sprints, open_sprint
+from workq.sprints import close_sprint, end_sprint, list_sprints, open_sprint
 from workq.status import BLOCKED, WAITING
 
 UNFINISHED = 3
@@ -41,6 +41,12 @@ def register(subparsers):
                          help="the shell command that runs the repo's tests. It runs on this "
                               "machine, in a temporary checkout, with sh or, on Windows, cmd.exe")
     closing.set_defaults(run=run_close)
+    actions.add_parser(
+        "end", help="make the default branch the target again",
+        description="Make the default branch the target for new claims again after a sprint has "
+                    "closed and been delivered. Refuses while a sprint is open or while its work "
+                    "has not been delivered, and says what to do first. Running it again changes "
+                    "nothing.").set_defaults(run=run_end)
 
 
 @reporting_errors
@@ -73,6 +79,8 @@ def run_close(args):
         print(f"{result.branch} takes no new claims. Run this again when these have finished:")
         for claim in result.unfinished:
             _show(claim)
+        print("Once it is delivered, run `workq sprint end` to make the default branch the "
+              "target again.")
         return UNFINISHED
     if result.merged:
         print(f"{result.branch} is closed and was merged as PR {result.pr}")
@@ -80,6 +88,15 @@ def run_close(args):
         print(f"{result.branch} is ready to review as PR {result.pr}")
     else:
         print(f"{result.branch} is closed. It has nothing to deliver")
+    print("Run `workq sprint end` to make the default branch the target again.")
+    return 0
+
+
+@reporting_errors
+def run_end(args):
+    _refuse_list_options(args)
+    branch = end_sprint(Queue("."), PullRequests("."), _note)
+    print(f"new work goes to {branch}")
     return 0
 
 
@@ -96,6 +113,8 @@ def _show_sprints(sprints):
                                if count or state not in (WAITING, BLOCKED)))
     elif not (sprints.closing or sprints.past):
         print("there has never been a sprint")
+    elif sprints.target and not sprints.target.startswith("sprint/") and not sprints.closing:
+        print(f"no sprint is open; new work goes to {sprints.target} (the default branch)")
     else:
         print("no sprint is open")
     if sprints.closing:

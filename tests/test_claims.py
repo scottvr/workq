@@ -205,6 +205,17 @@ class RaceTest(ClaimsTest):
                  + "1" * 40 + " but expected " + "2" * 40 + "\n"
                  " ! [remote rejected] work-queue -> work-queue (incorrect old value provided)\n"
                  "error: failed to push some refs to 'origin'\n")
+    DETAIL_REASONS = {
+        "is at but expected": ("cannot lock ref 'refs/heads/work-queue': is at "
+                               + "1" * 40 + " but expected " + "2" * 40),
+        "lock file exists": ("cannot lock ref 'refs/heads/work-queue': Unable to create "
+                             "'/srv/git/workq.git/refs/heads/work-queue.lock': File exists."),
+    }
+
+    def detail_collision(self, reason):
+        return (f"remote: error: {reason}\n"
+                f" ! [remote rejected] work-queue -> work-queue ({reason})\n"
+                "error: failed to push some refs to 'origin'\n").encode()
 
     def refusing_push(self, stderr):
         """Make alice's next push fail with `stderr`, while everything else works."""
@@ -244,6 +255,39 @@ class RaceTest(ClaimsTest):
         self.assertEqual(clock, [claims.PUSH_RETRY_SECONDS] * claims.PUSH_RETRY_LOOKS)
         self.assertEqual(self.tip(), before)
 
+    def test_parenthesized_lock_ref_details_with_a_late_move_are_a_lost_race(self):
+        for name, reason in self.DETAIL_REASONS.items():
+            with self.subTest(name):
+                snapshot = self.alice.load()
+                clock = []
+
+                def sleep(seconds):
+                    clock.append(seconds)
+                    if len(clock) == 2:
+                        self.claim(self.bob, "bob", text=f"Other {name}")
+
+                with (mock.patch.object(self.alice, "_run",
+                                        self.refusing_push(self.detail_collision(reason))),
+                      mock.patch.object(claims.time, "sleep", sleep)):
+                    with self.assertRaises(LostRace):
+                        self.claim(self.alice, "alice", snapshot, text=f"Alice {name}")
+                self.assertEqual(clock, [claims.PUSH_RETRY_SECONDS] * 2)
+
+    def test_parenthesized_lock_ref_details_when_the_queue_never_moves_stay_refused(self):
+        snapshot = self.alice.load()
+        before = self.tip()
+        for name, reason in self.DETAIL_REASONS.items():
+            with self.subTest(name):
+                clock = []
+                with (mock.patch.object(self.alice, "_run",
+                                        self.refusing_push(self.detail_collision(reason))),
+                      mock.patch.object(claims.time, "sleep", clock.append)):
+                    with self.assertRaises(claims.PushRefused) as caught:
+                        self.claim(self.alice, "alice", snapshot, text=f"Alice {name}")
+                self.assertIn(reason, str(caught.exception))
+                self.assertEqual(clock, [claims.PUSH_RETRY_SECONDS] * claims.PUSH_RETRY_LOOKS)
+        self.assertEqual(self.tip(), before)
+
     def test_push_refusals_waiting_cannot_help_stay_immediate(self):
         snapshot = self.alice.load()
         cases = {
@@ -257,12 +301,13 @@ class RaceTest(ClaimsTest):
                          b"error: failed to push some refs to 'origin'\n",
             "network": b"fatal: unable to access 'https://example.invalid/r.git/': "
                        b"Could not resolve host: example.invalid\n",
-            "hook using collision words": (
-                b"remote: error: cannot lock ref 'refs/heads/work-queue': is at "
-                + b"1" * 40 + b" but expected " + b"2" * 40 + b"\n"
-                b" ! [remote rejected] work-queue -> work-queue "
-                b"(pre-receive hook declined)\n"),
         }
+        for name, reason in self.DETAIL_REASONS.items():
+            cases[f"hook printing {name}"] = (
+                f"remote: error: {reason}\n"
+                " ! [remote rejected] work-queue -> work-queue "
+                "(pre-receive hook declined)\n"
+                "error: failed to push some refs to 'origin'\n").encode()
         for name, stderr in cases.items():
             with self.subTest(name):
                 clock = []
@@ -271,6 +316,18 @@ class RaceTest(ClaimsTest):
                     with self.assertRaises(claims.PushRefused):
                         self.claim(self.alice, "alice", snapshot)
                 self.assertEqual(clock, [])
+
+    def test_a_real_collision_from_an_update_hook_is_a_lost_race(self):
+        snapshot = self.alice.load()
+        side = commit_file(self.remote, "side", "side.txt", "moved by hook\n")
+        hook = self.remote / "hooks" / "update"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text("#!/bin/sh\n"
+                        f"git --git-dir='{self.remote}' update-ref refs/heads/work-queue {side}\n")
+        hook.chmod(0o755)
+        with self.assertRaises(LostRace):
+            self.claim(self.alice, "alice", snapshot)
+        self.assertEqual(self.tip(), side)
 
 
 class OwnershipTest(ClaimsTest):
