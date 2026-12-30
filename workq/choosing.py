@@ -228,9 +228,16 @@ def _apply_holds(found, worker):
 
 def _skip_failed(found, queue, snapshot, worker):
     """Move tasks that `worker` already failed before out of `found.eligible` into `found.refused`."""
+    record_ids = set()
+    for task in found.eligible:
+        record = found.records.get(task.line)
+        record_id = task.id or (record.task if record else None)
+        if record_id is not None and record_id in snapshot.claims:
+            record_ids.add(record_id)
+    histories = queue.histories(snapshot, sorted(record_ids)) if record_ids else {}
     eligible, skipped = [], []
     for task in found.eligible:
-        reason = _failed_before(queue, snapshot, found, task, worker)
+        reason = _failed_before(snapshot, found, task, worker, histories)
         if reason:
             skipped.append((task, reason))
         else:
@@ -241,7 +248,7 @@ def _skip_failed(found, queue, snapshot, worker):
         found.refused.sort(key=lambda refusal: refusal[0].line)
 
 
-def _failed_before(queue, snapshot, found, task, worker):
+def _failed_before(snapshot, found, task, worker, histories):
     """Say why `worker` should not randomly retake `task`, from its record's history, or None.
 
     A paused attempt and a rejected submitted attempt count. An attempt that only expired does
@@ -252,7 +259,7 @@ def _failed_before(queue, snapshot, found, task, worker):
     if record_id is None or record_id not in snapshot.claims:
         return None
     submitted, paused, rejected = set(), False, False
-    for _, claim in queue.history(snapshot, record_id):
+    for _, claim in histories.get(record_id, ()):
         if claim is None or claim.worker != worker:
             continue
         if claim.state == "submitted":
