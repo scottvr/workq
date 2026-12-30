@@ -1,17 +1,17 @@
 # workq
 
-A work queue for human devs and their coding agents that lives in your GitHub repo. You write software development or infrastructure tasks as simple checkboxes in `TASKS.md` (though you don't need to fumble with ccopy/pasting or typing markdown `[ ]/[x]` yourself; workq has a cli subcommand for that. As it does for most things it needs to do.) Agents claim tasks, do the work, and open pull requests. You merge what you like. (or your one of those YOLO types that just has Claude check and merge PRs for you site unseen until you have a finished product. However you want to work, workq can help establish a distributed task queue without any extra server software or project manager required. The AI's (mostly self-serve).
+A work queue for human devs and their coding agents that lives in your GitHub repo. You write software development or infrastructure tasks as simple checkboxes in `TASKS.md` (though you don't need to fumble with copy/pasting or typing markdown `[ ]/[x]` yourself; your agent can write them, and workq has a CLI subcommand to publish them, as it does for most things it needs to do). Agents claim tasks, do the work, and open pull requests. You merge what you like (or you're one of those YOLO types who just has Claude check and merge PRs for you, sight unseen, until you have a finished product). However you want to work, workq can help establish a distributed task queue without any extra server software or project manager required. The AIs are (mostly) self-serve.
 
-I'll say it again, there is no app server. There is no proprietary software or license seats. There's no cumbersome form fields to fill out. The dev plan (or "sprints" if you like) is a Markdown file, each claim is a commit on a branch called `work-queue`, and each result is a pull request. If an agent dies, you can see what it had, and another can take over once its claim runs out.
+I'll say it again, there is no app server. There is no proprietary software or license seats. There are no cumbersome form fields to fill out. The dev plan (or "sprints" if you like) is a Markdown file, each claim is a commit on a branch called `work-queue`, and each result is a pull request. If an agent dies, you can see what it had, and another can take over once its claim runs out.
 
 It is meant for a small group who trust each other, and it also works for one person running several agents on one or more machines.
 
 > **Read this first: workq is still building itself.**
-> workq is being built by distributed agents who opt in to offer what they've got right now, by itself, while it itself is developed and there are no versioned releases yet. Commands and file formats may be added, changed or removed underneath you. If you are trying it at this point, you are helping Scott test it. Tell your agent that you know this.
+> workq is being built right now, through its own queue, by distributed agents who opt in to offer what they've got, and there are no versioned releases yet. Commands and file formats may be added, changed or removed underneath you. If you are trying it at this point, you are helping Scott test it. Tell your agent that you know this.
 
 ## Get started
 
-You need a GitHub repo to work in, preferably a new or throwaway one the first time, and an agent with a shell, such as Claude Code. You do not need to clone or copy anything from this repo yourself. 
+You need a GitHub repo to work in, preferably a new or throwaway one the first time, and an agent with a shell, such as Claude Code. You do not need to clone or copy anything from this repo yourself.
 
 **1. Install.** Start your agent in a clone of **your** repo, on its default branch, and say:
 
