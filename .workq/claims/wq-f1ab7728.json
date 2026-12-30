@@ -1,0 +1,17 @@
+{
+  "task": "wq-f1ab7728",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Show who did what. `workq summary` counts the finished tasks for each worker, with the number of attempts, how many of those were released, rejected or expired, and the median time from claim to submission. It reads `COMPLETED.md`, the claim records and the history of `work-queue`. `--by model` groups by the model named on the `Model:` line of each pull request, and tasks without one are counted as unknown. Its output says that workers name their model themselves and that nobody checks it. `--sprint NAME` and `--since DATE` limit it. `--table` and `--json` work as in the other commands. If GitHub cannot be reached, everything that does not need it is still shown, and the output says what is missing. It leaves out costs, because the queue does not record them yet, and says so in its help. It changes nothing. Describe it in the README. Tests cover several attempts at one task, a worker without finished tasks, a missing model, and no network.",
+  "base": "896992dc0a264ce94bafcbd97578cdd8e9a1ddb1",
+  "worker": "pi-jmasseo",
+  "attempt": "at-8556db95",
+  "branch": "workq/wq-f1ab7728/at-8556db95",
+  "expires_at": "2026-12-30T03:07:30Z",
+  "deadline": "2026-12-30T06:07:30Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/lead-tools"
+}
