@@ -1,0 +1,54 @@
+"""`workq watch`: print one line with the time whenever the queue changes."""
+import argparse
+import json
+
+from workq import watching
+from workq.claims import Queue
+from workq.commands import reporting_errors
+
+
+def register(subparsers):
+    parser = subparsers.add_parser(
+        "watch", help="print one line whenever the queue changes",
+        description="Keep running and print one line, with the time, whenever something changes: "
+                    "a task published, claimed, submitted, merged, paused, released or held, a "
+                    "claim that expired, a pull request whose checks finished, with their result, "
+                    "or a sprint opened or closed. It starts with one line that sums up the "
+                    "current state, and leaves out renewals. It looks every 60 seconds, or as "
+                    "often as --every SECONDS says, but not more often than every 15. --json "
+                    "prints one object per line instead. If the remote or GitHub cannot be "
+                    "reached, it says so once, keeps trying, and says when it is back; it misses "
+                    "no change of the queue that happened meanwhile. Ctrl-C ends it. It never "
+                    "changes anything.")
+    parser.add_argument("--every", type=_seconds, default=60, metavar="SECONDS",
+                        help="how often to look, in seconds (default 60, minimum 15)")
+    parser.add_argument("--json", action="store_true", help="print one JSON object per line")
+    parser.set_defaults(run=run)
+
+
+def _seconds(value):
+    try:
+        seconds = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("must be a whole number of seconds") from None
+    if seconds < 15:
+        raise argparse.ArgumentTypeError("must be at least 15 seconds")
+    return seconds
+
+
+@reporting_errors
+def run(args):
+    Queue(".").check_clone()
+    watcher = watching.Watcher(".")
+
+    def emit(event):
+        if args.json:
+            print(json.dumps(event.to_data(), ensure_ascii=False), flush=True)
+        else:
+            print(event.line(), flush=True)
+
+    try:
+        watching.watch_loop(watcher, args.every, emit)
+    except KeyboardInterrupt:
+        return 130
+    return 0
