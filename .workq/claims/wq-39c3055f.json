@@ -1,0 +1,17 @@
+{
+  "task": "wq-39c3055f",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Respect Windows line endings when submitting. With `core.autocrlf=true`, which is common on Windows, `TASKS.md` has CRLF line endings in the checkout and LF ones in Git. `workq submit` then refuses a box that the worker checked by hand but did not commit, although it accepts that with LF endings, and it rewrites the whole file with LF endings when it checks the box itself. Compare the file as Git would store it, and keep the line endings that the checkout has. Any other change that is not committed is still refused. Tests set `core.autocrlf` in the test repo, so that they run on every system, and cover a plain submit, a box checked by hand with and without its ID, submitting again after a commit that failed, and another uncommitted edit in the same file.",
+  "base": "ca9c80e2805a18ef5243a545c5fa69e9051374e8",
+  "worker": "sim-b",
+  "attempt": "at-4c4c5347",
+  "branch": "workq/wq-39c3055f/at-4c4c5347",
+  "expires_at": "2026-12-30T01:58:53Z",
+  "deadline": "2026-12-30T04:58:53Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/guests"
+}
