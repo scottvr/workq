@@ -7,6 +7,7 @@ import argparse
 import multiprocessing
 import os
 import sys
+import tempfile
 import time
 import unittest
 from collections import Counter
@@ -99,7 +100,6 @@ def run(start, top, jobs, slowest=0):
     timings = []
     problems = 0
     # A new interpreter for each process, on every platform, so that they share nothing.
-    import tempfile
     prepared = (tempfile.TemporaryDirectory(prefix="workq-prepared-shared-")
                 if os.name == "nt" else None)
     previous = os.environ.get("WORKQ_PREPARED_DIR")
@@ -160,11 +160,8 @@ def _show_slowest(timings, modules, top, count):
 def main():
     parser = argparse.ArgumentParser(prog="python3 -m tests.parallel", description="Run every "
                                      "test in several processes, and fail unless all pass.")
-    per_cpu = 4 if os.name == "nt" else 1
-    parser.add_argument("-j", "--jobs", type=int,
-                        default=min(16, (os.cpu_count() or 1) * per_cpu),
-                        help="how many processes to use (default: %(default)s; on Windows, "
-                             "4 per CPU because starting Git is slow")
+    parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1,
+                        help="how many processes to use (default: one per CPU, %(default)s)")
     parser.add_argument("--slowest", type=int, default=0, metavar="N",
                         help="print the N slowest tests and test files with their times")
     args = parser.parse_args()

@@ -786,7 +786,8 @@ class ListTest(SprintTest):
         ]
         for content in versions:
             self.config(content)
-        git(self.remote, "update-ref", "refs/heads/sprint/fourth", self.start)
+        for name in ("second", "third", "fourth"):
+            git(self.remote, "update-ref", f"refs/heads/sprint/{name}", self.start)
         self.tasks("- [ ] One.", "- [ ] Two.", branch="sprint/fourth")
 
     def test_past_sprints_are_listed_in_either_order(self):

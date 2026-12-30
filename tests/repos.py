@@ -87,11 +87,14 @@ def _prepared(prepare):
     label = f"{prepare.__module__}.{name}.{prepare.__name__}".replace(".", "_")
     target = Path(shared) / label
     lock = Path(shared) / (label + ".lock")
+    deadline = time.monotonic() + 120
     while not target.exists():
         try:
             lock.mkdir()
             break
         except FileExistsError:
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"waited more than two minutes for the lock {lock}")
             time.sleep(0.05)
     else:
         return _Prepared(target)
