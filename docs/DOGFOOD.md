@@ -115,3 +115,5 @@ Each time a person or the launching agent had to do something between publishing
 | Date | Task | What was needed | Why | Change made |
 |---|---|---|---|---|
 | 2026-12-29 | OpenAI-compatible endpoints (`wq-60fd834f`) | The launching agent assigned it by claiming it for `sim-b` | Tasks are picked at random and cannot be put first | None yet |
+
+<!-- docs-only workflow probe -->
