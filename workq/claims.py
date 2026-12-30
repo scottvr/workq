@@ -18,6 +18,8 @@ import uuid
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timedelta, timezone
 
+from workq.access import push_error
+
 CLAIMS_DIR = ".workq/claims"
 CONFIG = ".workq/config.json"
 DEFAULT_LEASE = timedelta(minutes=60)
@@ -244,7 +246,7 @@ class Queue:
         # As in _push, the branch says what happened, not the error.
         if pushed.returncode != 0 and not (self.has_branch(branch)
                                            and self.fetch_branch(branch) == commit):
-            raise GitError(f"git push failed: {_text(pushed.stderr)}")
+            raise GitError(push_error(self.repo, self.remote, _text(pushed.stderr)))
 
     def has_branch(self, branch):
         """Whether the remote has `branch` now."""
@@ -432,7 +434,7 @@ class Queue:
             if not self._contains(tip, commit):
                 if tip != snapshot.tip:
                     raise LostRace(f"the queue changed before {changed} could be updated")
-                raise GitError(f"git push failed: {_text(pushed.stderr)}")
+                raise GitError(push_error(self.repo, self.remote, _text(pushed.stderr)))
 
     def _records(self, tip):
         """Yield the path and bytes of each record, in two Git calls however many there are."""

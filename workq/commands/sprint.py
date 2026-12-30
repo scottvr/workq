@@ -27,7 +27,8 @@ def register(subparsers):
     opening = actions.add_parser(
         "open", help="start a sprint and send new work to it",
         description="Create sprint/NAME from the default branch, protect it the same way, and make "
-                    "it the target of new claims. This needs admin access on GitHub.")
+                    "it the target of new claims. This needs admin access on GitHub, which "
+                    "only the project's lead needs and a worker does not.")
     opening.add_argument("name", metavar="NAME", help="a name no sprint has used before")
     opening.set_defaults(run=run_open)
     closing = actions.add_parser(

@@ -203,7 +203,7 @@ class InitTest(test_sprints.SprintTest):
 
     def test_everything_is_checked_before_anything_changes(self):
         blocked = {**PROTECTION, "required_pull_request_reviews": {}}
-        cases = [("admin access", {"admin": False}, {}),
+        cases = [("Only the project's lead needs that. A worker does not", {"admin": False}, {}),
                  ("ruleset stops pushes", {"rules": {"work-queue": ["pull_request"]}}, {}),
                  ("this checkout has TASKS.md", {}, {"TASKS.md": "- [ ] Mine.\n"})]
         for part, state, files in cases:

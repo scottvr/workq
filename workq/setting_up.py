@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from workq.access import admin_needed
 from workq.claims import ClaimsError
 from workq.github import NotOffered, standard_protection
 
@@ -61,8 +62,7 @@ def starter_files():
 def plan_setup(queue, pulls, github):
     """Check everything that setting up needs, and return a Plan of what is missing."""
     if not github.is_admin():
-        raise SetupError("setting up needs admin access to the GitHub repo, to protect its "
-                         "branches")
+        raise SetupError(admin_needed("setting up"))
     _git(queue.repo, "var", "GIT_COMMITTER_IDENT")  # commits need a name and an email address
     plan = Plan(github.default_branch())
     default = plan.default

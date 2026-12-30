@@ -15,7 +15,8 @@ def register(subparsers):
                     "before doing it. It overwrites no file and changes no existing protection. "
                     "If the default branch is protected, the files go into a pull request, and "
                     "merging it is up to you. Run it in a clone of the repo. This needs admin "
-                    "access on GitHub. If it fails, run it again to finish.")
+                    "access on GitHub, which only the project's lead needs and a worker does not. "
+                    "If it fails, run it again to finish.")
     parser.add_argument("--yes", action="store_true", help="go ahead without asking")
     parser.set_defaults(run=run)
 

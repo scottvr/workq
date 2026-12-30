@@ -236,7 +236,8 @@ class OpenTest(SprintTest):
                 code, _, err = self.workq("sprint", "open", "--", name)
                 self.assertEqual(code, 1)
                 self.assertIn("not a sprint name", err)
-        cases = [({"admin": False}, "admin access"),
+        cases = [({"admin": False}, "admin access to the GitHub repo, to protect its branches. "
+                                    "Only the project's lead needs that. A worker does not"),
                  ({"rulesets": {"trunk": [7], "sprint/first": [8]}}, "ruleset 7"),
                  ({"protection": {"trunk": {**PROTECTION, "novelty": True}}}, "novelty")]
         for change, part in cases:
