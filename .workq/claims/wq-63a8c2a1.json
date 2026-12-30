@@ -1,0 +1,17 @@
+{
+  "task": "wq-63a8c2a1",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Hold a task for someone. Today a maintainer can only reserve a task by claiming it under a worker ID that is not in use. `workq hold TASK --for NAME` keeps an unclaimed task for the worker IDs `NAME` and `NAME-` followed by anything, for 24 hours or as long as `--minutes` says. `workq claim` skips it for everyone else and gives that as the reason, and the worker it is held for gets it before any other task. The hold ends when the task is claimed, when its time is up, or with `workq hold TASK --end`. Without arguments, `workq hold` lists the holds, and `workq status` shows them. Keep holds in a field of their own in `.workq/config.json`, not in claim records, so that older copies of workq can still read the queue, although they do not respect holds. Opening, closing and ending a sprint keep them, and closing one does not wait for them. Holding a task that is claimed, finished or already held is refused. Worker IDs are not checked against GitHub, so this is an agreement and not a lock: say so in `docs/CLAIMS.md`. Tests cover each of these, a task without an ID, and two changes to the queue at the same moment.",
+  "base": "258461d5c786b43287bbfb7ba54a5439a0745fd5",
+  "worker": "pi-jmasseo",
+  "attempt": "at-07517fa7",
+  "branch": "workq/wq-63a8c2a1/at-07517fa7",
+  "expires_at": "2026-12-30T02:27:53Z",
+  "deadline": "2026-12-30T05:27:53Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/guests"
+}
