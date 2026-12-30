@@ -9,6 +9,7 @@ from workq.github import PullRequests
 from workq.status import AVAILABLE, CLAIMED, read_status
 from workq.table import print_table
 from workq.tasks import shorten
+from workq.updating import notice as _notice_update
 
 
 def register(subparsers):
@@ -30,6 +31,7 @@ def register(subparsers):
 
 @reporting_errors
 def run(args):
+    _notice_update()
     status = read_status(Queue("."), PullRequests("."), every_push=args.table)
     if args.json:
         print(json.dumps(status.to_data(), indent=2, ensure_ascii=False))

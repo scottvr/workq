@@ -7,6 +7,7 @@ from workq import claims, choosing
 from workq.commands import add_minutes, reporting_errors, text
 from workq.github import GitHubError
 from workq.tasks import shorten
+from workq.updating import notice as _notice_update
 from workq.waiting import looks
 
 NOTHING_ELIGIBLE = 3
@@ -47,6 +48,7 @@ def register(subparsers):
 def run(args):
     if args.every and not args.wait:
         raise claims.ClaimsError("--every needs --wait")
+    _notice_update()
     look = _Look(args)
     try:
         return _wait(args, look) if args.wait else look.report(look.take())
