@@ -1,0 +1,17 @@
+{
+  "task": "wq-b772d061",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "Check my setup. `workq check-setup` runs every check in the list at the start of `docs/BOOTSTRAP.md` in one go: the versions of Git and Python, a Git name and email, `gh` and its login, whether Git can push with that login, write access to the repo, and whether the repo is set up for workq. It prints one line for each, and for whatever is missing the exact command or step that fixes it on this system. One failed check does not stop the others, and one that cannot be made because of an earlier failure says so. It changes nothing locally or on GitHub, and never prints a token. It exits with 0 if a worker can start, and 1 if not. `--json` gives the same facts. `docs/BOOTSTRAP.md` tells workers to run it first, and keeps the list for when workq itself cannot run. Tests cover each check failing by itself, everything missing at once, no network, and that nothing changes.",
+  "base": "258461d5c786b43287bbfb7ba54a5439a0745fd5",
+  "worker": "pi-jmasseo-2",
+  "attempt": "at-5ffda4ef",
+  "branch": "workq/wq-b772d061/at-5ffda4ef",
+  "expires_at": "2026-12-30T02:23:32Z",
+  "deadline": "2026-12-30T05:23:32Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/guests"
+}
