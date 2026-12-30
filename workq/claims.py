@@ -16,7 +16,6 @@ import subprocess
 import tempfile
 import time
 import uuid
-from pathlib import Path
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timedelta, timezone
 
@@ -181,6 +180,88 @@ class Snapshot:
         return claim
 
 
+def parse_record(path, content):
+    """Read the claim record at `path` from its bytes, or raise ClaimsError naming the path."""
+    try:
+        claim = Claim.from_json(content.decode())
+        if path != _path(claim.task):
+            raise ValueError(f"it is the record of {claim.task}")
+    except ValueError as error:
+        raise ClaimsError(f"bad claim record {path}: {error}") from error
+    return claim
+
+
+def claim_record(snapshot, heading, text, base, worker, *, task=None, lease=DEFAULT_LEASE,
+                 deadline=DEFAULT_DEADLINE, take_expired=False, target=None, now=None):
+    """Return the record for a new claim on `snapshot`, or raise why it may not be taken."""
+    now = _utc(now)
+    if task is not None and not _TASK_ID.fullmatch(task):
+        raise ValueError(f"not a task ID: {task!r}")
+    if not _COMMIT_ID.fullmatch(base):
+        raise ValueError(f"not a full commit SHA: {base!r}")
+    held = snapshot.find(heading, text, task)
+    if held is not None:
+        if held.state in ("submitted", "paused"):
+            raise NotAvailable(f"{held.task} is {held.state}")
+        if held.state == "claimed" and not held.expired(now):
+            raise NotAvailable(f"{held.task} is claimed by {held.worker}")
+        if held.state == "claimed" and not take_expired:
+            raise NotAvailable(f"{held.task} has an expired claim by {held.worker}; "
+                               "check it for an open pull request before taking it")
+        task = held.task
+    elif task is None:
+        task = _new_id("wq")
+        while task in snapshot.claims:
+            task = _new_id("wq")
+    attempt = _new_id("at")
+    return Claim(task=task, state="claimed", heading=tuple(heading), text=text, base=base,
+                 worker=worker, attempt=attempt, branch=f"workq/{task}/{attempt}",
+                 expires_at=now + min(lease, deadline), deadline=now + deadline, target=target,
+                 unknown=held.unknown if held is not None else {})
+
+
+def renewal(snapshot, task, attempt, *, lease=DEFAULT_LEASE, now=None):
+    """Return the record after renewing `task`, or raise why it may not be renewed."""
+    now = _utc(now)
+    claim = snapshot.held(task, attempt)
+    expires_at = now + lease
+    if claim.deadline is not None:
+        if now >= claim.deadline:
+            raise DeadlinePassed(f"{attempt} had until {claim.deadline.strftime(TIME_FORMAT)} "
+                                 f"to finish {task}")
+        expires_at = min(expires_at, claim.deadline)
+    return replace(claim, expires_at=expires_at)
+
+
+def submission(snapshot, task, attempt, pr):
+    """Return the record after submitting `task` as PR `pr`, or raise why it may not be."""
+    if type(pr) is not int or pr < 1:
+        raise ValueError(f"not a pull request number: {pr!r}")
+    claim = snapshot.held(task, attempt)
+    return replace(claim, state="submitted", pr=pr, reason=None)
+
+
+def stopped_record(claim, state, reason):
+    """Return `claim` after pausing or releasing it."""
+    if state not in ("paused", "released"):
+        raise ValueError(f"unknown stop state {state!r}")
+    return replace(claim, state=state, reason=reason)
+
+
+def stopping(snapshot, task, attempt, state, reason):
+    """Return the record after pausing or releasing `task`, or raise why it may not be."""
+    return stopped_record(snapshot.held(task, attempt), state, reason)
+
+
+def rejection(snapshot, task, attempt, pr, reason, *, pause=False):
+    """Return the record after rejecting submitted PR `pr`, or raise why it may not be."""
+    claim = snapshot.claims.get(task)
+    if claim is None or (claim.attempt, claim.state, claim.pr) != (attempt, "submitted", pr):
+        raise NotOwner(f"{task} is no longer submitted as PR {pr} by {attempt}; "
+                       "its record was not changed")
+    return stopped_record(claim, "paused" if pause else "released", reason)
+
+
 class Queue:
     """The queue branch of `remote`, reached through the local clone at `repo`."""
 
@@ -192,7 +273,6 @@ class Queue:
         self._file_cache = {}
         self._branch_cache = {}
         self._prefetch = None
-        self._git_dir_path = None
 
     def check_clone(self):
         """Raise GitError unless this is a clone with the remote. Nothing is fetched."""
@@ -200,6 +280,13 @@ class Queue:
 
     def load(self):
         """Fetch the queue branch and return its records."""
+        if "_fetch" in self.__dict__ or "_records" in self.__dict__:
+            tip = self._fetch(self.branch, _FETCHED_REF)
+            claims = {}
+            for path, content in self._records(tip):
+                claim = parse_record(path, content)
+                claims[claim.task] = claim
+            return Snapshot(tip, claims)
         self._branch_cache = {}
         self._prefetch = None
         listed = self._run("ls-remote", "--symref", self.remote, "HEAD",
@@ -207,7 +294,7 @@ class Queue:
         if listed.returncode != 0:
             raise GitError(f"git fetch failed: {_text(listed.stderr)}")
         listing = listed.stdout.decode()
-        default_name = default_sha = queue_ref_sha = None
+        default_name = default_sha = None
         for line in listing.splitlines():
             if line.startswith("ref: refs/heads/") and line.endswith("\tHEAD"):
                 default_name = line[len("ref: refs/heads/"):-len("\tHEAD")]
@@ -217,16 +304,13 @@ class Queue:
                 sha, ref = parts
                 if ref == "HEAD":
                     default_sha = sha
-                elif ref == f"refs/heads/{self.branch}":
-                    queue_ref_sha = sha
         if default_name:
             self._default_branch = default_name
         prefetch = bool(default_name and default_sha and default_name != self.branch)
         own = f"refs/workq/fetch/{uuid.uuid4().hex}"
+        own_default = f"refs/workq/fetch/{uuid.uuid4().hex}" if prefetch else None
         specs = [f"+refs/heads/{self.branch}:{own}"]
-        own_default = None
-        if prefetch:
-            own_default = f"refs/workq/fetch/{uuid.uuid4().hex}"
+        if own_default:
             specs.append(f"+refs/heads/{default_name}:{own_default}")
 
         def fetch(*refspecs):
@@ -236,38 +320,32 @@ class Queue:
         result = fetch(*specs)
         if result.returncode != 0 and prefetch:
             # The default branch may have vanished between the listing and the fetch.
-            self._drop_ref(own_default)
+            self._update_refs([("delete", own_default)])
             prefetch, own_default = False, None
             result = fetch(specs[0])
-        self._drop_ref(own_default) if own_default and result.returncode != 0 else None
         if result.returncode != 0:
-            self._drop_ref(own)
+            self._update_refs([("delete", own), *([("delete", own_default)]
+                                                   if own_default else [])])
             raise GitError(f"git fetch failed: {_text(result.stderr)}")
-        tip = self._ref_value(own)
-        prefetch_sha = self._ref_value(own_default) if prefetch else None
+        names = [own, *([own_default] if own_default else []), _FETCHED_REF]
+        refs = self._git("for-each-ref", "--format=%(refname) %(objectname)", *names)
+        found = dict(line.split() for line in refs.splitlines())
+        tip = found.get(own)
         if tip is None:
-            refs = self._git("for-each-ref", "--format=%(refname) %(objectname)", own)
-            for line in refs.splitlines():
-                name, sha = line.split()
-                if name == own:
-                    tip = sha
-        if tip is None:
-            self._drop_ref(own)
+            self._update_refs([("delete", own), *([("delete", own_default)]
+                                                   if own_default else [])])
             raise GitError(f"git fetch failed: {self.remote} did not fetch refs/heads/{self.branch}")
-        if prefetch and prefetch_sha is None:
-            refs = self._git("for-each-ref", "--format=%(refname) %(objectname)", own_default)
-            for line in refs.splitlines():
-                name, sha = line.split()
-                if name == own_default:
-                    prefetch_sha = sha
+        prefetch_sha = found.get(own_default) if own_default else None
         if prefetch_sha is None:
             prefetch = False
         else:
             self._prefetch = (default_name, prefetch_sha)
-        self._update_kept(_FETCHED_REF, tip)
-        self._drop_ref(own)
+        if found.get(_FETCHED_REF) != tip:
+            self._update_refs([("update", _FETCHED_REF, tip)])
+        deletes = [("delete", own)]
         if own_default:
-            self._drop_ref(own_default)
+            deletes.append(("delete", own_default))
+        self._update_refs(deletes)
 
         listing = self._git("ls-tree", "-r", "-z", "--full-tree", tip, ".workq/")
         entries = []
@@ -275,32 +353,27 @@ class Queue:
             if not entry:
                 continue
             info, tab, path = entry.partition("\t")
-            if tab and path.endswith(".json"):
+            if not tab:
+                continue
+            if path == CONFIG or (path.startswith(CLAIMS_DIR + "/") and path.endswith(".json")):
                 entries.append((path, info.split()[2]))
-        names = [blob for _, blob in entries]
-        prefetch_names = []
-        if prefetch:
-            prefetch_names = [f"{prefetch_sha}:TASKS.md", f"{prefetch_sha}:COMPLETED.md"]
-        contents = self._blobs_optional(names + prefetch_names)
+        blobs = [blob for _, blob in entries]
+        prefetch_names = [f"{prefetch_sha}:TASKS.md", f"{prefetch_sha}:COMPLETED.md"] if prefetch else []
+        contents = self._blobs_optional(blobs + prefetch_names)
         config_text = None
         claims = {}
-        for (path, _), content in zip(entries, contents[:len(names)]):
+        for (path, _), content in zip(entries, contents[:len(blobs)]):
             if content is None:
                 continue
             if path == CONFIG:
-                config_text = content.decode()
-                continue
-            try:
-                claim = Claim.from_json(content.decode())
-                if path != _path(claim.task):
-                    raise ValueError(f"it is the record of {claim.task}")
-            except ValueError as error:
-                raise ClaimsError(f"bad claim record {path}: {error}") from error
-            claims[claim.task] = claim
+                config_text = content
+            else:
+                claim = parse_record(path, content)
+                claims[claim.task] = claim
         self._file_cache[(tip, CONFIG)] = config_text
-        for (path, content) in zip(("TASKS.md", "COMPLETED.md"), contents[len(names):]):
-            text = content.decode() if content is not None else None
-            self._file_cache[(prefetch_sha, path)] = text
+        if prefetch:
+            for path, content in zip(("TASKS.md", "COMPLETED.md"), contents[len(blobs):]):
+                self._file_cache[(prefetch_sha, path)] = content
         return Snapshot(tip, claims)
 
     def target(self, snapshot):
@@ -347,20 +420,15 @@ class Queue:
     def read_file(self, commit, path):
         """Return the text of the file at `path` in `commit`, or None if there is none."""
         key = (commit, path)
-        if key in self._file_cache:
-            return self._file_cache[key]
-        result = self._run("cat-file", "blob", f"{commit}:{path}")
-        if result.returncode:
-            error = _text(result.stderr)
-            if ("does not exist" in error or "exists on disk" in error
-                    or "Not a valid object name" in error or "invalid object name" in error):
-                value = None
-            else:
-                raise GitError(f"git cat-file failed: {error}")
-        else:
-            value = result.stdout.decode()
-        self._file_cache[key] = value
-        return value
+        if key not in self._file_cache:
+            value = self._blobs_optional([f"{commit}:{path}"])[0]
+            if value is None:
+                check = self._run("ls-tree", "--full-tree", commit, path)
+                if check.returncode != 0:
+                    raise GitError(f"git ls-tree failed: {_text(check.stderr)}")
+            self._file_cache[key] = value
+        value = self._file_cache[key]
+        return None if value is None else value.decode()
 
     def read_files(self, pairs):
         """Return the text at each (commit, path) pair, in one Git call, None if missing."""
@@ -372,14 +440,18 @@ class Queue:
         if missing_keys:
             values = self._blobs_optional([f"{commit}:{path}" for commit, path in missing_keys])
             for key, value in zip(missing_keys, values):
-                if value is None:
-                    self._file_cache[key] = None
-                else:
-                    try:
-                        self._file_cache[key] = value.decode()
-                    except UnicodeDecodeError:
-                        self._file_cache[key] = None
-        return [self._file_cache[(commit, path)] for commit, path in pairs]
+                self._file_cache[key] = value
+        result = []
+        for commit, path in pairs:
+            value = self._file_cache[(commit, path)]
+            if value is None:
+                result.append(None)
+            else:
+                try:
+                    result.append(value.decode())
+                except UnicodeDecodeError:
+                    result.append(None)
+        return result
 
     def fetch_branch(self, branch, *, fresh=False):
         """Fetch `branch` and return its latest commit."""
@@ -388,7 +460,7 @@ class Queue:
         if not fresh and self._prefetch is not None and branch == self._prefetch[0]:
             commit = self._prefetch[1]
             self._prefetch = None
-            self._update_kept(_TARGET_REF, commit)
+            self._update_refs([("update", _TARGET_REF, commit)])
         else:
             commit = self._fetch(branch, _TARGET_REF)
         self._branch_cache[branch] = commit
@@ -546,30 +618,8 @@ class Queue:
         from an earlier attempt still reserves the task and only the caller can look for one.
         Raises LostRace if the queue has changed since the snapshot. Do no work until this returns.
         """
-        now = _utc(now)
-        if task is not None and not _TASK_ID.fullmatch(task):
-            raise ValueError(f"not a task ID: {task!r}")
-        if not _COMMIT_ID.fullmatch(base):
-            raise ValueError(f"not a full commit SHA: {base!r}")
-        held = snapshot.find(heading, text, task)
-        if held is not None:
-            if held.state in ("submitted", "paused"):
-                raise NotAvailable(f"{held.task} is {held.state}")
-            if held.state == "claimed" and not held.expired(now):
-                raise NotAvailable(f"{held.task} is claimed by {held.worker}")
-            if held.state == "claimed" and not take_expired:
-                raise NotAvailable(f"{held.task} has an expired claim by {held.worker}; "
-                                   "check it for an open pull request before taking it")
-            task = held.task
-        elif task is None:
-            task = _new_id("wq")
-            while task in snapshot.claims:
-                task = _new_id("wq")
-        attempt = _new_id("at")
-        claim = Claim(task=task, state="claimed", heading=tuple(heading), text=text, base=base,
-                      worker=worker, attempt=attempt, branch=f"workq/{task}/{attempt}",
-                      expires_at=now + min(lease, deadline), deadline=now + deadline, target=target,
-                      unknown=held.unknown if held is not None else {})
+        claim = claim_record(snapshot, heading, text, base, worker, task=task, lease=lease,
+                             deadline=deadline, take_expired=take_expired, target=target, now=now)
         extra = {}
         if change_config is not None:
             config = self.config(snapshot)
@@ -577,7 +627,7 @@ class Queue:
                 updated = change_config(config)
                 if updated != config:
                     extra[CONFIG] = json.dumps(updated, indent=2, ensure_ascii=False) + "\n"
-        message = f"Claim {task} for {worker} ({attempt})"
+        message = f"Claim {claim.task} for {claim.worker} ({claim.attempt})"
         if extra:
             return self._publish(snapshot, claim, message, extra)
         return self._publish(snapshot, claim, message)
@@ -589,23 +639,18 @@ class Queue:
         the deadline is reached. After LostRace, call this again: it checks ownership afresh.
         """
         now = _utc(now)
-        snapshot, claim = self._held(task, attempt)
-        expires_at = now + lease
-        if claim.deadline is not None:
-            if now >= claim.deadline:
-                raise DeadlinePassed(f"{attempt} had until {claim.deadline.strftime(TIME_FORMAT)} "
-                                     f"to finish {task}")
-            expires_at = min(expires_at, claim.deadline)
-        return self._publish(snapshot, replace(claim, expires_at=expires_at),
+        snapshot = self.load()
+        claim = renewal(snapshot, task, attempt, lease=lease, now=now)
+        return self._publish(snapshot, claim,
                              f"Renew {task} for {claim.worker} ({claim.attempt})")
 
     def submit(self, task, attempt, pr):
         """Record the pull request that delivers the task, even if the deadline has passed."""
         if type(pr) is not int or pr < 1:
             raise ValueError(f"not a pull request number: {pr!r}")
-        snapshot, claim = self._held(task, attempt)
-        return self._publish(snapshot, replace(claim, state="submitted", pr=pr, reason=None),
-                             f"Submit {task} as PR {pr} ({claim.attempt})")
+        snapshot = self.load()
+        claim = submission(snapshot, task, attempt, pr)
+        return self._publish(snapshot, claim, f"Submit {task} as PR {pr} ({claim.attempt})")
 
     def pause(self, task, attempt, reason):
         """Stop a task until the maintainer releases it. `attempt` may be MAINTAINER."""
@@ -622,24 +667,15 @@ class Queue:
         after LostRace it can be called again.
         """
         snapshot = self.load()
-        claim = snapshot.claims.get(task)
-        if claim is None or (claim.attempt, claim.state, claim.pr) != (attempt, "submitted", pr):
-            raise NotOwner(f"{task} is no longer submitted as PR {pr} by {attempt}; "
-                           "its record was not changed")
-        return self._stopped(snapshot, claim, "paused" if pause else "released", reason)
+        claim = rejection(snapshot, task, attempt, pr, reason, pause=pause)
+        verb = {"paused": "Pause", "released": "Release"}[claim.state]
+        return self._publish(snapshot, claim, f"{verb} {claim.task} ({claim.attempt})")
 
     def _stop(self, task, attempt, state, reason):
-        return self._stopped(*self._held(task, attempt), state, reason)
-
-    def _stopped(self, snapshot, claim, state, reason):
-        verb = {"paused": "Pause", "released": "Release"}[state]
-        return self._publish(snapshot, replace(claim, state=state, reason=reason),
-                             f"{verb} {claim.task} ({claim.attempt})")
-
-    def _held(self, task, attempt):
-        """Fetch, and return the snapshot and record if `attempt` may change the task."""
         snapshot = self.load()
-        return snapshot, snapshot.held(task, attempt)
+        claim = stopping(snapshot, task, attempt, state, reason)
+        verb = {"paused": "Pause", "released": "Release"}[claim.state]
+        return self._publish(snapshot, claim, f"{verb} {claim.task} ({claim.attempt})")
 
     def _publish(self, snapshot, claim, message, extra=None):
         """Push one commit that writes one record on top of the snapshot, or raise."""
@@ -730,10 +766,18 @@ class Queue:
 
     def _fast_commit(self, parent, files, message):
         """Make a one-parent commit for a claim record in a single Git call."""
-        ident = self._git("var", "GIT_COMMITTER_IDENT").strip()
+        identities = {}
+        for line in self._git("var", "-l").splitlines():
+            name, sep, value = line.partition("=")
+            if sep and name in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"):
+                identities[name] = value.strip()
+        committer = identities.get("GIT_COMMITTER_IDENT")
+        author = identities.get("GIT_AUTHOR_IDENT") or committer
+        if not committer:
+            raise GitError("git var did not give a committer identity")
         ref = f"refs/workq/commit/{uuid.uuid4().hex}"
         body = (message + "\n").encode()
-        stream = [f"commit {ref}\nmark :1\nauthor {ident}\ncommitter {ident}"
+        stream = [f"commit {ref}\nmark :1\nauthor {author}\ncommitter {committer}"
                   f"\ndata {len(body)}\n".encode(), body, b"\n",
                   f"from {parent}\n".encode()]
         for path, content in files.items():
@@ -741,13 +785,12 @@ class Queue:
             stream.append(f"M 100644 inline {path}\ndata {len(data)}\n".encode())
             stream.append(data)
             stream.append(b"\n")
-        stream.append(b"get-mark :1\n")
+        stream.append(f"get-mark :1\nreset {ref}\n".encode())
         result = self._run("fast-import", "--quiet", stdin=b"".join(stream))
         if result.returncode != 0:
+            self._update_refs([("delete", ref)])
             raise GitError(f"git fast-import failed: {_text(result.stderr)}")
-        commit = result.stdout.decode().strip().splitlines()[-1]
-        self._drop_ref(ref)
-        return commit
+        return result.stdout.decode().strip().splitlines()[-1]
 
     def commit_root(self, files, message):
         """Make a commit of only `files`, with no history. Return its ID. No branch is moved."""
@@ -773,75 +816,37 @@ class Queue:
         result = self._run("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=",
                            self.remote, f"+refs/heads/{branch}:{own}")
         if result.returncode != 0:
-            self._drop_ref(own)
+            self._update_refs([("delete", own)])
             raise GitError(f"git fetch failed: {_text(result.stderr)}")
-        commit = self._ref_value(own)
+        refs = self._git("for-each-ref", "--format=%(refname) %(objectname)", own, kept)
+        found = dict(line.split() for line in refs.splitlines())
+        commit = found.get(own)
         if commit is None:
-            refs = self._git("for-each-ref", "--format=%(refname) %(objectname)", own)
-            for line in refs.splitlines():
-                name, value = line.split()
-                if name == own:
-                    commit = value
-                    break
-        if commit is None:
-            self._drop_ref(own)
+            self._update_refs([("delete", own)])
             raise GitError(f"git fetch failed: {self.remote} did not fetch refs/heads/{branch}")
-        self._update_kept(kept, commit)
-        self._drop_ref(own)
+        if found.get(kept) != commit:
+            self._update_refs([("update", kept, commit)])
+        self._update_refs([("delete", own)])
         return commit
 
-    def _git_dir(self):
-        if self._git_dir_path is None:
-            path = Path(self.repo) / ".git"
-            if path.is_file():
-                text = path.read_text(encoding="utf-8").strip()
-                if text.startswith("gitdir:"):
-                    path = (path.parent / text[len("gitdir:"):].strip()).resolve()
-            self._git_dir_path = path
-        return self._git_dir_path
-
-    def _ref_value(self, ref):
-        root = self._git_dir()
-        loose = root / ref
-        try:
-            value = loose.read_text(encoding="utf-8").strip()
-            if _COMMIT_ID.fullmatch(value):
-                return value
-        except OSError:
-            pass
-        packed = root / "packed-refs"
-        try:
-            for line in packed.read_text(encoding="utf-8").splitlines():
-                if not line or line.startswith(("#", "^")):
-                    continue
-                value, name = line.split(" ", 1)
-                if name == ref and _COMMIT_ID.fullmatch(value):
-                    return value
-        except OSError:
-            pass
-        return None
-
-    def _update_kept(self, ref, commit):
-        # This can fail if another command holds a lock, and that does not matter: the caller
-        # already has the commit, and the next read fetches again.
-        if self._ref_value(ref) != commit:
-            self._run("update-ref", ref, commit)
-
-    def _drop_ref(self, ref):
-        path = self._git_dir() / ref
-        try:
-            path.unlink()
-            parent = path.parent
-            stop = self._git_dir() / "refs"
-            while parent != stop and parent.is_dir():
-                try:
-                    parent.rmdir()
-                except OSError:
-                    break
-                parent = parent.parent
-        except OSError:
-            if self._ref_value(ref) is not None:
-                self._run("update-ref", "-d", ref)
+    def _update_refs(self, updates):
+        """Update or delete several refs in one Git call, without failing on a locked ref."""
+        if not updates:
+            return
+        lines = []
+        for command in updates:
+            if command[0] == "update":
+                lines.append(f"update {command[1]} {command[2]}\n")
+            else:
+                lines.append(f"delete {command[1]}\n")
+        result = self._run("update-ref", "--stdin", stdin="".join(lines))
+        if result.returncode == 0 or len(updates) == 1:
+            return
+        for command in updates:
+            if command[0] == "update":
+                self._run("update-ref", command[1], command[2])
+            else:
+                self._run("update-ref", "-d", command[1])
 
     def _is_branch(self, name):
         return self._run("check-ref-format", f"refs/heads/{name}").returncode == 0

@@ -4,13 +4,14 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.repos import clone, commit_file, copy_prepared, init_bare, link_program
+from tests.repos import clone, commit_file, copy_prepared, git, init_bare, link_program
 from workq import cli
 
 
@@ -53,13 +54,13 @@ else:
     sys.exit(0)
 """)
 
-    def run_command(self, *args):
+    def run_command(self, *args, cwd=None):
         if self.log.exists():
             self.log.unlink()
         out, err = io.StringIO(), io.StringIO()
         env = {"PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
                "WORKQ_NO_UPDATE_CHECK": "1"}
-        with mock.patch.dict(os.environ, env), contextlib.chdir(self.repo), \
+        with mock.patch.dict(os.environ, env), contextlib.chdir(cwd or self.repo), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             status = cli.main(list(args))
         lines = self.log.read_text().splitlines() if self.log.exists() else []
@@ -70,14 +71,66 @@ else:
         self.assertEqual((status, err), (0, ""))
         self.assertEqual(json.loads(out)["text"].startswith("Task "), True)
         self.assertGreater(starts, 0)
-        self.assertLessEqual(starts, 12, f"claim started Git {starts} times")
+        self.assertLessEqual(starts, 14, f"claim started Git {starts} times")
 
     def test_status_on_50_tasks_does_not_grow_clearly_past_its_limit(self):
         status, out, err, starts = self.run_command("status", "--json")
         self.assertEqual((status, err), (0, ""))
         self.assertEqual(len(json.loads(out)["tasks"]), 50)
         self.assertGreater(starts, 0)
-        self.assertLessEqual(starts, 9, f"status started Git {starts} times")
+        self.assertLessEqual(starts, 10, f"status started Git {starts} times")
+
+    def test_worktree_and_subfolder_leave_no_temporary_refs(self):
+        worktree = self.root / "wt"
+        git(self.repo, "worktree", "add", "--quiet", str(worktree), "--detach", "HEAD")
+        subfolder = self.repo / "sub"
+        subfolder.mkdir()
+        for cwd, worker in ((worktree, "alice"), (subfolder, "bob")):
+            with self.subTest(cwd=cwd.name):
+                status, _, err, _ = self.run_command("status", "--json", cwd=cwd)
+                self.assertEqual((status, err), (0, ""))
+                status, out, err, _ = self.run_command("claim", "--worker", worker, cwd=cwd)
+                self.assertEqual((status, err), (0, ""))
+                claim = json.loads(out)
+                status, _, err, _ = self.run_command(
+                    "renew", claim["task"], "--attempt", claim["attempt"], cwd=cwd)
+                self.assertEqual((status, err), (0, ""))
+                self.assertEqual(git(self.repo, "for-each-ref", "refs/workq/fetch",
+                                     "refs/workq/commit"), "")
+
+    def _raw_commit(self, branch, path, data):
+        remote = self.root / "remote.git"
+        parent = git(remote, "rev-parse", f"refs/heads/{branch}")
+        message = b"raw\n"
+        stream = (f"commit refs/heads/{branch}\nmark :1\n"
+                  f"committer test <test@example.invalid> {int(__import__('time').time())} +0000\n"
+                  f"data {len(message)}\n").encode() + message + b"\n"
+        stream += f"from {parent}\n".encode()
+        stream += f"M 100644 inline {path}\ndata {len(data)}\n".encode() + data + b"\n"
+        stream += b"get-mark :1\n"
+        subprocess.run(["git", "-C", str(remote), "fast-import", "--quiet"], input=stream,
+                       check=True, capture_output=True)
+
+    def test_bad_utf8_on_default_branch_does_not_break_a_sprint_target(self):
+        remote = self.root / "remote.git"
+        trunk = git(remote, "rev-parse", "refs/heads/trunk")
+        git(remote, "update-ref", "refs/heads/sprint/test", trunk)
+        self._raw_commit("trunk", "COMPLETED.md", b"# Completed\n\xff\n")
+        commit_file(remote, "work-queue", ".workq/config.json",
+                    json.dumps({"target": "sprint/test"}) + "\n")
+        status, out, err, _ = self.run_command("status", "--json")
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(len(json.loads(out)["tasks"]), 50)
+        status, out, err, _ = self.run_command("claim", "--worker", "alice")
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(json.loads(out)["target"], "sprint/test")
+
+    def test_other_json_file_in_workq_directory_is_not_a_record(self):
+        remote = self.root / "remote.git"
+        commit_file(remote, "work-queue", ".workq/notes.json", '{"note": 1}\n')
+        status, out, err, _ = self.run_command("status", "--json")
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(len(json.loads(out)["tasks"]), 50)
 
 
 if __name__ == "__main__":

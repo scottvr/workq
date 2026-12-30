@@ -64,7 +64,7 @@ def _check(now, module):
     remote = _remote_head(url)
     if remote is None or remote.lower() == commit.lower():
         return None
-    return _message(url)
+    return _message(url, _installer(package_dir))
 
 
 def _direct_url(package_dir):
@@ -84,6 +84,16 @@ def _direct_url(package_dir):
         if isinstance(url, str) and url and isinstance(commit, str) and commit:
             return url, commit
         return None
+    return None
+
+
+def _installer(package_dir):
+    """Return the name of the program that installed this copy, such as "pip" or "uv", or None."""
+    for info in sorted(package_dir.parent.glob("workq-*.dist-info")):
+        try:
+            return (info / "INSTALLER").read_text(encoding="utf-8").strip().lower() or None
+        except (OSError, ValueError):
+            return None
     return None
 
 
@@ -178,9 +188,10 @@ def _remember(key, now):
         pass
 
 
-def _message(url=None):
+def _message(url=None, installer=None):
     if url is None:
         return "workq: this copy is behind its remote; update with `git pull`"
     source = url if url.startswith("git+") else f"git+{url}"
-    return ("workq: this copy is behind its remote; update with "
-            f"`uv tool install --reinstall {source}`")
+    # `pip install -U` keeps the installed copy if the version number is still the same.
+    command = "pip install --force-reinstall" if installer == "pip" else "uv tool install --reinstall"
+    return f"workq: this copy is behind its remote; update with `{command} {source}`"
