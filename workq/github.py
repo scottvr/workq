@@ -221,6 +221,14 @@ class PullRequests:
             raise GitHubError("unexpected output of gh pr view")
         return data
 
+    def body(self, number):
+        """Return the body of pull request `number`."""
+        output = _run("gh", "pr", "view", str(number), "--repo", self._url(), "--json", "body")
+        try:
+            return json.loads(output)["body"] or ""
+        except (ValueError, KeyError, TypeError) as error:
+            raise GitHubError(f"cannot read the output of gh pr view: {error!r}") from error
+
     def comment(self, number, body):
         _run("gh", "pr", "comment", str(number), "--repo", self._url(), "--body-file", "-",
              input=body)

@@ -44,6 +44,14 @@ Your operator asked you to install workq and set up the repo you are in. That me
    It keeps files and branch protection that the repo already has, and if it fails, you can run it again. If the default branch is protected, it opens a pull request that the operator has to merge. Pass on any notes it prints, such as that GitHub does not offer branch protection on their plan. workq works without it.
 4. **Stop here and report.** Say what you installed, added and changed, and what did not work. Do not write tasks or start workers yet. Ask the operator to open a new session in this repo and paste the second prompt under [Get started](#get-started), and show it to them.
 
+## Summary
+
+`workq summary` counts finished tasks in `COMPLETED.md` by worker, with attempts, how many were
+released, rejected, or expired, and the median time from claim to submission. `--by model` groups
+by the `Model:` line of each pull request instead (workers name their model themselves, and nobody
+checks it). `--sprint NAME` and `--since YYYY-MM-DD` narrow the summary, and `--table` or `--json`
+changes how it is shown. It does not include costs, because the queue does not record them yet.
+
 ## When something breaks
 
 [Open an issue](https://github.com/scottvr/workq/issues) with what you or your agent ran, what happened, and the output of `workq status`. Leave out anything private: this repo is public. Unclear instructions count as bugs, so report the places where you or your agent had to guess.
