@@ -42,31 +42,57 @@ jobs:
           fi
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
 
-  tests:
-    name: Python ${{ matrix.python }}${{ matrix.os == 'windows-latest' && ' on Windows' || '' }}
+  tests_311:
+    name: Python 3.11
     needs: changes
     # Run everything as before, including when the changed files could not be read.
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.minutes }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:  # the oldest supported version and the newest stable one
-          - {os: ubuntu-latest, python: "3.11", minutes: 10}
-          - {os: ubuntu-latest, python: "3.x", minutes: 10}
-          # Windows takes much longer to start a program, and the tests start Git all the time.
-          - {os: windows-latest, python: "3.x", minutes: 20, args: "-j 16"}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: ${{ matrix.python }}
+          python-version: "3.11"
           check-latest: true
       - run: python --version && git --version
-      - run: python -m tests.parallel --slowest 20 ${{ matrix.args }}
+      - run: python -m tests.parallel --slowest 20
+
+  tests_latest:
+    name: Python 3.x
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.x"
+          check-latest: true
+      - run: python --version && git --version
+      - run: python -m tests.parallel --slowest 20
+
+  tests_windows:
+    name: Python 3.x on Windows
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.x"
+          check-latest: true
+      - run: python --version && git --version
+      - run: python -m tests.parallel --slowest 20 -j 16
 
   docs:
     name: Documentation tests
