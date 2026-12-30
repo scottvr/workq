@@ -1,12 +1,21 @@
 """`workq claim`: take an eligible task at random, or find the one already held."""
+import re
 import sys
 from datetime import timedelta
 
 from workq import claims, choosing
 from workq.commands import add_minutes, reporting_errors, text
+from workq.github import GitHubError
 from workq.tasks import shorten
+from workq.waiting import looks
 
 NOTHING_ELIGIBLE = 3
+INTERRUPTED = 130  # what a shell reports for a program that Ctrl-C stopped
+DEFAULT_EVERY = 10  # minutes
+
+# Parts of a message that change while the reason stays the same: where a box is, when a lease that
+# is being renewed ends, and how long a connection took to fail.
+_VARYING = re.compile(r"\blines? \d+(?:, \d+)*| until \d{4}-\S+Z|\d+ ms\b")
 
 
 def register(subparsers):
@@ -19,7 +28,7 @@ def register(subparsers):
                     "deadline allows and print it, instead of taking another; a named claim for a "
                     "different task is refused without changing anything. If the task cannot be "
                     f"claimed or nothing is eligible, say why and exit with status "
-                    f"{NOTHING_ELIGIBLE}.")
+                    f"{NOTHING_ELIGIBLE}. With --wait, keep looking first.")
     parser.add_argument("task", nargs="?", type=text, metavar="TASK",
                         help="the task ID, its name in parentheses, or the start of its text")
     parser.add_argument("--worker", required=True, type=text, metavar="ID",
@@ -27,40 +36,110 @@ def register(subparsers):
     add_minutes(parser, "--lease", claims.DEFAULT_LEASE, "how long the claim lasts unless renewed")
     add_minutes(parser, "--deadline", claims.DEFAULT_DEADLINE,
                 "how long a new claim can be kept by renewing")
+    add_minutes(parser, "--wait", None, "if nothing can be claimed, or the remote or GitHub "
+                "cannot be reached, look again for this long")
+    add_minutes(parser, "--every", None, "with --wait, how long from one look to the next (default "
+                f"{DEFAULT_EVERY})")
     parser.set_defaults(run=run)
 
 
 @reporting_errors
 def run(args):
-    refused = False
+    if args.every and not args.wait:
+        raise claims.ClaimsError("--every needs --wait")
+    look = _Look(args)
+    try:
+        return _wait(args, look) if args.wait else look.report(look.take())
+    except KeyboardInterrupt:
+        return look.interrupted()
 
-    def note_refused(message):
-        nonlocal refused
-        refused = True
-        _note(message)
 
-    found, claim = choosing.claim_task(
-        ".", args.worker, task=args.task, lease=timedelta(minutes=args.lease),
-        deadline=timedelta(minutes=args.deadline),
-        on_lost_race=_note_lost_race,
-        on_held=_note_held,
-        on_refused=note_refused)
-    for problem in found.problems if found else ():
-        _note(f"for the maintainer: {problem}")
-    if claim:
-        print(claim.to_json(), end="")
+def _wait(args, look):
+    """Look until a task is claimed or the time is up, and return the exit status."""
+    claims.Queue(".").check_clone()  # waiting would not help
+    every = args.every or DEFAULT_EVERY
+    said = None
+    for _ in looks(args.wait * 60, every * 60):
+        error = None
+        try:
+            messages = look.take()
+        except claims.PushRefused:
+            raise
+        except (claims.GitError, GitHubError) as failure:
+            error, messages = failure, [f"cannot look for a task: {failure}"]
+        if look.settled:
+            return look.report(messages)
+        reason = _VARYING.sub("", "\n".join(messages))
+        if reason != said:
+            look.report(messages)
+        if said is None:
+            _note(f"waiting for up to {args.wait} min, and looking every {every} min")
+        said = reason
+    _note("the time is up")
+    return 1 if error else NOTHING_ELIGIBLE
+
+
+class _Look:
+    """Looks for a task to claim, and remembers what the last look came to."""
+
+    def __init__(self, args):
+        self.args = args
+        self.claim = None
+        self.settled = False  # whether looking again is pointless
+        self.unsure = False  # whether there may be a claim that was not reported
+
+    def take(self):
+        """Claim a task if possible. Return what to tell the user, one message per item."""
+        args, refusals = self.args, []
+        self.unsure = True
+        found, self.claim = choosing.claim_task(
+            ".", args.worker, task=args.task, lease=timedelta(minutes=args.lease),
+            deadline=timedelta(minutes=args.deadline),
+            on_lost_race=_note_lost_race,
+            on_held=_note_held,
+            on_refused=refusals.append)
+        self.unsure = self.claim is not None
+        # Without a survey, the worker holds a task, and will until it does something about it.
+        self.settled = self.claim is not None or found is None
+        problems = [f"for the maintainer: {problem}" for problem in found.problems] if found else []
+        return refusals + problems + ([] if self.claim or refusals else _nothing(found))
+
+    def report(self, messages):
+        """Print the messages and the claim, if there is one, and return the exit status."""
+        for message in messages:
+            _note(message)
+        if not self.claim:
+            return NOTHING_ELIGIBLE
+        print(self.claim.to_json(), end="", flush=True)
+        self.unsure = False
         return 0
-    if refused:
-        return NOTHING_ELIGIBLE
+
+    def interrupted(self):
+        """After Ctrl-C, print the claim if one was made, and return the exit status."""
+        worker = self.args.worker
+        try:
+            held = [claim for claim in claims.Queue(".").load().claims.values()
+                    if claim.state == "claimed" and claim.worker == worker] if self.unsure else []
+        except (claims.ClaimsError, KeyboardInterrupt):
+            _note(f"stopped, perhaps just after claiming a task. `workq status` shows whether "
+                  f"{worker} holds one")
+            return INTERRUPTED
+        for claim in held:
+            _note(f"stopped, but {worker} holds {claim.task}: work on it, or release it")
+            print(claim.to_json(), end="", flush=True)
+        if not held:
+            _note("stopped; no task was claimed")
+        return INTERRUPTED
+
+
+def _nothing(found):
+    """Say why no task of this survey can be claimed."""
     if found.target is None:
-        _note(f"nothing to claim: the target in {claims.CONFIG} is null, so no work is offered")
-    elif not found.refused:
-        _note(f"nothing to claim: TASKS.md on {found.target} has no unchecked boxes")
-    else:
-        _note(f"nothing to claim on {found.target}")
-        for task, reason in found.refused:
-            _note(f"line {task.line}, {_short(task.text)}: {reason}")
-    return NOTHING_ELIGIBLE
+        return [f"nothing to claim: the target in {claims.CONFIG} is null, so no work is offered"]
+    if not found.refused:
+        return [f"nothing to claim: TASKS.md on {found.target} has no unchecked boxes"]
+    return [f"nothing to claim on {found.target}",
+            *(f"line {task.line}, {_short(task.text)}: {reason}" for task, reason in found.refused)]
 
 
 def _note_lost_race(error):

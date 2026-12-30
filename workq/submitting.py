@@ -52,7 +52,7 @@ def submit_task(repo, task, attempt, description, *, note=lambda message: None):
     edited = checkout.check(claim)
     target_tip = _check_target(queue, claim, target)
     if not pull:
-        conflicts = checkout.conflicts_with(target_tip)
+        conflicts = checkout.conflicts_with(target_tip, checkout.finished(claim))
         if conflicts:
             names = "\n".join(f"  {path}" for path in conflicts)
             raise NotReady(
@@ -114,24 +114,30 @@ class _Checkout:
             raise NotReady(f"{branch} has no commits, so there is nothing to submit")
         if self._run("merge-base", "--is-ancestor", claim.base, "HEAD").returncode:
             raise NotReady(f"{branch} does not contain {claim.base}, the commit it was claimed at")
-        done = _finished(self._git("cat-file", "blob", f"HEAD:{TASKS}"), claim)
+        done = self.finished(claim)
         changes = self._git("status", "--porcelain", "-z", "--untracked-files=normal").decode(
             errors="replace")
         if not changes:
             return False
         if changes in (f" M {TASKS}\0", f"M  {TASKS}\0"):
-            # Compare as Git would store them, whatever line endings the working tree uses.
-            if self._git("hash-object", "--", TASKS) == self._git("hash-object", "--stdin",
-                                                                  stdin=done):
+            # Accept a checkoff by hand, with or without the ID, but nothing else.
+            with open(os.path.join(self.top, TASKS), "rb") as file:
+                current = file.read()
+            if _finished(current, claim) == done:
                 return True
         names = "\n".join(f"  {line}" for line in changes.split("\0") if line)
         raise NotReady(f"commit or remove these changes first:\n{names}")
 
-    def conflicts_with(self, target):
-        """Return the paths that conflict when `target` is merged into HEAD.
+    def finished(self, claim):
+        """Return TASKS.md as it will be committed, with the box checked and its ID added."""
+        return _finished(self._git("cat-file", "blob", f"HEAD:{TASKS}"), claim)
 
-        The merge runs in a temporary index and tree, so neither the checkout nor any branch
-        changes. It uses plumbing available in git 2.29, which lacks `merge-tree --write-tree`.
+    def conflicts_with(self, target, content):
+        """Return the paths that conflict when `target` is merged into the commit to be pushed.
+
+        `content` is the TASKS.md that will be committed. The merge runs in a temporary index and
+        tree, so neither the checkout nor any branch changes. It uses plumbing available in git
+        2.29, which lacks `merge-tree --write-tree`.
         """
         base = self._run("merge-base", "HEAD", target)
         if base.returncode:
@@ -151,14 +157,33 @@ class _Checkout:
                      "rerere.enabled=false", *args],
                     cwd=work, stdin=subprocess.DEVNULL, capture_output=True, env=env)
 
-            read = run("read-tree", "--reset", "-u", "HEAD")
+            read = run("read-tree", "HEAD")
             if read.returncode:
                 error = read.stderr.decode(errors="replace").strip()
                 raise NotReady(f"cannot read HEAD for a merge check: {error}")
-            merge = run("merge-recursive", base, "--", "HEAD", target)
+            stored = self._run("hash-object", "-w", "--stdin", stdin=content)
+            if stored.returncode:
+                error = stored.stderr.decode(errors="replace").strip()
+                raise NotReady(f"cannot store TASKS.md for a merge check: {error}")
+            blob = stored.stdout.decode().strip()
+            update = run("update-index", "--add", "--cacheinfo", f"100644,{blob},{TASKS}")
+            if update.returncode:
+                error = update.stderr.decode(errors="replace").strip()
+                raise NotReady(f"cannot check the box for a merge check: {error}")
+            tree = run("write-tree")
+            if tree.returncode:
+                error = tree.stderr.decode(errors="replace").strip()
+                raise NotReady(f"cannot build the result tree for a merge check: {error}")
+            tree = tree.stdout.decode().strip()
+            reset = run("read-tree", "--reset", "-u", tree)
+            if reset.returncode:
+                error = reset.stderr.decode(errors="replace").strip()
+                raise NotReady(f"cannot read the result tree for a merge check: {error}")
+            merge = run("merge-recursive", base, "--", tree, target)
             if merge.returncode not in (0, 1):
                 error = merge.stderr.decode(errors="replace").strip()
-                raise NotReady(f"cannot check whether HEAD merges cleanly with {target}: {error}")
+                raise NotReady(f"cannot check whether the result merges cleanly with {target}: "
+                               f"{error}")
             unmerged = run("ls-files", "-u", "-z")
             if unmerged.returncode:
                 error = unmerged.stderr.decode(errors="replace").strip()
@@ -171,18 +196,22 @@ class _Checkout:
                         paths.add(path.decode(errors="replace"))
             if merge.returncode and not paths:
                 error = merge.stderr.decode(errors="replace").strip()
-                raise NotReady(f"cannot check whether HEAD merges cleanly with {target}: {error}")
+                raise NotReady(f"cannot check whether the result merges cleanly with {target}: "
+                               f"{error}")
             return sorted(paths)
 
     def finish_task(self, claim, edited):
         """Check the box, add the ID, and commit that, unless it is there already."""
-        if not edited:
-            path = os.path.join(self.top, TASKS)
+        path = os.path.join(self.top, TASKS)
+        if edited:
             with open(path, "rb") as file:
                 before = file.read()
-            after = _finished(before, claim)
-            if after == before:
-                return
+        else:
+            before = self._git("cat-file", "blob", f"HEAD:{TASKS}")
+        after = _finished(before, claim)
+        if not edited and after == before:
+            return
+        if after != before:
             with open(path, "wb") as file:
                 file.write(after)
         self._git("commit", "--quiet", "-m", f"Check off {claim.task}", "--", TASKS)
