@@ -1,0 +1,17 @@
+{
+  "task": "wq-4571d61c",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "(choose-task) Claim a chosen task. `workq claim TASK` claims one particular task instead of a random one. `TASK` is its ID, its name in parentheses, or the start of its text, as long as only one unchecked box matches. All other rules stay the same: if the task cannot be claimed, the command gives the reason, claims nothing else, and exits as it does when nothing is eligible. After a lost race it tries again only if that task is still free. If the worker already holds a different task, it says which one and changes nothing. A lead can use this with `--worker` to reserve a task for somebody. Update `docs/CLAIMS.md` and `docs/LEAD.md`. Tests cover each way to name a task, no match, several matches, a task that is not eligible, a lost race, and a worker that already holds this task or another one.",
+  "base": "a56336be187b714007989f4502c5440deb662318",
+  "worker": "pi-jmasseo",
+  "attempt": "at-48d586c0",
+  "branch": "workq/wq-4571d61c/at-48d586c0",
+  "expires_at": "2026-12-30T01:06:40Z",
+  "deadline": "2026-12-30T04:06:40Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/guests"
+}
