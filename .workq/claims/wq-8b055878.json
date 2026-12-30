@@ -1,6 +1,6 @@
 {
   "task": "wq-8b055878",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Commands"
   ],
@@ -11,9 +11,9 @@
   "branch": "workq/wq-8b055878/at-9d1489ca",
   "expires_at": "2026-12-30T18:41:00Z",
   "deadline": "2026-12-30T21:41:00Z",
-  "pr": null,
+  "pr": 130,
   "reason": null,
   "target": "main",
-  "worker_version": "0.2.0+fd1dc88",
+  "worker_version": "0.2.0+55152ab",
   "version_attempt": "at-9d1489ca"
 }
