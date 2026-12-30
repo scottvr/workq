@@ -20,7 +20,9 @@ The exact format and rules for claims, for anyone writing a worker or acting as 
   "deadline": "2026-12-29T21:30:00Z",
   "pr": null,
   "reason": null,
-  "target": "main"
+  "target": "main",
+  "worker_version": "0.2.0+85d1a6d",
+  "version_attempt": "at-91be04d7"
 }
 ```
 
@@ -34,6 +36,7 @@ Write it as JSON with two-space indentation, the fields in this order, and a fin
 - **pr**: the pull request number once submitted.
 - **reason**: why a task was paused or released.
 - **target**: the branch the task was read from, `base` belongs to, and the pull request goes to. Set once, when the task is claimed. Records written before this field existed lack it. Their target is the default branch, and none is added until the task is claimed again.
+- **worker_version**, **version_attempt**: the output of `workq --version` when a worker changes its own claim, and the attempt that version belongs to. A maintainer changing a record leaves them alone. Records written before these fields existed lack them; a version whose `version_attempt` is a different attempt counts as unknown, as does text that is not a version label. "Behind main" is only as fresh as the last `git fetch` or `git pull` in the clone, because workq's own fetches do not move `origin/main` (or `origin/HEAD`).
 
 A record may have fields that are not listed here, written by a newer version. Keep them, after the listed ones, whenever you change the record.
 

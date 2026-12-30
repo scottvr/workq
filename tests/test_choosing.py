@@ -719,7 +719,13 @@ class OneClaimPerWorkerTest(ChoosingTest):
         self.assertEqual(out, claims[old.task].to_json())
         self.assertEqual(claims.keys(), others.keys())
         new = claims[old.task]
-        self.assertEqual(new, replace(old, expires_at=new.expires_at))
+        self.assertEqual(new, replace(old, expires_at=new.expires_at,
+                                      worker_version=new.worker_version,
+                                      version_attempt=new.version_attempt))
+        if renewed:
+            self.assertIsNotNone(new.worker_version)
+        else:
+            self.assertIsNone(new.worker_version)
         if renewed:
             self.assertGreater(new.expires_at, old.expires_at)
         else:

@@ -21,7 +21,7 @@ class NotReady(ClaimsError):
     """The result cannot be submitted as things stand. Nothing was pushed or recorded."""
 
 
-def submit_task(repo, task, attempt, description, *, note=lambda message: None):
+def submit_task(repo, task, attempt, description, *, worker_version=None, note=lambda message: None):
     """Submit the result in the attempt's checkout at `repo`, and return the claim record.
 
     `description` is the text of the pull request, to which the task and attempt IDs are added. It
@@ -46,7 +46,7 @@ def submit_task(repo, task, attempt, description, *, note=lambda message: None):
                        f"{target}: the base of the pull request must be changed")
     if pull and pull.state == "merged":
         note(f"PR {pull.number} was already merged; only the record was missing")
-        return retrying(lambda: queue.submit(task, attempt, pull.number))
+        return retrying(lambda: queue.submit(task, attempt, pull.number, worker_version=worker_version))
 
     checkout = _Checkout(repo)
     edited = checkout.check(claim)
@@ -67,7 +67,7 @@ def submit_task(repo, task, attempt, description, *, note=lambda message: None):
         queue.load().held(task, attempt)  # the push may have taken a while
         number = pulls.create(claim.branch, target, _title(claim.text),
                               _body(claim, description))
-    return retrying(lambda: queue.submit(task, attempt, number))
+    return retrying(lambda: queue.submit(task, attempt, number, worker_version=worker_version))
 
 
 def _existing(pulls, claim):

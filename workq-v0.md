@@ -44,7 +44,7 @@ The worker, which is not built yet, polls GitHub, picks an eligible task at rand
 
 ## Shared state and ownership
 
-The record format and the exact rules are in [docs/CLAIMS.md](docs/CLAIMS.md).
+The record format and the exact rules are in [docs/CLAIMS.md](docs/CLAIMS.md). A worker records its `workq --version` output, and the attempt it belongs to, when it changes its own claim; a version of another attempt counts as unknown. `workq status` and `workq show` print it beside the worker, note when the clone knows that commit and lacks newer changes to `workq/` on the remote's default branch, and say "not reported" when there is none.
 
 Use GitHub for Git refs, branches, and PRs. A dedicated work-queue branch holds .workq/claims/ records. Local workers poll outbound. One successful fast-forward push publishes one coordination transition. Two workers starting from the same branch tip may both prepare a claim, but only the winner can begin paid work. On a rejected push, fetch and reevaluate the task and its ownership before trying again. Never automatically rebase and push a losing claim.
 
