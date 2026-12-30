@@ -203,11 +203,12 @@ class PullRequests:
         return tuple(paths)
 
     def activity(self, number):
-        """Return the checks and the Feedback of pull request `number`, from one `gh` call.
+        """Return the checks, the Feedback and the author of pull request `number`, from one `gh`
+        call.
 
         The reviews come without a numeric ID or link: `review_links` supplies them.
         """
-        data = self._view(number, "statusCheckRollup,comments,reviews")
+        data = self._view(number, "statusCheckRollup,comments,reviews,author")
         checks = self._checks(data)
         try:
             feedback = []
@@ -225,17 +226,19 @@ class PullRequests:
                     "review", number, None, review.get("id"), _login(review),
                     _association(review), str(review.get("state") or "").upper() or None,
                     _time(review["submittedAt"]), None, review.get("body") or ""))
+            author = _login(data)
         except (KeyError, TypeError, ValueError, AttributeError) as error:
             raise GitHubError(f"cannot read the output of gh pr view for feedback: {error!r}"
                               ) from error
-        return checks, feedback
+        return checks, feedback, author
 
-    def inline_comments(self, since):
-        """Return the Feedback of every inline review comment written since `since`, on any pull
-        request, from one paginated `gh api` call."""
+    def inline_comments(self, since, number=None):
+        """Return the Feedback of every inline review comment written since `since`, on pull request
+        `number` or on any, from one paginated `gh api` call."""
         stamp = since.strftime("%Y-%m-%dT%H:%M:%SZ")
         found = []
-        for item in self._records(f"/pulls/comments?since={stamp}&per_page=100"):
+        where = "/pulls/comments" if number is None else f"/pulls/{number}/comments"
+        for item in self._records(f"{where}?since={stamp}&per_page=100"):
             try:
                 number = int(str(item["pull_request_url"]).rstrip("/").rsplit("/", 1)[1])
                 found.append(Feedback(
@@ -258,6 +261,15 @@ class PullRequests:
                 raise GitHubError(f"cannot read the output of gh api for reviews: {error!r}"
                                   ) from error
         return links
+
+    def may_write(self, user):
+        """Whether `user` may write to the repo. Raises GitHubError if GitHub does not say."""
+        path = f"repos/{{owner}}/{{repo}}/collaborators/{quote(user, safe='')}/permission"
+        data = _api(path, env={**os.environ, "GH_REPO": self._url()})
+        permission = data.get("permission")
+        if not isinstance(permission, str):
+            raise GitHubError(f"GitHub does not say what {user} may do")
+        return permission in ("admin", "write")  # GitHub calls maintain "write", triage "read"
 
     def _records(self, path):
         output = _run("gh", "api", f"repos/{{owner}}/{{repo}}{path}", "--paginate", "--jq", ".[]",

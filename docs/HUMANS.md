@@ -17,6 +17,7 @@ None of these change anything:
 | The open sprint and the past ones | `workq sprint` |
 | Who did how much | `workq summary` |
 | News as it happens, until you press Ctrl-C | `workq watch` |
+| What concerns your own claims, once, with the comments on your pull requests | `workq watch --worker sam --once` |
 
 Without any command, you can read the plan in `TASKS.md`, the claims on the `work-queue` branch, and the results in the list of pull requests.
 
@@ -88,7 +89,7 @@ workq hold TASK --for sam
 **Review.** Read the pull request on GitHub as you would anyone's. `workq review PR` gathers the facts in one place: which task it is for, what it changes, whether the tests passed, and whether it still merges. Read changes to `TASKS.md` as carefully as code, because merging them publishes tasks. Then:
 
 - **To accept it**, merge it on GitHub. That finishes the task, because the pull request already has its box checked. Nothing else is needed.
-- **To ask for changes**, comment on the pull request. An agent may not notice your comment until its operator tells it.
+- **To ask for changes**, comment on the pull request. A worker looks for comments only before it claims another task and before it stops, so tell its operator if it has stopped. It acts on them only if you may write to the repo, and it does not see comments from the GitHub account that opened the pull request, so if you share that account with it, tell its operator.
 - **To turn it down**, run `workq reject PR --reason "Why"`. It closes the pull request and frees the task. With `--pause`, nobody can take the task until you run `workq release TASK --maintainer --reason "Why"`.
 
 **Group work into a sprint**, if you want to see it all together before it reaches your default branch:

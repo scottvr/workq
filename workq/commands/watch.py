@@ -29,13 +29,27 @@ def register(subparsers):
                     "reached, it says so once, keeps trying, and says when it is back; it misses "
                     "no change of the queue that happened meanwhile. While only GitHub is down, "
                     "queue changes are still reported and pull request news waits until it "
-                    "returns. Ctrl-C ends it. It never changes anything.")
+                    "returns. Ctrl-C ends it. It never changes anything. --worker ID reports only "
+                    "what concerns the claims of that worker ID: their changes and expiry, the "
+                    "checks and merges of their pull requests, and feedback on those that is not "
+                    "from the pull request's own author, saying whether whoever wrote it may write "
+                    "to the repo (may_write in --json). That leaves out a maintainer who shares "
+                    "the worker's GitHub login. It starts with the present state of those claims. "
+                    "--once looks one time, prints how things stand and exits, with 1 if the "
+                    "remote or GitHub could not be reached. It prints all feedback on the open "
+                    "pull requests, or with --since only what was written from then on, and then "
+                    "also the changes of claims from then on. A claim whose pull request has been "
+                    "merged is left out.")
     parser.add_argument("--every", type=_seconds, default=60, metavar="SECONDS",
                         help="how often to look, in seconds (default 60, minimum 15)")
     parser.add_argument("--since", type=_moment, metavar="TIME",
                         help="also report feedback written since TIME, such as "
                              "2026-01-05T12:00:00Z; a time without a zone is read as UTC "
-                             "(default: when watch starts)")
+                             "(default: when watch starts, or with --once, any time)")
+    parser.add_argument("--worker", metavar="ID",
+                        help="report only what concerns the claims of this worker ID")
+    parser.add_argument("--once", action="store_true",
+                        help="look one time, print how things stand and exit")
     parser.add_argument("--json", action="store_true", help="print one JSON object per line")
     parser.set_defaults(run=run)
     parser.workq_mutates = False
@@ -64,7 +78,7 @@ def _moment(value):
 @reporting_errors
 def run(args):
     Queue(".").check_clone()
-    watcher = watching.Watcher(".", since=args.since)
+    watcher = watching.Watcher(".", since=args.since, worker=args.worker, once=args.once)
 
     def emit(event):
         if args.json:
@@ -73,6 +87,8 @@ def run(args):
             print(event.line(), flush=True)
 
     try:
+        if args.once:
+            return 0 if watching.watch_once(watcher, emit) else 1
         watching.watch_loop(watcher, args.every, emit)
     except KeyboardInterrupt:
         return 130

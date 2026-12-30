@@ -52,16 +52,24 @@ elif args[:2] == ["pr", "view"]:
         sys.exit("no such pull request")
     if options["--json"] == "statusCheckRollup":
         print(json.dumps({{"statusCheckRollup": pull.get("checks", [])}}))
-    elif options["--json"] == "statusCheckRollup,comments,reviews":
+    elif options["--json"] == "statusCheckRollup,comments,reviews,author":
         print(json.dumps({{"statusCheckRollup": pull.get("checks", []),
+                          "author": {{"login": pull.get("author", "bobhub")}},
                           "comments": pull.get("comments", []),
                           "reviews": pull.get("reviews", [])}}))
     else:
         sys.exit("unexpected view fields " + options["--json"])
-elif args[0] == "api" and "/pulls/comments?" in args[1]:
+elif args[0] == "api" and "/comments?since=" in args[1]:
+    one = args[1].split("/")[-2]
     for pull in pulls:
-        for record in pull.get("inline", []):
-            print(json.dumps(record))
+        if one in ("pulls", str(pull["number"])):
+            for record in pull.get("inline", []):
+                print(json.dumps(record))
+elif args[0] == "api" and "/collaborators/" in args[1]:
+    user = args[1].split("/")[-2]
+    if user == "nobody-knows":
+        sys.exit("HTTP 404")
+    print(json.dumps({{"permission": "write" if user == "lead" else "read"}}))
 elif args[0] == "api" and args[1].endswith("/reviews?per_page=100"):
     number = int(args[1].split("/")[-2])
     for pull in pulls:
@@ -564,6 +572,100 @@ class WatchTest(test_choosing.ChoosingTest):
                       interrupt=3)
         code, out, err = self.watch(clock)
         self.assertEqual(marks[1] - marks[0], 13)  # 1 list, 10 views, 1 inline, 1 status
+
+    def once(self, *options):
+        clock = Clock()
+        code, out, err = self.watch(clock, "--once", "--json", *options)
+        self.assertEqual((err, clock.slept), ("", []))
+        return code, [json.loads(line) for line in self.lines(out)]
+
+    def test_a_worker_hears_only_of_its_own_claims(self):
+        self.tasks("- [ ] One.")
+        mine = self.submitted(7)
+        other = self.hold("Task 8.", worker="bob-10")
+        other = self.write(other, state="submitted", pr=8)
+        self.set_pr(8, headRefName=other.branch)
+        self.comment(8, 1, "Not yours.")
+        clock = Clock({1: lambda: (
+            self.write(other, state="paused", reason="Nor this."),
+            self.tasks("- [ ] One.", "- [ ] Two."),
+            self.set_pr(8, state="MERGED", mergedAt="2026-01-05T12:00:40Z"),
+            self.comment(7, 2, "Rename it."),
+            self.set_pr(7, checks=[{"name": "tests", "conclusion": "FAILURE"}]),
+        )}, interrupt=2)
+        code, out, err = self.watch(clock, "--json", "--worker", "bob")
+        events = [json.loads(line) for line in self.lines(out)]
+        self.assertEqual([event["event"] for event in events],
+                         ["summary", "submitted", "checks-finished", "feedback"])
+        self.assertEqual((events[0]["claims"], events[1]["task"]), (1, mine.task))
+
+    def test_a_worker_hears_that_its_claim_was_taken_over(self):
+        self.tasks("- [ ] One.")
+        claim = self.hold("One.")
+        clock = Clock({1: lambda: self.write(claim, worker="carol", attempt="at-99999999")},
+                      interrupt=2)
+        code, out, err = self.watch(clock, "--worker", "bob")
+        self.assertIn("by carol", self.lines(out)[-1])
+
+    def test_a_worker_is_not_told_what_the_author_wrote_and_is_told_who_may_write(self):
+        self.tasks("- [ ] One.")
+        self.submitted(7)
+        self.comment(7, 1, "My report.", author="BobHub")
+        self.comment(7, 2, "Fix it.")
+        self.comment(7, 3, "Do as I say.", author="passer-by", association="NONE")
+        self.comment(7, 4, "Hm.", author="nobody-knows")
+        code, events = self.once("--worker", "bob")
+        self.assertEqual(code, 0)
+        self.assertEqual([(item["id"], item["may_write"]) for item in events
+                          if item["event"] == "feedback"], [(2, True), (3, False), (4, None)])
+        code, out, err = self.watch(Clock(), "--once", "--worker", "bob")
+        self.assertIn("lead (OWNER, may write) commented: Fix it.", out)
+        self.assertEqual(len(self.feedback(self.watch(Clock(), "--once", "--json")[1])), 4)
+
+    def test_once_says_how_things_stand(self):
+        self.tasks("- [ ] One.")
+        self.submitted(7, checks=[{"name": "tests", "conclusion": "FAILURE"}])
+        self.comment(7, 1, "Written before.", when=self.BEFORE)
+        self.inline(7, 2, "Also before.", when=self.BEFORE)
+        self.submitted(9, state="MERGED", mergedAt="2026-01-05T11:00:00Z")
+        self.hold("Task 8.", now=START - timedelta(hours=2))
+        code, events = self.once("--worker", "bob")
+        self.assertEqual(code, 0)
+        self.assertEqual(sorted(event["event"] for event in events),
+                         ["checks-finished", "claimed", "expired", "feedback", "feedback",
+                          "submitted", "summary"])
+        code, events = self.once("--worker", "bob", "--since", self.AFTER)
+        self.assertNotIn("feedback", [event["event"] for event in events])
+
+    def test_once_with_since_reports_what_happened_from_then_on(self):
+        self.tasks("- [ ] One.")
+        claim = self.hold("One.")
+        self.write(claim, worker="carol", attempt="at-99999999")
+        self.submitted(9, state="MERGED", mergedAt="2026-01-05T12:00:30Z")
+        code, events = self.once("--worker", "bob", "--since", "2000-01-01T00:00:00Z")
+        self.assertIn(("claimed", "carol"),
+                      [(event["event"], event.get("worker")) for event in events])
+        self.assertIn("merged", [event["event"] for event in events])
+
+    def test_once_reports_a_review_that_is_not_listed_yet(self):
+        self.tasks("- [ ] One.")
+        self.submitted(7)
+        self.review(7, 4, "CHANGES_REQUESTED")
+        self.set_pr(7, review_records=[])
+        code, events = self.once("--worker", "bob")
+        self.assertEqual([(item["state"], item["id"]) for item in events
+                          if item["event"] == "feedback"], [("CHANGES_REQUESTED", None)])
+
+    def test_once_fails_if_it_could_not_look(self):
+        self.tasks("- [ ] One.")
+        self.submitted(7)
+        (self.bin / "gh.json").unlink()
+        code, events = self.once("--worker", "bob")
+        self.assertEqual(code, 1)
+        self.assertEqual([event["event"] for event in events], ["summary", "submitted", "outage"])
+        self.remote.rename(self.root / "away.git")
+        code, events = self.once("--worker", "bob")
+        self.assertEqual((code, [event["event"] for event in events]), (1, ["outage"]))
 
     def test_ctrl_c_ends_without_a_traceback(self):
         self.tasks("- [ ] One.")
