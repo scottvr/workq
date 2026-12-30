@@ -23,6 +23,7 @@ def register(subparsers):
     parser.add_argument("--merge", action="store_true",
                         help="also merge the pull request if GitHub allows it")
     parser.set_defaults(run=run)
+    parser.workq_mutates = True
 
 
 @reporting_errors

@@ -25,6 +25,7 @@ def register(subparsers):
                         help="how often to look, in seconds (default 60, minimum 15)")
     parser.add_argument("--json", action="store_true", help="print one JSON object per line")
     parser.set_defaults(run=run)
+    parser.workq_mutates = False
 
 
 def _seconds(value):

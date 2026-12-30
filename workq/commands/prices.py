@@ -15,6 +15,7 @@ def register(subparsers):
                     "and how long ago it was checked. Expired prices are refreshed before a new "
                     "task. If that fails, paid calls are refused.")
     parser.set_defaults(run=run_list)
+    parser.workq_mutates = False
     actions = parser.add_subparsers(title="actions", metavar="ACTION")
     refresh = actions.add_parser(
         "refresh", help="read the published prices and show what changed",
@@ -22,6 +23,7 @@ def register(subparsers):
                     "new models apply at once. Decreases apply when you confirm them, which needs "
                     "a terminal.")
     refresh.set_defaults(run=run_refresh)
+    refresh.workq_mutates = True
     catalogs = ", ".join(name for name, source in SOURCES.items() if source.asked)
     add = actions.add_parser(
         "add", help="keep the published price of a model from a large catalog",
@@ -30,6 +32,7 @@ def register(subparsers):
                     "prices you already have from it as well.")
     _add_model(add, "bifrost")
     add.set_defaults(run=run_add)
+    add.workq_mutates = True
     by_hand = actions.add_parser(
         "set", help="set the price of a model by hand",
         description="Set the price of a model yourself, for a gateway with prices of its own or a "
@@ -44,24 +47,28 @@ def register(subparsers):
         by_hand.add_argument(f"--{name}", type=_usd, metavar="USD", help=help,
                              required=name in ("input", "output"))
     by_hand.set_defaults(run=run_set)
+    by_hand.workq_mutates = True
     remove = actions.add_parser(
         "remove", help="forget a price that you added or set",
         description="Forget a price that you added or set yourself. If workq ships a price for "
                     "the model, that applies again.")
     _add_model(remove, "bifrost")
     remove.set_defaults(run=run_remove)
+    remove.workq_mutates = True
     extend = actions.add_parser(
         "extend", help="keep using the present prices without checking them",
         description="Use the present prices for this many days from today, even if they expire. "
                     "If a price has gone up since, your spending caps can be passed.")
     extend.add_argument("days", type=int, metavar="DAYS")
     extend.set_defaults(run=run_extend)
+    extend.workq_mutates = True
     lifetime = actions.add_parser(
         "lifetime", help="change how long prices last",
         description="Change how many days after a check prices expire. The default is "
                     f"{prices.LIFETIME}.")
     lifetime.add_argument("days", type=int, metavar="DAYS")
     lifetime.set_defaults(run=run_lifetime)
+    lifetime.workq_mutates = True
 
 
 def run_list(args):

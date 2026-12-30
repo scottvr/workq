@@ -16,6 +16,7 @@ def register(subparsers):
                     "use `workq sprint close`, which does the same. Run it in a clone of the repo. "
                     "If it fails, run it again to finish.")
     parser.set_defaults(run=run)
+    parser.workq_mutates = True
 
 
 @reporting_errors

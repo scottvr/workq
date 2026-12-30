@@ -17,6 +17,7 @@ def register(subparsers):
                     "same facts as JSON.")
     parser.add_argument("--json", action="store_true", help="print the same facts as JSON")
     parser.set_defaults(run=run)
+    parser.workq_mutates = False
 
 
 @reporting_errors

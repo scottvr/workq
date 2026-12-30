@@ -15,6 +15,7 @@ def register(subparsers):
     parser.add_argument("--attempt", required=True, metavar="ID", help="your attempt ID")
     add_minutes(parser, "--lease", DEFAULT_LEASE, "how long the claim lasts from now")
     parser.set_defaults(run=run)
+    parser.workq_mutates = True
 
 
 @reporting_errors
