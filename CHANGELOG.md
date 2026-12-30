@@ -2,6 +2,12 @@
 
 workq follows [Semantic Versioning](https://semver.org). Until 1.0.0, a new middle number, such as 0.3.0, may change commands and file formats, and a new last number, such as 0.2.1, only fixes things. Every entry says whether the claim format changed.
 
+## Unreleased
+
+- **Feedback for workers:** `workq watch --worker ID` reports only what concerns that worker's claims, and `--once` looks one time and exits. `BOOTSTRAP.md` now says when a worker looks for reviews.
+
+Claim format: unchanged.
+
 ## 0.2.0
 
 The first numbered release. Everything before it was called 0.0.1.
