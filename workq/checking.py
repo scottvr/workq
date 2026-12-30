@@ -2,6 +2,7 @@
 import os
 import platform
 import re
+import secrets
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -13,11 +14,15 @@ PYTHON_FIX = "install Python 3.11 or later from https://www.python.org/downloads
 GH_FIX = "install the GitHub CLI from https://cli.github.com"
 LOGIN_FIX = "the operator runs `gh auth login` themselves"
 CREDENTIALS_FIX = "run `gh auth setup-git` (safe to repeat)"
+PUSH_FIX = ("make sure Git can push to origin with your SSH key or credential helper, then run "
+            "`workq check-setup` again")
 WRITE_FIX = "accept the invitation on GitHub, or ask the project's lead for write access"
 REPO_FIX = "ask the maintainer to run `workq init` in a clone of the repo"
 NETWORK_FIX = "check your network connection and run `workq check-setup` again"
+PUSH_TIMEOUT = 15
 
 _TOKENS = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8,})\b")
+_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/@\s]+@")
 _NETWORK = re.compile(r"connect|resolve|network|timed out|timeout|offline|unreachable|tls|"
                       r"proxy|could not|failed to|no such host|api\.github\.com", re.I)
 _NOT_LOGGED_IN = re.compile(r"not logged|auth login|no oauth|not authenticated|authentication", re.I)
@@ -69,25 +74,37 @@ def _first_line(text):
 
 
 def _redact(text):
-    return _TOKENS.sub("[redacted]", str(text))
+    text = _USERINFO.sub(r"\1[redacted]@", str(text))
+    return _TOKENS.sub("[redacted]", text)
 
 
 def _looks_network(text):
     return bool(_NETWORK.search(text))
 
 
-def _run(command, repo=None):
+def _run(command, repo=None, timeout=None, env=None):
     """Run a read-only command and return (code, stdout, stderr), with code None if it is missing."""
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1"}
+    settings = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1",
+                **(env or {})}
     try:
         result = subprocess.run(
             command, cwd=repo, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-            errors="replace", env=env)
+            errors="replace", env=settings, timeout=timeout)
     except FileNotFoundError:
         return None, "", ""
+    except subprocess.TimeoutExpired:
+        return 124, "", f"timed out after {timeout} seconds"
     except OSError as error:
         return None, "", str(error)
     return result.returncode, result.stdout, result.stderr
+
+
+def _push_env():
+    env = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+    ssh = env.get("GIT_SSH_COMMAND") or os.environ.get("GIT_SSH_COMMAND") or "ssh"
+    if "BatchMode" not in ssh:
+        env["GIT_SSH_COMMAND"] = ssh + " -o BatchMode=yes"
+    return env
 
 
 def _python_version():
@@ -121,7 +138,7 @@ def check_git_identity(repo, git_ok):
     if not email:
         missing.append("user.email")
     if not missing:
-        return _ok("git-identity", f"{name} <{email}>")
+        return _ok("git-identity", "user.name and user.email are set")
     fixes = []
     if not name:
         fixes.append('git config --global user.name "NAME"')
@@ -167,24 +184,50 @@ def check_gh_login(gh_ok):
     return _ok("gh-login", f"logged in as {name}"), name
 
 
-def check_git_credentials(repo, git_ok, gh_ok, login_ok):
+def check_git_credentials(repo, git_ok):
     if not git_ok:
         return _skipped("git-credentials", "cannot check: git is not usable")
-    if not gh_ok:
-        return _skipped("git-credentials", "cannot check: gh is not installed")
-    if not login_ok:
-        return _skipped("git-credentials", "cannot check: gh is not logged in")
+    code, out, err = _run(["git", "-C", str(repo), "remote", "get-url", "origin"])
+    if code is None:
+        return _skipped("git-credentials", "cannot check: git is not usable")
+    if code != 0:
+        return _failed("git-credentials", "this clone has no origin remote",
+                       "run `workq check-setup` in a clone of the repo with an origin remote")
+    url = _first_line(out)
+    https = url.lower().startswith("https://")
+    env = _push_env()
+    code, out, err = _run(["git", "-C", str(repo), "ls-remote", "origin", "HEAD"],
+                          timeout=PUSH_TIMEOUT, env=env)
+    if code != 0:
+        message = _redact(_first_line(err) or _first_line(out) or "unknown error")
+        if code == 124 or _looks_network(message):
+            fix = NETWORK_FIX
+        elif https:
+            fix = CREDENTIALS_FIX
+        else:
+            fix = PUSH_FIX
+        return _failed("git-credentials", f"cannot reach origin: {message}", fix)
+    commits = [line.split()[0] for line in out.splitlines() if line.strip()]
+    commit = commits[0] if commits else ""
+    if commit and _run(["git", "-C", str(repo), "cat-file", "-e", f"{commit}^{{commit}}"])[0] != 0:
+        commit = ""
+    if not commit:
+        code, out, _ = _run(["git", "-C", str(repo), "rev-parse", "--verify", "HEAD"])
+        commit = out.strip() if code == 0 else ""
+    if not commit:
+        return _failed("git-credentials", "origin has no commit to test a push with",
+                       "ask the maintainer to push the repository's initial commit")
+    branch = f"refs/heads/workq-check-setup-{secrets.token_hex(8)}"
     code, out, err = _run(
-        ["git", "-C", str(repo), "config", "--get-all", "credential.https://github.com.helper"])
-    if code not in (0, 1):
-        return _failed("git-credentials",
-                       f"git config failed: {_redact(_first_line(err)) or 'unknown error'}",
-                       CREDENTIALS_FIX)
-    helpers = [line.strip() for line in out.splitlines() if line.strip()]
-    configured = any(re.search(r"\bgh\b.*auth\s+git-credential", helper) for helper in helpers)
-    if not configured:
-        return _failed("git-credentials", "Git is not set to use gh's login", CREDENTIALS_FIX)
-    return _ok("git-credentials", "Git uses gh auth git-credential")
+        ["git", "-C", str(repo), "push", "--dry-run", "origin", f"{commit}:{branch}"],
+        timeout=PUSH_TIMEOUT, env=env)
+    if code == 0:
+        return _ok("git-credentials", "Git can push to origin")
+    message = _redact(_first_line(err) or _first_line(out) or "unknown error")
+    if code == 124 or _looks_network(message):
+        return _failed("git-credentials", f"cannot push to origin: {message}", NETWORK_FIX)
+    fix = CREDENTIALS_FIX if https else PUSH_FIX
+    return _failed("git-credentials", f"cannot push to origin: {message}", fix)
 
 
 def check_write_access(repo, git_ok, gh_ok, login_ok, login_name):
@@ -253,7 +296,7 @@ def check_setup(repo="."):
         check_python(),
         gh,
         gh_login,
-        check_git_credentials(repo, git_ok, gh_ok, gh_login.ok),
+        check_git_credentials(repo, git_ok),
         check_write_access(repo, git_ok, gh_ok, gh_login.ok, login_name),
         check_workq_repo(repo, git_ok),
     ]

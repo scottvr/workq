@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 from tests import test_choosing
-from tests.repos import git, link_script
+from tests.repos import git, link_program
 from workq import checking
 
 FAKE_GH = f"""#!{sys.executable} -IS
@@ -39,6 +39,37 @@ else:
     sys.exit("unexpected gh call: " + repr(args))
 """
 
+FAKE_GIT = f"""#!{sys.executable} -IS
+import json, os, subprocess, sys
+REAL = __REAL__
+LOG = __LOG__
+OLD_VERSION = __OLD_VERSION__
+LS_REMOTE_ERROR = __LS_REMOTE_ERROR__
+PUSH_CODE = __PUSH_CODE__
+PUSH_ERROR = __PUSH_ERROR__
+args = sys.argv[1:]
+if args == ["--version"] and OLD_VERSION:
+    print("git version 2.28.0")
+    sys.exit(0)
+if "ls-remote" in args:
+    if LS_REMOTE_ERROR:
+        sys.stderr.write(LS_REMOTE_ERROR + "\\n")
+        sys.exit(128)
+    print("0123456789abcdef0123456789abcdef01234567\\tHEAD")
+    sys.exit(0)
+if "push" in args:
+    with open(LOG, "a", encoding="utf-8", newline="\\n") as log:
+        log.write(json.dumps({{
+            "args": args,
+            "prompt": os.environ.get("GIT_TERMINAL_PROMPT"),
+            "ssh": os.environ.get("GIT_SSH_COMMAND", ""),
+        }}) + "\\n")
+    if PUSH_ERROR:
+        sys.stderr.write(PUSH_ERROR + "\\n")
+    sys.exit(PUSH_CODE)
+sys.exit(subprocess.run([REAL, *args]).returncode)
+"""
+
 NAMES = ["git", "git-identity", "python", "gh", "gh-login", "git-credentials",
          "write-access", "workq-repo"]
 
@@ -52,15 +83,28 @@ class CheckSetupTest(test_choosing.ChoosingTest):
         home.start()
         self.addCleanup(home.stop)
         self.real_git = shutil.which("git")
-        link_script(self.bin / "gh", FAKE_GH)
+        link_program(self.bin / "gh", FAKE_GH)
         self.gh_state()
-        git(self.repo, "config", "--local", "credential.https://github.com.helper",
-            "!/usr/bin/gh auth git-credential")
 
     def gh_state(self, **changes):
         state = {"logged_in": True, "login_name": "alice", "push": True}
         state.update(changes)
         (self.bin / "gh-state.json").write_text(json.dumps(state))
+
+    def fake_git(self, name, *, old_version=False, ls_remote_error="", push_code=0,
+                 push_error=""):
+        directory = self.root / name
+        directory.mkdir()
+        log = directory / "calls.jsonl"
+        source = (FAKE_GIT
+                  .replace("__REAL__", repr(self.real_git))
+                  .replace("__LOG__", repr(str(log)))
+                  .replace("__OLD_VERSION__", repr(old_version))
+                  .replace("__LS_REMOTE_ERROR__", repr(ls_remote_error))
+                  .replace("__PUSH_CODE__", repr(push_code))
+                  .replace("__PUSH_ERROR__", repr(push_error)))
+        link_program(directory / "git", source)
+        return directory, log
 
     def run_setup(self, *options, env=None, cwd=None):
         before = dict(os.environ)
@@ -94,6 +138,7 @@ class CheckSetupTest(test_choosing.ChoosingTest):
         self.assertEqual(len(lines), len(NAMES))
         self.assertTrue(all(line.startswith("ok   ") for line in lines), lines)
         self.assertEqual([line.split(":")[0].split()[1] for line in lines], NAMES)
+        self.assertNotIn("alice@example.invalid", out)
         code, out, err = self.run_setup("--json")
         self.assertEqual((code, err), (0, ""))
         data = json.loads(out)
@@ -102,7 +147,8 @@ class CheckSetupTest(test_choosing.ChoosingTest):
         self.assertEqual([item["name"] for item in checks], NAMES)
         for item in checks:
             self.assertEqual((item["status"], item["fix"]), ("ok", None))
-            self.assertIn(item["detail"], out)
+            self.assertIn(item["detail"], line_for(lines, item["name"]))
+        self.assertNotIn("alice@example.invalid", json.dumps(data))
 
     def test_git_missing_fails_and_skips_what_depends_on_it(self):
         code, checks = self.checks(env={"PATH": str(self.bin)})
@@ -114,17 +160,7 @@ class CheckSetupTest(test_choosing.ChoosingTest):
         self.assertIn("cannot check: git is not usable", checks["git-identity"]["detail"])
 
     def test_an_old_git_fails_and_skips_what_depends_on_it(self):
-        old = self.root / "old-git"
-        old.mkdir()
-        script = old / "git"
-        script.write_text(f"""#!/bin/sh
-if [ "$#" -eq 1 ] && [ "$1" = "--version" ]; then
-  echo "git version 2.28.0"
-  exit 0
-fi
-exec {self.real_git} "$@"
-""")
-        script.chmod(0o755)
+        old, _ = self.fake_git("old-git", old_version=True)
         code, checks = self.checks(env={"PATH": f"{old}{os.pathsep}{self.bin}"})
         self.assertEqual(code, 1)
         self.assert_only(checks, {"git": "failed", "git-identity": "skipped",
@@ -152,13 +188,11 @@ exec {self.real_git} "$@"
         self.assertEqual(checks["python"]["fix"], checking.PYTHON_FIX)
 
     def test_missing_gh_fails_and_skips_what_depends_on_it(self):
-        only_git = self.root / "only-git"
-        only_git.mkdir()
-        (only_git / "git").symlink_to(self.real_git)
+        only_git, _ = self.fake_git("only-git")
         code, checks = self.checks(env={"PATH": str(only_git)})
         self.assertEqual(code, 1)
         self.assert_only(checks, {"gh": "failed", "gh-login": "skipped",
-                                  "git-credentials": "skipped", "write-access": "skipped"})
+                                  "write-access": "skipped"})
         self.assertEqual(checks["gh"]["fix"], checking.GH_FIX)
         self.assertIn("cannot check: gh is not installed", checks["gh-login"]["detail"])
 
@@ -166,18 +200,9 @@ exec {self.real_git} "$@"
         self.gh_state(logged_in=False)
         code, checks = self.checks()
         self.assertEqual(code, 1)
-        self.assert_only(checks, {"gh-login": "failed", "git-credentials": "skipped",
-                                  "write-access": "skipped"})
+        self.assert_only(checks, {"gh-login": "failed", "write-access": "skipped"})
         self.assertIn("not logged in", checks["gh-login"]["detail"])
         self.assertEqual(checks["gh-login"]["fix"], checking.LOGIN_FIX)
-
-    def test_missing_git_credential_setup_fails_by_itself(self):
-        git(self.repo, "config", "--local", "--replace-all",
-            "credential.https://github.com.helper", "store")
-        code, checks = self.checks()
-        self.assertEqual(code, 1)
-        self.assert_only(checks, {"git-credentials": "failed"})
-        self.assertEqual(checks["git-credentials"]["fix"], checking.CREDENTIALS_FIX)
 
     def test_missing_write_access_fails_by_itself(self):
         self.gh_state(push=False)
@@ -216,27 +241,67 @@ exec {self.real_git} "$@"
 
     def test_no_network_is_reported_without_stopping_the_other_checks(self):
         self.gh_state(network=True)
-        net = self.root / "no-network-git"
-        net.mkdir()
-        script = net / "git"
-        script.write_text(f"""#!/bin/sh
-for arg in "$@"; do
-  if [ "$arg" = "ls-remote" ]; then
-    echo "fatal: unable to access 'https://github.com/lead/project.git/': Could not resolve host: github.com" >&2
-    exit 128
-  fi
-done
-exec {self.real_git} "$@"
-""")
-        script.chmod(0o755)
+        net, _ = self.fake_git(
+            "no-network-git",
+            ls_remote_error="fatal: unable to access 'https://github.com/lead/project.git/': "
+                            "Could not resolve host: github.com")
         code, checks = self.checks(env={"PATH": f"{net}{os.pathsep}{self.bin}"})
         self.assertEqual(code, 1)
-        self.assert_only(checks, {"gh-login": "failed", "git-credentials": "skipped",
+        self.assert_only(checks, {"gh-login": "failed", "git-credentials": "failed",
                                   "write-access": "skipped", "workq-repo": "failed"})
         self.assertIn("cannot reach GitHub", checks["gh-login"]["detail"])
         self.assertEqual(checks["gh-login"]["fix"], checking.NETWORK_FIX)
+        self.assertIn("cannot reach origin", checks["git-credentials"]["detail"])
+        self.assertEqual(checks["git-credentials"]["fix"], checking.NETWORK_FIX)
         self.assertIn("cannot reach origin", checks["workq-repo"]["detail"])
         self.assertEqual(checks["workq-repo"]["fix"], checking.NETWORK_FIX)
+
+    def test_ssh_remote_can_push_without_gh_credential_helper(self):
+        git(self.repo, "remote", "set-url", "origin", "git@github.com:lead/project.git")
+        standin, log = self.fake_git("ssh-git")
+        code, checks = self.checks(env={"PATH": f"{standin}{os.pathsep}{self.bin}"})
+        self.assertEqual(code, 0)
+        self.assert_only(checks, {})
+        self.assertEqual(checks["git-credentials"]["detail"], "Git can push to origin")
+        [call] = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+        self.assertIn("--dry-run", call["args"])
+        self.assertIn("origin", call["args"])
+        self.assertTrue(any(":refs/heads/workq-check-setup-" in arg
+                            for arg in call["args"]), call["args"])
+        self.assertEqual(call["prompt"], "0")
+        self.assertIn("BatchMode=yes", call["ssh"])
+
+    def test_another_credential_helper_passes_for_https(self):
+        git(self.repo, "remote", "set-url", "origin", "https://github.com/lead/project.git")
+        git(self.repo, "config", "--local", "credential.https://github.com.helper", "store")
+        standin, log = self.fake_git("https-git")
+        code, checks = self.checks(env={"PATH": f"{standin}{os.pathsep}{self.bin}"})
+        self.assertEqual(code, 0)
+        self.assert_only(checks, {})
+        self.assertEqual(checks["git-credentials"]["detail"], "Git can push to origin")
+        self.assertTrue(log.exists())
+
+    def test_a_refused_https_push_suggests_gh_auth_setup_git(self):
+        git(self.repo, "remote", "set-url", "origin", "https://github.com/lead/project.git")
+        standin, _ = self.fake_git(
+            "refused-https", push_code=1,
+            push_error="remote: Permission to lead/project.git denied to alice.")
+        code, checks = self.checks(env={"PATH": f"{standin}{os.pathsep}{self.bin}"})
+        self.assertEqual(code, 1)
+        self.assert_only(checks, {"git-credentials": "failed"})
+        self.assertIn("denied to alice", checks["git-credentials"]["detail"])
+        self.assertEqual(checks["git-credentials"]["fix"], checking.CREDENTIALS_FIX)
+
+    def test_a_refused_ssh_push_does_not_suggest_gh_auth_setup_git(self):
+        git(self.repo, "remote", "set-url", "origin", "git@github.com:lead/project.git")
+        standin, _ = self.fake_git(
+            "refused-ssh", push_code=1, push_error="Permission denied (publickey).")
+        code, checks = self.checks(env={"PATH": f"{standin}{os.pathsep}{self.bin}"})
+        self.assertEqual(code, 1)
+        self.assert_only(checks, {"git-credentials": "failed"})
+        self.assertIn("Permission denied", checks["git-credentials"]["detail"])
+        self.assertEqual(checks["git-credentials"]["fix"], checking.PUSH_FIX)
+        self.assertNotIn("gh auth setup-git", checks["git-credentials"]["fix"])
 
     def test_a_token_in_an_error_is_never_printed(self):
         token = "gho_abcdefghijklmnopqrstuvwxyz12345"
@@ -262,6 +327,10 @@ exec {self.real_git} "$@"
             git(self.remote, "for-each-ref"),
         )
         self.assertEqual(after, before)
+
+
+def line_for(lines, name):
+    return next(line for line in lines if f" {name}:" in line)
 
 
 if __name__ == "__main__":
