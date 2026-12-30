@@ -1,0 +1,17 @@
+{
+  "task": "wq-88b8dddd",
+  "state": "claimed",
+  "heading": [
+    "Project"
+  ],
+  "text": "(worker-version) Show which version of workq a worker runs. `workq --version` prints the commit as well, such as `workq 0.0.1+85d1a6d`, with `.dirty` at the end if tracked files in the copy were changed. In a clone the commit comes from Git, and in an installed copy from the installer's `direct_url.json`, which `workq/updating.py` already reads. If neither is there, it prints `0.0.1+unknown` and never fails. `workq claim`, `renew`, `submit`, `pause` and `release` write that string to the claim record when a worker changes its own claim, but not when the maintainer changes it. An older workq copies fields it does not know, even into a new attempt by another worker, so the record must also say which attempt the version belongs to, and a version of another attempt counts as unknown. `workq status` and `workq show` print it beside the worker, with \"behind main\" if the clone knows that commit and it lacks commits of the remote's default branch that change files in `workq/`, or \"not reported\" if there is none. `--json` has it too. A record without a version stays valid. Finding the version starts Git at most twice for each command and uses no network. Describe the field in `docs/CLAIMS.md`, `docs/BOOTSTRAP.md` and `workq-v0.md`, and have workers put the output of `workq --version` in their report.",
+  "base": "e71e293af642b5ae0efe5eb724f417043d634059",
+  "worker": "pi-jmasseo-2",
+  "attempt": "at-3027833d",
+  "branch": "workq/wq-88b8dddd/at-3027833d",
+  "expires_at": "2026-12-30T04:27:14Z",
+  "deadline": "2026-12-30T07:27:14Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/faster-tests"
+}
