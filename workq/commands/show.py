@@ -5,6 +5,7 @@ import math
 import re
 import sys
 
+from workq import versioning
 from workq.claims import TIME_FORMAT, Queue
 from workq.commands import reporting_errors
 from workq.github import PullRequests
@@ -62,8 +63,9 @@ def _show_list(listing):
     if not listing.tasks:
         print("no finished tasks")
     for task in listing.tasks:
+        worker = f"{task.worker or 'worker unknown'} {versioning.version_text(task.version)}"
         print(f"{_date(task.merged_at)}  {_pr(task.pr):10}  {task.id or 'no ID':11}  "
-              f"{task.worker or 'worker unknown'}  {shorten(task.text)}")
+              f"{worker}  {shorten(task.text)}")
 
 
 def _show_table(listing):
@@ -72,7 +74,9 @@ def _show_table(listing):
         return
     print_table(("MERGED", "PR", "ID", "WORKER", "TASK"),
                 [(f"{task.merged_at:%Y-%m-%d}" if task.merged_at else "-", task.pr or "-",
-                  task.id or "-", task.worker or "-", shorten(task.text, math.inf))
+                  task.id or "-",
+                  f"{task.worker or '-'} {versioning.version_text(task.version)}",
+                  shorten(task.text, math.inf))
                  for task in listing.tasks], cut=("TASK",))
 
 
@@ -82,7 +86,8 @@ def _show_task(task):
         print(f"  {task.reason}")
     if task.finished:
         done = task.finished
-        print(f"  {_pr(done.pr)}, {_date(done.merged_at)}, {done.worker or 'worker unknown'}")
+        print(f"  {_pr(done.pr)}, {_date(done.merged_at)}, {done.worker or 'worker unknown'} "
+              f"{versioning.version_text(done.version)}")
     if task.box:
         print(f"  box: {task.box.file} line {task.box.task.line} on {task.box.branch}")
     else:
@@ -104,7 +109,8 @@ def _show_task(task):
 
 def _show_attempt(attempt):
     claim, pull = attempt.claim, attempt.pull
-    print(f"\n  {attempt.id} by {claim.worker if claim else 'an unknown worker'}")
+    version = versioning.version_text(versioning.reported_version(claim))
+    print(f"\n  {attempt.id} by {claim.worker if claim else 'an unknown worker'} {version}")
     if claim:
         print(f"    claimed: {attempt.claimed_at.strftime(TIME_FORMAT)}")
         changed = attempt.changed_at.strftime(TIME_FORMAT)

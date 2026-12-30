@@ -98,6 +98,8 @@ class Claim:
     pr: int | None = None
     reason: str | None = None
     target: str | None = None  # None in records written before there were targets
+    worker_version: str | None = None  # the workq version reported by the worker
+    version_attempt: str | None = None  # the attempt that version belongs to
     unknown: dict = field(default_factory=dict, hash=False)  # fields this version does not know
 
     def expired(self, now=None):
@@ -145,7 +147,7 @@ class Claim:
 
 
 _FIELDS = tuple(field.name for field in fields(Claim) if field.name != "unknown")
-_ADDED = ("deadline", "target")  # fields that older records lack
+_ADDED = ("deadline", "target", "worker_version", "version_attempt")  # fields older records lack
 
 
 @dataclass(frozen=True)
@@ -337,7 +339,7 @@ class Queue:
 
     def claim(self, snapshot, heading, text, base, worker, *, task=None, lease=DEFAULT_LEASE,
               deadline=DEFAULT_DEADLINE, take_expired=False, target=None, now=None,
-              change_config=None):
+              change_config=None, worker_version=None):
         """Claim a task as a new attempt, on the strength of what `snapshot` showed.
 
         `heading`, `text` and `base` are the task's locator. Pass `task` if its box carries an ID.
@@ -370,6 +372,8 @@ class Queue:
         claim = Claim(task=task, state="claimed", heading=tuple(heading), text=text, base=base,
                       worker=worker, attempt=attempt, branch=f"workq/{task}/{attempt}",
                       expires_at=now + min(lease, deadline), deadline=now + deadline, target=target,
+                      worker_version=worker_version,
+                      version_attempt=attempt if worker_version is not None else None,
                       unknown=held.unknown if held is not None else {})
         extra = {}
         if change_config is not None:
@@ -383,7 +387,7 @@ class Queue:
             return self._publish(snapshot, claim, message, extra)
         return self._publish(snapshot, claim, message)
 
-    def renew(self, task, attempt, *, lease=DEFAULT_LEASE, now=None):
+    def renew(self, task, attempt, *, lease=DEFAULT_LEASE, now=None, worker_version=None):
         """Extend a lease from now, but not past the attempt's deadline, which never moves.
 
         An expired lease can be renewed if nobody has retaken the task. Raises DeadlinePassed once
@@ -397,24 +401,30 @@ class Queue:
                 raise DeadlinePassed(f"{attempt} had until {claim.deadline.strftime(TIME_FORMAT)} "
                                      f"to finish {task}")
             expires_at = min(expires_at, claim.deadline)
-        return self._publish(snapshot, replace(claim, expires_at=expires_at),
+        changes = {"expires_at": expires_at}
+        if worker_version is not None:
+            changes.update(worker_version=worker_version, version_attempt=claim.attempt)
+        return self._publish(snapshot, replace(claim, **changes),
                              f"Renew {task} for {claim.worker} ({claim.attempt})")
 
-    def submit(self, task, attempt, pr):
+    def submit(self, task, attempt, pr, *, worker_version=None):
         """Record the pull request that delivers the task, even if the deadline has passed."""
         if type(pr) is not int or pr < 1:
             raise ValueError(f"not a pull request number: {pr!r}")
         snapshot, claim = self._held(task, attempt)
-        return self._publish(snapshot, replace(claim, state="submitted", pr=pr, reason=None),
+        changes = {"state": "submitted", "pr": pr, "reason": None}
+        if worker_version is not None:
+            changes.update(worker_version=worker_version, version_attempt=claim.attempt)
+        return self._publish(snapshot, replace(claim, **changes),
                              f"Submit {task} as PR {pr} ({claim.attempt})")
 
-    def pause(self, task, attempt, reason):
+    def pause(self, task, attempt, reason, *, worker_version=None):
         """Stop a task until the maintainer releases it. `attempt` may be MAINTAINER."""
-        return self._stop(task, attempt, "paused", reason)
+        return self._stop(task, attempt, "paused", reason, worker_version)
 
-    def release(self, task, attempt, reason):
+    def release(self, task, attempt, reason, *, worker_version=None):
         """Make a task free for anyone. `attempt` may be MAINTAINER."""
-        return self._stop(task, attempt, "released", reason)
+        return self._stop(task, attempt, "released", reason, worker_version)
 
     def reject(self, task, attempt, pr, reason, *, pause=False):
         """Release or pause a task whose submitted result, `pr`, the maintainer turned down.
@@ -429,12 +439,17 @@ class Queue:
                            "its record was not changed")
         return self._stopped(snapshot, claim, "paused" if pause else "released", reason)
 
-    def _stop(self, task, attempt, state, reason):
-        return self._stopped(*self._held(task, attempt), state, reason)
+    def _stop(self, task, attempt, state, reason, worker_version=None):
+        if attempt is MAINTAINER:
+            worker_version = None
+        return self._stopped(*self._held(task, attempt), state, reason, worker_version)
 
-    def _stopped(self, snapshot, claim, state, reason):
+    def _stopped(self, snapshot, claim, state, reason, worker_version=None):
         verb = {"paused": "Pause", "released": "Release"}[state]
-        return self._publish(snapshot, replace(claim, state=state, reason=reason),
+        changes = {"state": state, "reason": reason}
+        if worker_version is not None:
+            changes.update(worker_version=worker_version, version_attempt=claim.attempt)
+        return self._publish(snapshot, replace(claim, **changes),
                              f"{verb} {claim.task} ({claim.attempt})")
 
     def _held(self, task, attempt):
