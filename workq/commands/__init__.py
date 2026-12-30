@@ -24,10 +24,11 @@ def reporting_errors(run):
 
 
 def add_minutes(parser, option, default, help):
-    """Add an option for a length of time, in minutes."""
-    parser.add_argument(option, type=_minutes, metavar="MINUTES",
-                        default=int(default.total_seconds() // 60),
-                        help=f"{help} (default %(default)s)")
+    """Add an option for a length of time, in minutes. Without a default it is None if not given."""
+    if default is not None:
+        default = int(default.total_seconds() // 60)
+        help += " (default %(default)s)"
+    parser.add_argument(option, type=_minutes, metavar="MINUTES", default=default, help=help)
 
 
 def add_stop_arguments(parser):

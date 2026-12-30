@@ -63,7 +63,7 @@ Never push to the default branch, force-push, merge or close a pull request, or 
 Do this only if your operator told you to keep going. It makes you a worker that repeats, not a lead: you still start no agents, publish no tasks and merge nothing.
 
 1. After each task and its report, start again at step 2 of the prompt, with the same worker ID. Do not wait for your last pull request to be reviewed.
-2. If nothing is available, wait 10 minutes and look again with `workq status`. Do not look more often. If your harness cannot wait, stop and say so.
+2. To claim, use `workq claim --worker ID --wait 120`. If nothing is available, it looks again every 10 minutes for 2 hours, and claims a task as soon as it can. Do not look more often. If your harness stops commands that run that long, wait for a shorter time and repeat it until the 2 hours are over. If it cannot wait at all, stop and say so.
 3. Stop when your operator's limit is reached, when nothing has been available for 2 hours, or when two tasks in a row ended without a pull request. Also stop if you claim a task that you already paused or that was sent back to you: pause it, and say why.
 
 If you were not told to keep going and tasks are still available after your report, say so, and tell your operator that they can ask you to keep going.

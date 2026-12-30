@@ -150,6 +150,8 @@ A worker holds one task at a time. Before choosing, look for a record that is `c
 
 `workq claim TASK` claims one particular task instead of choosing at random. `TASK` is the task's ID, its name in parentheses, or the start of its text, as long as exactly one unchecked box on the target branch matches. If none matches, several match, or the matching task is not eligible, the command gives the reason, claims nothing else, and exits as it does when nothing is eligible. After a lost race it tries that task again only if it is still free. If the worker already holds a different task, the command says which one and changes nothing. A lead can use this with `--worker` to reserve a task for somebody.
 
+`workq claim --wait MINUTES`, with or without `TASK`, applies the same rules again every 10 minutes, or as often as `--every MINUTES` says, until it has claimed a task or the time is up. While it waits, it also keeps trying if the remote or GitHub cannot be reached. It stops at once if waiting cannot help: the remote refuses the push, a record cannot be read, or the worker holds a different task than `TASK`. After Ctrl-C it prints the record if it had just claimed a task, and the worker then holds that task.
+
 Every eligible task can be worked on by itself, in any order. A task that depends on another says so, as described under [Tasks that need other tasks](#tasks-that-need-other-tasks), and is not eligible until that one is finished. A box is any list item GitHub would show with a checkbox. The boxes to choose from are those of tasks, never [steps](#tasks-and-steps). Ignore boxes inside code, HTML comments and block quotes.
 
 1. A checked box is finished.
