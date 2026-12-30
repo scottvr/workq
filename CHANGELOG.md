@@ -10,7 +10,8 @@ The first numbered release. Everything before it was called 0.0.1.
 - **For the lead:** `init`, `publish`, `hold`, `sprint`, `review`, `reject` and `tidy`.
 - **Overview:** `status`, `show`, `summary` and `watch`.
 - **Setup:** `check-setup` finds what is missing on a machine. workq says when a copy is behind, and now gives people who installed it with pip the command for pip.
+- **Versions:** `workq --version` names the commit too, such as `0.2.0+85d1a6d`. A claim records the version its worker runs, and `status` shows it, with "behind main" if the worker should update.
 - **Costs:** `prices`, `ledger` and `check-backend`, for calls to Anthropic and to services with an OpenAI-compatible API.
 - **Not there yet:** `workq worker`, which will run workers without an agent to start them.
 
-Claim format: as described in [docs/CLAIMS.md](docs/CLAIMS.md). Records made by earlier copies stay valid.
+Claim format: two new fields, `worker_version` and `version_attempt`, described in [docs/CLAIMS.md](docs/CLAIMS.md). Records made by earlier copies stay valid, and earlier copies keep the new fields.
