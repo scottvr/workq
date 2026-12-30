@@ -48,12 +48,14 @@ class LostRace(ClaimsError):
     """Somebody else changed the queue first. Load it again and decide again.
 
     When a new claim loses a race, `task`, `task_id` and `same_task` say which task was lost and
-    whether it is being tried again.
+    whether it is being tried again. `choose_another` is false when the worker named that task and
+    will not fall back to a different one.
     """
 
     task = None
     task_id = None
     same_task = None
+    choose_another = True
 
 
 class NotAvailable(ClaimsError):

@@ -11,11 +11,17 @@ NOTHING_ELIGIBLE = 3
 
 def register(subparsers):
     parser = subparsers.add_parser(
-        "claim", help="take an eligible task at random",
-        description="Claim an eligible task at random and print its record as JSON. Run it in a "
-                    "clone of the repo. If you already hold a task, renew that claim if its "
-                    "deadline allows and print it, instead of taking another. If nothing is "
-                    f"eligible, say why and exit with status {NOTHING_ELIGIBLE}.")
+        "claim", help="take an eligible task, at random or by name",
+        description="Claim an eligible task and print its record as JSON. Run it in a clone of "
+                    "the repo. Without TASK, choose at random. With TASK, claim the one unchecked "
+                    "task whose ID, name in parentheses, or the start of its text matches it, as "
+                    "long as only one does. If you already hold a task, renew that claim if its "
+                    "deadline allows and print it, instead of taking another; a named claim for a "
+                    "different task is refused without changing anything. If the task cannot be "
+                    f"claimed or nothing is eligible, say why and exit with status "
+                    f"{NOTHING_ELIGIBLE}.")
+    parser.add_argument("task", nargs="?", type=text, metavar="TASK",
+                        help="the task ID, its name in parentheses, or the start of its text")
     parser.add_argument("--worker", required=True, type=text, metavar="ID",
                         help="your worker ID, unique among all workers")
     add_minutes(parser, "--lease", claims.DEFAULT_LEASE, "how long the claim lasts unless renewed")
@@ -26,16 +32,26 @@ def register(subparsers):
 
 @reporting_errors
 def run(args):
+    refused = False
+
+    def note_refused(message):
+        nonlocal refused
+        refused = True
+        _note(message)
+
     found, claim = choosing.claim_task(
-        ".", args.worker, lease=timedelta(minutes=args.lease),
+        ".", args.worker, task=args.task, lease=timedelta(minutes=args.lease),
         deadline=timedelta(minutes=args.deadline),
         on_lost_race=_note_lost_race,
-        on_held=_note_held)
+        on_held=_note_held,
+        on_refused=note_refused)
     for problem in found.problems if found else ():
         _note(f"for the maintainer: {problem}")
     if claim:
         print(claim.to_json(), end="")
         return 0
+    if refused:
+        return NOTHING_ELIGIBLE
     if found.target is None:
         _note(f"nothing to claim: the target in {claims.CONFIG} is null, so no work is offered")
     elif not found.refused:
@@ -54,7 +70,12 @@ def _note_lost_race(error):
     lost = _short(error.task)
     if error.task_id:
         lost = f"{error.task_id} {lost}"
-    action = "trying again with the same task" if error.same_task else "choosing another task"
+    if error.same_task:
+        action = "trying again with the same task"
+    elif error.choose_another:
+        action = "choosing another task"
+    else:
+        action = "not trying again"
     _note(f"lost a race for {lost}; {action}")
 
 

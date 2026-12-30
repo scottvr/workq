@@ -81,8 +81,7 @@ class Task:
     @property
     def name(self):
         """The name in parentheses at the start of its text, or None."""
-        name = _NAME.match(self.text)
-        return name and name.group(1)
+        return task_name(self.text)
 
     def unchecked(self):
         """Return the steps that are not finished."""
@@ -192,6 +191,12 @@ class _Box:
 def parse_tasks(source):
     """Return every task in `source`, in document order."""
     return [task for task, _ in _read(source)]
+
+
+def task_name(text):
+    """Return the name in parentheses at the start of `text`, or None."""
+    name = _NAME.match(text)
+    return name and name.group(1)
 
 
 def shorten(text, limit=60):

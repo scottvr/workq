@@ -442,6 +442,120 @@ class ClaimCommandTest(ChoosingTest):
         self.assertIn("no unchecked boxes", err)
 
 
+class ChosenTaskTest(ChoosingTest):
+    def test_a_task_can_be_named_by_id_name_or_start_of_text(self):
+        self.tasks("- [ ] First. <!-- workq:wq-0000000a -->", "- [ ] (reader) Read.",
+                   "- [ ] (writer) Write.", "- [ ] Alpha task.", "- [ ] Beta task.")
+        cases = (
+            ("alice", "wq-0000000a", "wq-0000000a", "First."),
+            ("bob", "reader", None, "(reader) Read."),
+            ("carol", "(writer)", None, "(writer) Write."),
+            ("dave", "Alpha", None, "Alpha task."),
+        )
+        for worker, query, task_id, text in cases:
+            with self.subTest(query):
+                status, out, err = self.workq("claim", query, "--worker", worker)
+                self.assertEqual((status, err), (0, ""))
+                claim = json.loads(out)
+                self.assertEqual(claim["text"], text)
+                self.assertEqual(claim["worker"], worker)
+                if task_id is not None:
+                    self.assertEqual(claim["task"], task_id)
+        self.assertEqual(len(self.queue.load().claims), len(cases))
+
+    def test_a_task_can_be_named_by_an_id_only_in_its_record(self):
+        self.tasks("- [ ] Recorded.", "- [ ] Other.")
+        old = self.hold("Recorded.")
+        self.write(old, state="released", reason="Not now.")
+        status, out, err = self.workq("claim", old.task, "--worker", "alice")
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual((json.loads(out)["task"], json.loads(out)["text"]),
+                         (old.task, "Recorded."))
+
+    def test_no_match_claims_nothing(self):
+        self.tasks("- [x] Done.", "- [ ] Only.")
+        before = self.tip()
+        for query in ("missing", "Done"):
+            with self.subTest(query):
+                status, out, err = self.workq("claim", query, "--worker", "alice")
+                self.assertEqual((status, out), (3, ""))
+                self.assertIn(f"no unchecked task matches {query!r}", err)
+                self.assertEqual(self.tip(), before)
+
+    def test_several_matches_claim_nothing(self):
+        self.tasks("- [ ] Twin.", "- [ ] Twin.", "- [ ] Alpha one.", "- [ ] Alpha two.")
+        before = self.tip()
+        for query in ("Twin", "Alpha"):
+            with self.subTest(query):
+                status, out, err = self.workq("claim", query, "--worker", "alice")
+                self.assertEqual((status, out), (3, ""))
+                self.assertIn(f"several unchecked tasks match {query!r}", err)
+                self.assertEqual(self.tip(), before)
+
+    def test_a_task_that_cannot_be_claimed_gives_its_reason(self):
+        self.tasks("- [ ] Submitted.", "- [ ] Other.")
+        self.write(self.hold("Submitted."), state="submitted", pr=12)
+        before = self.tip()
+        status, out, err = self.workq("claim", "Submitted", "--worker", "alice")
+        self.assertEqual((status, out), (3, ""))
+        self.assertIn("Submitted.", err)
+        self.assertIn("submitted as PR 12", err)
+        self.assertEqual(self.tip(), before)
+
+    def race_named(self, rival, query, *boxes):
+        """Claim `query` as alice while `rival` changes the queue just before her push."""
+        self.tasks(*(boxes or ("- [ ] Wanted task.", "- [ ] Other task.")))
+        publish, pending = Queue._publish, [rival]
+
+        def interrupted(queue, snapshot, claim, message):
+            if pending and claim.worker == "alice":
+                pending.pop()()
+            return publish(queue, snapshot, claim, message)
+
+        with mock.patch.object(Queue, "_publish", interrupted):
+            return self.workq("claim", query, "--worker", "alice")
+
+    def test_after_a_lost_race_it_retries_the_named_task_if_still_free(self):
+        status, out, err = self.race_named(lambda: self.hold("Other task."), "Wanted task.")
+        self.assertEqual((status, json.loads(out)["text"]), (0, "Wanted task."))
+        self.assertIn("lost a race for 'Wanted task.'; trying again with the same task", err)
+        claims = self.queue.load().claims.values()
+        self.assertEqual(sum(claim.worker == "alice" for claim in claims), 1)
+
+    def test_after_a_lost_race_it_does_not_choose_another_for_a_named_task(self):
+        status, out, err = self.race_named(lambda: self.hold("Wanted task."), "Wanted task.")
+        self.assertEqual((status, out), (3, ""))
+        self.assertIn("lost a race for 'Wanted task.'; not trying again", err)
+        self.assertIn("claimed by bob", err)
+        claims = list(self.queue.load().claims.values())
+        self.assertFalse(any(claim.worker == "alice" for claim in claims))
+        self.assertEqual(sum(claim.worker == "bob" for claim in claims), 1)
+
+    def test_a_worker_that_already_holds_the_named_task_gets_it_back(self):
+        self.tasks("- [ ] One.", "- [ ] Two.")
+        status, out, _ = self.workq("claim", "One.", "--worker", "alice")
+        self.assertEqual(status, 0)
+        first = json.loads(out)
+        status, out, err = self.workq("claim", "One.", "--worker", "alice")
+        self.assertEqual(status, 0)
+        second = json.loads(out)
+        self.assertEqual((second["task"], second["attempt"]),
+                         (first["task"], first["attempt"]))
+        self.assertIn(f"you already hold {first['task']}", err)
+        self.assertEqual(len(self.queue.load().claims), 1)
+
+    def test_a_worker_that_holds_another_task_is_refused_without_changes(self):
+        self.tasks("- [ ] One.", "- [ ] Two.")
+        old = self.hold("One.", worker="alice",
+                        now=datetime.now(timezone.utc) - timedelta(minutes=30))
+        before = self.tip()
+        status, out, err = self.workq("claim", "Two.", "--worker", "alice")
+        self.assertEqual((status, out), (3, ""))
+        self.assertIn(f"you already hold {old.task}", err)
+        self.assertEqual(self.tip(), before)
+        self.assertEqual(self.queue.load().claims[old.task], old)
+
+
 class OneClaimPerWorkerTest(ChoosingTest):
     def setUp(self):
         super().setUp()
