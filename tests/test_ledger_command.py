@@ -9,6 +9,7 @@ from unittest import mock
 
 from workq import cli
 from workq.ledger import Ledger, OverCap
+from workq.table import display_width
 
 
 class LedgerCommandTest(unittest.TestCase):
@@ -82,9 +83,29 @@ class LedgerCommandTest(unittest.TestCase):
                               "repo": "o/r", "task": "wq-a", "attempt": "at-1"}],
             "total_usd": "0.250000"})
 
+    def test_the_table_fits_a_terminal_and_is_whole_in_a_pipe(self):
+        self.assertEqual(self.run_command("--table"), self.run_command())
+        self.assertIn("no open reservations", self.run_command("--table")[1])
+        self.ledger.reserve("o/r", "wq-a", "at-1", "0.25", base="abc", provider="p",
+                            model="long-" * 30, daily_cap=100, task_cap=100)
+        self.reserve("0.10", task="\u6f22\u5b57")
+        self.assertEqual(self.run_command("--table")[1].count("long-"), 30)
+        with mock.patch("workq.table.terminal_width", return_value=80):
+            status, out, _ = self.run_command("--table", "--reverse")
+        path, header, *rows, total = out.splitlines()
+        self.assertEqual((status, path, total),
+                         (0, f"ledger: {self.ledger.path}", "total: $0.350000"))
+        self.assertEqual([row.split()[0] for row in rows], ["2", "1"])
+        self.assertRegex(rows[1], r" p/long-\S*\.\.\. ")
+        for row in rows:
+            self.assertLessEqual(display_width(row), 80)
+            self.assertEqual(display_width(row[:row.index("at-1")]), header.index("ATTEMPT"))
+        with self.assertRaises(SystemExit):
+            self.run_command("--table", "--json")
+
     def test_the_list_options_do_not_go_with_settle(self):
         held = self.reserve(3)
-        for option in ("--json", "--reverse"):
+        for option in ("--json", "--table", "--reverse"):
             with self.subTest(option), self.assertRaises(SystemExit):
                 self.run_command(option, "settle", held.id, 0)
         self.assertEqual(self.ledger.unsettled(), [held])

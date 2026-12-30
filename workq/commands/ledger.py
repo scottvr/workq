@@ -4,6 +4,7 @@ import sys
 
 from workq.claims import TIME_FORMAT
 from workq.ledger import Ledger, LedgerError
+from workq.table import print_table
 
 
 def register(subparsers):
@@ -13,7 +14,10 @@ def register(subparsers):
                     "counts in full under the daily and per-task caps until it is settled. A call "
                     "that a worker is making right now is listed too.")
     parser.add_argument("--reverse", action="store_true", help="list the latest reservation first")
-    parser.add_argument("--json", action="store_true", help="print the same facts as JSON")
+    form = parser.add_mutually_exclusive_group()
+    form.add_argument("--json", action="store_true", help="print the same facts as JSON")
+    form.add_argument("--table", action="store_true",
+                      help="print the list cut to the width of a terminal")
     parser.set_defaults(run=run_list, parser=parser)
     actions = parser.add_subparsers(title="actions", metavar="ACTION")
     settle = actions.add_parser(
@@ -44,16 +48,19 @@ def run_list(args):
     rows += [(str(item.id), f"{item.reserved_at:%Y-%m-%d %H:%M:%S}", f"${item.bound:f}",
               f"{item.provider}/{item.model}", item.repo, item.task, item.attempt)
              for item in reservations]
-    widths = [max(map(len, column)) for column in zip(*rows)]
-    for row in rows:
-        print("  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip())
+    if args.table:
+        print_table(rows[0], rows[1:], cut=("MODEL", "REPO"))
+    else:
+        widths = [max(map(len, column)) for column in zip(*rows)]
+        for row in rows:
+            print("  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip())
     print(f"total: ${sum(item.bound for item in reservations):f}")
     return 0
 
 
 def run_settle(args):
-    if args.reverse or args.json:
-        args.parser.error("--reverse and --json do not go with settle")
+    if args.reverse or args.json or args.table:
+        args.parser.error("--reverse, --json and --table do not go with settle")
     ledger = Ledger()
     try:
         held = {item.id: item for item in ledger.unsettled()}.get(args.id)
