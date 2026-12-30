@@ -2,13 +2,15 @@
 import json
 import sys
 import unittest
+from unittest import mock
 
 from tests import test_choosing
-from tests.repos import git, link_script
+from tests.repos import git, link_program
 from tests.test_choosing import BASE
 from workq.claims import MAINTAINER
 from workq.github import PullRequests
 from workq.showing import list_finished, show_task
+from workq.table import display_width
 
 ID = "wq-0000000a"
 
@@ -34,7 +36,7 @@ print(json.dumps([{{name: pull[name] for name in options["--json"].split(",")}}
 class ShowingTest(test_choosing.ChoosingTest):
     def setUp(self):
         super().setUp()
-        link_script(self.bin / "gh", FAKE_GH)
+        link_program(self.bin / "gh", FAKE_GH)
 
     def pulls(self, *pulls):
         """Set the pull requests on GitHub, each as (number, branch, state), and the day in January
@@ -176,6 +178,58 @@ class ListTest(ShowingTest):
         self.assertIn("gh auth login", data["github_error"])
         [task] = data["tasks"]
         self.assertEqual((task["pr"], task["worker"], task["merged_at"]), (1, "bob", None))
+        code, out, _ = self.workq("show")
+        self.assertEqual(code, 1)
+        for part in ("no date", "PR 1", "bob", "One."):
+            self.assertIn(part, out)
+        code, out, _ = self.workq("show", claim.task)
+        self.assertEqual(code, 1)
+        self.assertIn("PR 1, no date   , bob", out)
+        code, out, _ = self.workq("show", claim.task, "--json")
+        self.assertEqual(code, 1)
+        data = json.loads(out)
+        self.assertEqual((data["pr"], data["worker"], data["merged_at"]), (1, "bob", None))
+
+    def test_completed_facts_are_used_when_github_fails(self):
+        claim = self.submit("One.", 1)
+        self.tasks("- [ ] Other.")
+        self.push("trunk", "COMPLETED.md",
+                  "# Completed tasks\n\n## trunk\n\n"
+                  f"### {claim.task}: PR 7, 2026-01-09, alice,ops\n\n"
+                  f"Section: Work\n\n- [x] One. <!-- workq:{claim.task} -->\n")
+        (self.bin / "gh.json").unlink()
+        code, out, err = self.workq("show")
+        self.assertEqual(code, 1)
+        self.assertIn("pull requests were not all checked", err)
+        for part in ("PR 7", "2026-01-09", "alice,ops", "One."):
+            self.assertIn(part, out)
+        code, out, err = self.workq("show", "--json")
+        self.assertEqual(code, 1)
+        self.assertIn("gh auth login", json.loads(out)["github_error"])
+        [task] = json.loads(out)["tasks"]
+        self.assertEqual((task["pr"], task["worker"], task["merged_at"]),
+                         (7, "alice,ops", "2026-01-09T00:00:00Z"))
+        code, out, _ = self.workq("show", claim.task)
+        self.assertEqual(code, 1)
+        self.assertIn("PR 7, 2026-01-09, alice,ops", out)
+        code, out, _ = self.workq("show", claim.task, "--json")
+        self.assertEqual(code, 1)
+        data = json.loads(out)
+        self.assertEqual((data["pr"], data["worker"], data["merged_at"]),
+                         (7, "alice,ops", "2026-01-09T00:00:00Z"))
+
+    def test_github_facts_win_when_github_answers(self):
+        claim = self.submit("One.", 1)
+        self.pulls((1, claim.branch, "merged", 9))
+        self.tasks("- [ ] Other.")
+        self.push("trunk", "COMPLETED.md",
+                  "# Completed tasks\n\n## trunk\n\n"
+                  f"### {claim.task}: PR 7, 2026-01-01, alice\n\n"
+                  f"Section: Work\n\n- [x] One. <!-- workq:{claim.task} -->\n")
+        [task] = self.listed()
+        self.assertEqual((task.pr, task.worker, task.merged_at.day), (1, "bob", 9))
+        done = self.show(claim.task).finished
+        self.assertEqual((done.pr, done.worker, done.merged_at.day), (1, "bob", 9))
 
 
 class ShowTest(ShowingTest):
@@ -275,6 +329,40 @@ class ShowTest(ShowingTest):
         self.tasks(f"- [ ] Later. <!-- workq:{ID} -->")
         self.config('{"target": null}')
         self.assertEqual(self.show(ID).state, "not offered")
+
+    def test_the_table_is_whole_in_a_pipe_and_cut_in_a_terminal(self):
+        self.tasks("- [ ] Unmerged.")
+        self.assertEqual(self.workq("show", "--table"), (0, "no finished tasks\n", ""))
+        long = "Read the \u6f22\u5b57 format. " + "Then write it. " * 20 + "End."
+        texts = {1: "One. - [ ] A step.", 2: long, 3: "Unmerged."}
+        claims = {number: self.submit(text, number) for number, text in texts.items()}
+        self.pulls((1, claims[1].branch, "merged", 8), (2, claims[2].branch, "merged", 9))
+        self.tasks("- [x] One.\n  - [x] A step.", f"- [x] {long}", "- [x] By hand.")
+        code, out, err = self.workq("show", "--table")
+        self.assertEqual((code, err), (0, ""))
+        header, second, first, by_hand = out.splitlines()
+        self.assertEqual(header.split(), ["MERGED", "PR", "ID", "WORKER", "TASK"])
+        self.assertEqual(second.split(maxsplit=4),
+                         ["2026-01-09", "2", claims[2].task, "bob", long])
+        self.assertEqual(first.split(maxsplit=4),
+                         ["2026-01-08", "1", claims[1].task, "bob", "One."])
+        self.assertEqual(by_hand.split(maxsplit=4), ["-", "-", "-", "-", "By hand."])
+        self.assertEqual({line.index(text) for line, text in (
+            (header, "TASK"), (second, "Read"), (first, "One."), (by_hand, "By hand."))},
+            {header.index("TASK")})
+        with mock.patch("workq.table.terminal_width", return_value=60):
+            out = self.workq("show", "--table", "--reverse")[1]
+        header, *rows = out.splitlines()
+        self.assertEqual([row.split()[1] for row in rows], ["1", "2", "-"])
+        self.assertTrue(rows[1].endswith("..."))
+        self.assertLessEqual(display_width(rows[1]), 60)
+
+    def test_the_table_goes_with_neither_an_id_nor_json(self):
+        for args in ((ID, "--table"), ("--table", "--json")):
+            with self.subTest(args), self.assertRaises(SystemExit) as refusal:
+                self.workq("show", *args)
+            self.assertEqual(refusal.exception.code, 2)
+        self.assertEqual(self.gh_calls(), [])
 
     def test_an_unknown_id_and_a_malformed_one_are_refused(self):
         self.tasks("- [ ] One.")

@@ -5,8 +5,9 @@ import sys
 from workq.claims import TIME_FORMAT, Queue
 from workq.commands import reporting_errors, text
 from workq.github import PullRequests, Repo
-from workq.sprints import close_sprint, list_sprints, open_sprint
+from workq.sprints import close_sprint, end_sprint, list_sprints, open_sprint
 from workq.status import BLOCKED, WAITING
+from workq.table import print_table
 
 UNFINISHED = 3
 
@@ -21,13 +22,17 @@ def register(subparsers):
                     "pull requests cannot be checked, it shows the rest and exits with status 1. "
                     "Run these in a clone of the repo. If an action fails, run it again to finish.")
     parser.add_argument("--reverse", action="store_true", help="show the oldest past sprint first")
-    parser.add_argument("--json", action="store_true", help="print the same facts as JSON")
+    form = parser.add_mutually_exclusive_group()
+    form.add_argument("--json", action="store_true", help="print the same facts as JSON")
+    form.add_argument("--table", action="store_true",
+                      help="print one line per sprint, cut to the width of a terminal")
     parser.set_defaults(run=run_list, parser=parser, action=None)
     actions = parser.add_subparsers(title="actions", metavar="ACTION", dest="action")
     opening = actions.add_parser(
         "open", help="start a sprint and send new work to it",
         description="Create sprint/NAME from the default branch, protect it the same way, and make "
-                    "it the target of new claims. This needs admin access on GitHub.")
+                    "it the target of new claims. This needs admin access on GitHub, which "
+                    "only the project's lead needs and a worker does not.")
     opening.add_argument("name", metavar="NAME", help="a name no sprint has used before")
     opening.set_defaults(run=run_open)
     closing = actions.add_parser(
@@ -38,8 +43,14 @@ def register(subparsers):
                     "pull request to the default branch. Merging it is up to you.")
     closing.add_argument("--test", required=True, type=text, metavar="COMMAND",
                          help="the shell command that runs the repo's tests. It runs on this "
-                              "machine, in a temporary checkout")
+                              "machine, in a temporary checkout, with sh or, on Windows, cmd.exe")
     closing.set_defaults(run=run_close)
+    actions.add_parser(
+        "end", help="make the default branch the target again",
+        description="Make the default branch the target for new claims again after a sprint has "
+                    "closed and been delivered. Refuses while a sprint is open or while its work "
+                    "has not been delivered, and says what to do first. Running it again changes "
+                    "nothing.").set_defaults(run=run_end)
 
 
 @reporting_errors
@@ -47,6 +58,8 @@ def run_list(args):
     sprints = list_sprints(Queue("."), PullRequests("."), reverse=args.reverse)
     if args.json:
         print(json.dumps(sprints.to_data(), indent=2, ensure_ascii=False))
+    elif args.table:
+        _show_table(sprints)
     else:
         _show_sprints(sprints)
     if sprints.github_error:
@@ -72,6 +85,8 @@ def run_close(args):
         print(f"{result.branch} takes no new claims. Run this again when these have finished:")
         for claim in result.unfinished:
             _show(claim)
+        print("Once it is delivered, run `workq sprint end` to make the default branch the "
+              "target again.")
         return UNFINISHED
     if result.merged:
         print(f"{result.branch} is closed and was merged as PR {result.pr}")
@@ -79,33 +94,73 @@ def run_close(args):
         print(f"{result.branch} is ready to review as PR {result.pr}")
     else:
         print(f"{result.branch} is closed. It has nothing to deliver")
+    print("Run `workq sprint end` to make the default branch the target again.")
+    return 0
+
+
+@reporting_errors
+def run_end(args):
+    _refuse_list_options(args)
+    branch = end_sprint(Queue("."), PullRequests("."), _note)
+    print(f"new work goes to {branch}")
     return 0
 
 
 def _refuse_list_options(args):
-    if args.reverse or args.json:
-        args.parser.error(f"--reverse and --json do not go with {args.action}")
+    if args.reverse or args.json or args.table:
+        args.parser.error(f"--reverse, --json and --table do not go with {args.action}")
+
+
+def _show_open(sprints):
+    if sprints.open:
+        print(f"open: {_opened(sprints.open)}")
+        print(f"  {_counts(sprints.open)}")
+    elif not (sprints.closing or sprints.past):
+        print("there has never been a sprint")
+    elif sprints.target and not sprints.target.startswith("sprint/") and not sprints.closing:
+        print(f"no sprint is open; new work goes to {sprints.target} (the default branch)")
+    else:
+        print("no sprint is open")
 
 
 def _show_sprints(sprints):
-    if sprints.open:
-        print(f"open: {_opened(sprints.open)}")
-        # Every task is in one of these. Few sprints have waiting or blocked ones.
-        print("  " + ", ".join(f"{count} {state}" for state, count in sprints.open.tasks.items()
-                               if count or state not in (WAITING, BLOCKED)))
-    elif not (sprints.closing or sprints.past):
-        print("there has never been a sprint")
-    else:
-        print("no sprint is open")
+    _show_open(sprints)
     if sprints.closing:
         print(f"\nclosing: {_opened(sprints.closing)}")
         _show_waiting(sprints.closing.waiting)
     if sprints.past:
         print("\npast:")
         for sprint in sprints.past:
-            pulls = ", ".join(map(_pull, sprint.pulls)) or (
-                "pull request unknown" if sprints.github_error else "no pull request")
-            print(f"  {_opened(sprint)}: {pulls}")
+            print(f"  {_opened(sprint)}: {_pulls(sprint, sprints)}")
+
+
+def _show_table(sprints):
+    rows = [(state, sprint.branch, f"{sprint.opened_at:%Y-%m-%d}", _pulls(sprint, sprints))
+            for state, some in (("open", [sprints.open]), ("closing", [sprints.closing]),
+                                ("past", sprints.past))
+            for sprint in some if sprint]
+    if not sprints.open:
+        _show_open(sprints)
+        if not rows:
+            return
+        print()
+    print_table(("STATE", "SPRINT", "OPENED", "PULL REQUESTS"), rows, cut=("PULL REQUESTS",))
+    if sprints.open:
+        print(f"\n{sprints.open.branch}: {_counts(sprints.open)}")
+    if sprints.closing:
+        print(f"\n{sprints.closing.branch}:")
+        _show_waiting(sprints.closing.waiting)
+
+
+def _counts(sprint):
+    # Every task is in one of these. Few sprints have waiting or blocked ones.
+    return ", ".join(f"{count} {state}" for state, count in sprint.tasks.items()
+                     if count or state not in (WAITING, BLOCKED))
+
+
+def _pulls(sprint, sprints):
+    return ", ".join(map(_pull, sprint.pulls)) or (
+        "pull request unknown" if sprints.github_error else "no pull request")
 
 
 def _show_waiting(waiting):

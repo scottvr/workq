@@ -3,12 +3,13 @@ import secrets
 from collections import Counter
 from dataclasses import dataclass, field
 
-from workq.claims import (DEFAULT_DEADLINE, DEFAULT_LEASE, TIME_FORMAT, DeadlinePassed, LostRace,
-                          NotAvailable, NotOwner, Queue)
+from workq.claims import (DEFAULT_DEADLINE, DEFAULT_LEASE, TIME_FORMAT, ClaimsError,
+                          DeadlinePassed, LostRace, NotAvailable, NotOwner, Queue)
+from workq import holds
 from workq.completed import COMPLETED
 from workq.github import GitHubError, PullRequests
 from workq.needs import check_needs
-from workq.tasks import Task, matching, parse_tasks
+from workq.tasks import Task, matching, parse_tasks, shorten, task_name
 
 
 @dataclass
@@ -28,16 +29,21 @@ class Survey:
     records: dict = field(default_factory=dict)  # by the line of its box, each record in use
     unclear: set[int] = field(default_factory=set)  # lines of the boxes among the problems
     waiting: set[int] = field(default_factory=set)  # lines of the boxes that wait for others
+    closing: str | None = None  # the closed sprint, when target is null because of one
+    holds: dict = field(default_factory=dict)  # by line of the box, the hold that covers it
+    active_holds: list = field(default_factory=list)  # every hold that has not expired
 
 
 def survey(queue, snapshot, pulls, now=None):
     """Sort the unchecked tasks of the target branch into those a worker may claim and the rest."""
-    target = queue.target(snapshot)
+    config = queue.config(snapshot)
+    target = queue.default_branch() if config is None else config["target"]
+    active = holds.active_holds(config, now)
     if target is None:
-        return Survey(None)
+        return Survey(None, closing=(config or {}).get("closing"), active_holds=active)
     base, source = queue.read_branch(target)
     tasks = parse_tasks(source)
-    result = Survey(target, base, tasks=tasks)
+    result = Survey(target, base, tasks=tasks, active_holds=active)
     boxes = Counter(_identity(task) for task in tasks)
     boxes.update(step.id for task in tasks for step in task.steps if step.id)
     tagged = {task.id for task in tasks if task.id}
@@ -98,59 +104,296 @@ def survey(queue, snapshot, pulls, now=None):
             result.eligible = [task for task in result.eligible if task not in new]
             result.refused += [(task, reason) for task in new]
             result.refused.sort(key=lambda refusal: refusal[0].line)
+    for task in tasks:
+        if task.checked:
+            continue
+        claim = result.records.get(task.line)
+        hold = next((item for item in active if item.matches(task, claim)), None)
+        if hold is not None:
+            result.holds[task.line] = hold
     return result
 
 
-def claim_task(repo, worker, *, lease=DEFAULT_LEASE, deadline=DEFAULT_DEADLINE, now=None,
-               on_lost_race=lambda error: None, on_held=lambda claim, renewed: None):
-    """Claim an eligible task at random, from the clone at `repo`, unless `worker` holds one.
+def claim_task(repo, worker, *, task=None, lease=DEFAULT_LEASE, deadline=DEFAULT_DEADLINE,
+               now=None, on_lost_race=lambda error: None, on_held=lambda claim, renewed: None,
+               on_refused=lambda message: None):
+    """Claim an eligible task from the clone at `repo`, unless `worker` holds one.
+
+    Without `task`, pick at random. With `task`, claim the one unchecked task named by its ID, its
+    name in parentheses, or the start of its text, provided exactly one matches. A task that
+    cannot be claimed is reported through `on_refused`, and nothing else is claimed.
 
     Returns the last survey and the claim, or None for the claim if nothing is eligible. After a
     lost race it looks again, and stays with the same task if that is still free.
 
     If the worker already holds a task, it gets that claim back, renewed if the claim's deadline
     allows. `on_held` is then called with the claim and whether it was renewed, and the survey is
-    None, because neither the target nor GitHub was consulted.
+    None, because neither the target nor GitHub was consulted. A named claim by a worker that
+    holds a different task is refused through `on_refused` and changes nothing.
     """
     queue = Queue(repo)
     chosen = None
+    lost = None
     while True:
         snapshot = queue.load()
-        try:
-            held, renewed = _resume(queue, snapshot, worker, lease, now)
-        except (LostRace, NotOwner) as error:
-            on_lost_race(error)
-            continue
+        held = [claim for claim in snapshot.claims.values()
+                if claim.state == "claimed" and claim.worker == worker]
         if held:
-            on_held(held, renewed)
-            return None, held
+            if task is not None:
+                matching_held = _matching_held(queue, snapshot, held, task)
+                if not matching_held:
+                    on_refused(f"you already hold {held[0].task}, not {task!r}; nothing was "
+                               "changed")
+                    return None, None
+                held = matching_held
+            try:
+                resumed, renewed = _resume(queue, held, lease, now)
+            except (LostRace, NotOwner) as error:
+                on_lost_race(error)
+                continue
+            on_held(resumed, renewed)
+            return None, resumed
         found = survey(queue, snapshot, PullRequests(repo), now)
-        if not found.eligible:
+        _apply_holds(found, worker)
+        if task is None:
+            _skip_failed(found, queue, snapshot, worker)
+        if lost is not None:
+            same = [item for item in found.eligible
+                    if chosen and _identity(item) == _identity(chosen)]
+            lost.same_task = bool(same)
+            lost.choose_another = task is None
+            on_lost_race(lost)
+            lost = None
+            if same:
+                chosen = same[0]
+            elif task is not None:
+                on_refused(_refusal(found, chosen, task))
+                return found, None
+            else:
+                chosen = None
+        if found.target is None:
             return found, None
-        same = [task for task in found.eligible if chosen and _identity(task) == _identity(chosen)]
-        chosen = same[0] if same else secrets.choice(found.eligible)
+        if chosen is None:
+            if task is not None:
+                matches = _named(found, task)
+                if not matches:
+                    on_refused(f"no unchecked task matches {task!r}")
+                    return found, None
+                if len(matches) > 1:
+                    places = ", ".join(str(item.line) for item in matches)
+                    on_refused(f"several unchecked tasks match {task!r}: lines {places}")
+                    return found, None
+                chosen = matches[0]
+                if chosen not in found.eligible:
+                    on_refused(_refusal(found, chosen, task))
+                    return found, None
+            else:
+                if not found.eligible:
+                    return found, None
+                reserved = [item for item in found.eligible
+                            if (hold := found.holds.get(item.line)) is not None
+                            and hold.allows(worker)]
+                chosen = secrets.choice(reserved or found.eligible)
+        chosen_id = chosen.id
+        if chosen_id is None:
+            record = found.records.get(chosen.line)
+            chosen_id = record.task if record else None
+        hold = found.holds.get(chosen.line)
+        change = (lambda configuration: holds.remove_hold(configuration, hold)) if hold else None
         try:
             # The survey found no open pull request for a task whose claim has expired.
             return found, queue.claim(snapshot, chosen.heading, chosen.text, found.base, worker,
                                       task=chosen.id, target=found.target, lease=lease,
-                                      deadline=deadline, take_expired=True, now=now)
+                                      deadline=deadline, take_expired=True, now=now,
+                                      change_config=change)
         except LostRace as error:
-            on_lost_race(error)
+            error.task = chosen.text
+            error.task_id = chosen_id
+            lost = error
 
 
-def _resume(queue, snapshot, worker, lease, now):
-    """Return the claim that `worker` holds, or None, and whether it could be renewed.
+def _apply_holds(found, worker):
+    """Remove tasks held for someone else from `found.eligible`, with the hold as the reason."""
+    eligible = []
+    for task in found.eligible:
+        hold = found.holds.get(task.line)
+        if hold is None or hold.allows(worker):
+            eligible.append(task)
+        else:
+            found.refused.append((task, hold.reason()))
+    if len(eligible) != len(found.eligible):
+        found.eligible = eligible
+        found.refused.sort(key=lambda refusal: refusal[0].line)
 
-    There should be at most one. If there are more, one that can be renewed comes first.
+
+def _skip_failed(found, queue, snapshot, worker):
+    """Move tasks that `worker` already failed before out of `found.eligible` into `found.refused`."""
+    eligible, skipped = [], []
+    for task in found.eligible:
+        reason = _failed_before(queue, snapshot, found, task, worker)
+        if reason:
+            skipped.append((task, reason))
+        else:
+            eligible.append(task)
+    if skipped:
+        found.eligible = eligible
+        found.refused += skipped
+        found.refused.sort(key=lambda refusal: refusal[0].line)
+
+
+def _failed_before(queue, snapshot, found, task, worker):
+    """Say why `worker` should not randomly retake `task`, from its record's history, or None.
+
+    A paused attempt and a rejected submitted attempt count. An attempt that only expired does
+    not, and another worker's failures do not.
     """
-    held = [claim for claim in snapshot.claims.values()
-            if claim.state == "claimed" and claim.worker == worker]
+    record = found.records.get(task.line)
+    record_id = task.id or (record.task if record else None)
+    if record_id is None or record_id not in snapshot.claims:
+        return None
+    submitted, paused, rejected = set(), False, False
+    for _, claim in queue.history(snapshot, record_id):
+        if claim is None or claim.worker != worker:
+            continue
+        if claim.state == "submitted":
+            submitted.add(claim.attempt)
+        elif claim.state == "released" and claim.attempt in submitted:
+            rejected = True
+        elif claim.state == "paused":
+            if claim.attempt in submitted:
+                rejected = True
+            else:
+                paused = True
+    if rejected and paused:
+        return f"{worker} paused or was rejected on an earlier attempt at this task"
+    if rejected:
+        return f"{worker} was rejected on an earlier attempt at this task"
+    if paused:
+        return f"{worker} paused this task on an earlier attempt"
+    return None
+
+
+def _resume(queue, held, lease, now):
+    """Renew the claim that a worker holds, if its deadline allows.
+
+    `held` are the worker's claimed records. There should be at most one. If there are more, one
+    that can be renewed comes first.
+    """
     for claim in held:
         try:
             return queue.renew(claim.task, claim.attempt, lease=lease, now=now), True
         except DeadlinePassed:
             pass
-    return (held[0] if held else None), False
+    return held[0], False
+
+
+def _names_claim(claim, query):
+    """Whether `query`, as a task name or text, names the task of `claim`."""
+    name = task_name(claim.text)
+    return (query == claim.task
+            or (name is not None and query in (name, f"({name})"))
+            or claim.text.startswith(query))
+
+
+def _matching_held(queue, snapshot, held, query):
+    """Return the claims among `held` that `query` names.
+
+    If `query` exactly names one unchecked box on the target branch, only a claim for that box
+    answers it; a claim whose text merely starts with `query` is a different task. Otherwise the
+    old rule applies: an ID, name or start of the claim's text names it.
+    """
+    exact = _exact_on_target(queue, snapshot, query)
+    if exact is not None:
+        if len(exact) == 1:
+            return [claim for claim in held if _claim_is_for(claim, exact[0])]
+        if len(exact) > 1:
+            return []
+    return [claim for claim in held if _names_claim(claim, query)]
+
+
+def _claim_is_for(claim, item):
+    """Whether `claim` is the record of the unchecked task `item`."""
+    if item.id is not None:
+        return claim.task == item.id
+    return list(claim.heading) == item.heading and claim.text == item.text
+
+
+def _exact_on_target(queue, snapshot, query):
+    """Return the boxes on the target branch that `query` names exactly, or None if unreadable."""
+    try:
+        target = queue.target(snapshot)
+        if target is None:
+            return None
+        _, source = queue.read_branch(target)
+    except ClaimsError:
+        return None
+    tasks = parse_tasks(source)
+    records = {}
+    for item in tasks:
+        try:
+            claim = snapshot.find(item.heading, item.text, item.id)
+        except NotAvailable:
+            continue
+        if claim is not None:
+            records[item.line] = claim
+    exact, _ = _matches_over(tasks, records, query)
+    return exact
+
+
+def _named(found, query):
+    """Return every unchecked task in `found` that `query` can name."""
+    return _named_over(found.tasks, found.records, query)
+
+
+def _named_over(tasks, records, query):
+    """Return the unchecked tasks that `query` names, preferring an exact match if unique.
+
+    An ID, a task name, or the whole text can name a task exactly. If exactly one unchecked box
+    matches exactly, it wins over any other box whose text starts with `query`. Otherwise the old
+    rules apply, and more than one match is still refused by the caller.
+    """
+    exact, prefixed = _matches_over(tasks, records, query)
+    if len(exact) == 1:
+        return exact
+    return exact + prefixed
+
+
+def _matches_over(tasks, records, query):
+    """Split the unchecked boxes that `query` names into exact matches and text prefixes."""
+    exact, prefixed = [], []
+    for item in tasks:
+        if item.checked:
+            continue
+        record = records.get(item.line)
+        ids = {item.id} if item.id else set()
+        if record is not None:
+            ids.add(record.task)
+        name = item.name
+        if (query in ids
+                or (name is not None and query in (name, f"({name})"))
+                or item.text == query):
+            exact.append(item)
+        elif item.text.startswith(query):
+            prefixed.append(item)
+    return exact, prefixed
+
+
+def _refusal(found, chosen, query):
+    """Say why the task that `query` named cannot be claimed after a race was lost or refused."""
+    for item, reason in found.refused:
+        if chosen is not None and _identity(item) == _identity(chosen):
+            return f"line {item.line}, {shorten(item.text)!r}: {reason}"
+    matches = _named(found, query)
+    if len(matches) == 1:
+        item = matches[0]
+        for refused, reason in found.refused:
+            if refused.line == item.line:
+                return f"line {item.line}, {shorten(item.text)!r}: {reason}"
+        return f"line {item.line}, {shorten(item.text)!r}: it cannot be claimed"
+    if len(matches) > 1:
+        places = ", ".join(str(item.line) for item in matches)
+        return f"several unchecked tasks match {query!r}: lines {places}"
+    return f"no unchecked task matches {query!r}"
 
 
 def _step_records(queue, snapshot, target, tasks):

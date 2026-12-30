@@ -7,9 +7,15 @@
 - Run the tests from the repo root: `python3 -m tests.parallel`. It uses one process per CPU, or as
   many as `-j` says, and fails unless every test runs and passes, so it also fails on a skipped
   test. When other workers share the machine, pass `-j` with at most half its CPUs. `python3 -m unittest discover -s tests -t .` runs the same tests in one process.
+- GitHub runs the tests too, on Linux with the oldest and the newest Python and on Windows with the
+  newest, for every pull request to `main` or a sprint and every push to those branches:
+  `.github/workflows/tests.yml`. If a test fails only there, fix the cause and do not skip the test.
+- On Windows, type `python` for `python3`. A shell command in a test must mean the same to `sh` and
+  `cmd.exe`, and a file that Git compares is written with `newline="\n"`.
 - Starting `git` takes most of the test time. Start from a prepared repo and set the scene with the
   helpers in `tests/repos.py`, and run other `git` commands only for what the test checks.
-  Install a stand-in such as `gh` with its `link_script`, because a new program is slow to start.
+  Install a stand-in such as `gh` with its `link_program`, and a Git hook with its `link_script`,
+  because a new program is slow to start.
 - Run the CLI from a checkout without installing it: `python3 -m workq --help`
 - Tests need no network, credentials, or model calls. Use a local bare repo as the remote, set a
   Git identity inside each test repo, and use the fake backend for anything that would cost money.

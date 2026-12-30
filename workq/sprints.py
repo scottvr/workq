@@ -13,6 +13,7 @@ import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from workq.access import admin_needed
 from workq.claims import CONFIG, TIME_FORMAT, ClaimsError, LostRace, NotAvailable
 from workq.completed import MOVED, TASKS, move_finished, report_kept
 from workq.github import GitHubError
@@ -119,8 +120,7 @@ def open_sprint(queue, pulls, github, name, note=lambda message: None):
             or exists and not _contains(queue.repo, start, queue.fetch_branch(branch))):
         raise SprintError(f"{branch} has been used before; choose another name")
     if not github.is_admin():
-        raise SprintError("opening a sprint needs admin access to the GitHub repo, to protect its "
-                          "branch")
+        raise SprintError(admin_needed("opening a sprint"))
     protection = github.protection(default)
     missing = github.rulesets(default) - github.rulesets(branch)
     if missing:
@@ -134,6 +134,32 @@ def open_sprint(queue, pulls, github, name, note=lambda message: None):
         github.protect(branch, protection)
     _write_config(queue, config, {"target": branch}, f"Open {branch}")
     return branch
+
+
+def end_sprint(queue, pulls, note=lambda message: None):
+    """Make the default branch the target again, after a closed sprint has been delivered.
+
+    Refuses while a sprint is open, or while the last closed sprint still has unfinished claims,
+    an open delivery pull request, or work that has not been delivered. Running it when the
+    default branch is already the target changes nothing.
+    """
+    snapshot = queue.load()
+    config = queue.config(snapshot)
+    default = queue.default_branch()
+    target = default if config is None else config["target"]
+    closing = config.get("closing") if config else None
+    if target not in (None, default):
+        if target.startswith(_PREFIX):
+            raise SprintError(f"{target} is open; run `workq sprint close` before ending it")
+        raise SprintError(f"the target, {target}, is not a sprint or the default branch")
+    if closing:
+        _check_closed(queue, pulls, snapshot, closing, default, note)
+    if target == default and not closing:
+        note(f"new work already goes to {default}; nothing was changed")
+        return default
+    _write_config(queue, config, {"target": default},
+                  f"End sprint work; target {default}")
+    return default
 
 
 def close_sprint(queue, pulls, test, note=lambda message: None):

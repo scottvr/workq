@@ -14,9 +14,12 @@ import re
 import secrets
 import subprocess
 import tempfile
+import time
 import uuid
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timedelta, timezone
+
+from workq.access import push_error
 
 CLAIMS_DIR = ".workq/claims"
 CONFIG = ".workq/config.json"
@@ -24,6 +27,10 @@ DEFAULT_LEASE = timedelta(minutes=60)
 DEFAULT_DEADLINE = timedelta(hours=4)
 STATES = ("claimed", "submitted", "paused", "released")
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+# After a push is refused in a way a simultaneous push can cause, look again this many times,
+# this far apart, before deciding the refusal was not a lost race.
+PUSH_RETRY_LOOKS = 5
+PUSH_RETRY_SECONDS = 1
 
 # Passed instead of an attempt ID by the maintainer, who may change any record.
 MAINTAINER = object()
@@ -44,8 +51,22 @@ class GitError(ClaimsError):
     """A Git command failed for a reason other than a lost race."""
 
 
+class PushRefused(GitError):
+    """The remote can be reached but did not take the push, for a reason other than a lost race."""
+
+
 class LostRace(ClaimsError):
-    """Somebody else changed the queue first. Load it again and decide again."""
+    """Somebody else changed the queue first. Load it again and decide again.
+
+    When a new claim loses a race, `task`, `task_id` and `same_task` say which task was lost and
+    whether it is being tried again. `choose_another` is false when the worker named that task and
+    will not fall back to a different one.
+    """
+
+    task = None
+    task_id = None
+    same_task = None
+    choose_another = True
 
 
 class NotAvailable(ClaimsError):
@@ -167,6 +188,10 @@ class Queue:
         self.remote = remote
         self.branch = branch
 
+    def check_clone(self):
+        """Raise GitError unless this is a clone with the remote. Nothing is fetched."""
+        self._git("remote", "get-url", self.remote)
+
     def load(self):
         """Fetch the queue branch and return its records."""
         tip = self._fetch(self.branch, _FETCHED_REF)
@@ -236,7 +261,7 @@ class Queue:
         # As in _push, the branch says what happened, not the error.
         if pushed.returncode != 0 and not (self.has_branch(branch)
                                            and self.fetch_branch(branch) == commit):
-            raise GitError(f"git push failed: {_text(pushed.stderr)}")
+            raise GitError(push_error(self.repo, self.remote, _text(pushed.stderr)))
 
     def has_branch(self, branch):
         """Whether the remote has `branch` now."""
@@ -311,7 +336,8 @@ class Queue:
         return self._commit_time(commit)
 
     def claim(self, snapshot, heading, text, base, worker, *, task=None, lease=DEFAULT_LEASE,
-              deadline=DEFAULT_DEADLINE, take_expired=False, target=None, now=None):
+              deadline=DEFAULT_DEADLINE, take_expired=False, target=None, now=None,
+              change_config=None):
         """Claim a task as a new attempt, on the strength of what `snapshot` showed.
 
         `heading`, `text` and `base` are the task's locator. Pass `task` if its box carries an ID.
@@ -345,7 +371,17 @@ class Queue:
                       worker=worker, attempt=attempt, branch=f"workq/{task}/{attempt}",
                       expires_at=now + min(lease, deadline), deadline=now + deadline, target=target,
                       unknown=held.unknown if held is not None else {})
-        return self._publish(snapshot, claim, f"Claim {task} for {worker} ({attempt})")
+        extra = {}
+        if change_config is not None:
+            config = self.config(snapshot)
+            if config is not None:
+                updated = change_config(config)
+                if updated != config:
+                    extra[CONFIG] = json.dumps(updated, indent=2, ensure_ascii=False) + "\n"
+        message = f"Claim {task} for {worker} ({attempt})"
+        if extra:
+            return self._publish(snapshot, claim, message, extra)
+        return self._publish(snapshot, claim, message)
 
     def renew(self, task, attempt, *, lease=DEFAULT_LEASE, now=None):
         """Extend a lease from now, but not past the attempt's deadline, which never moves.
@@ -406,11 +442,15 @@ class Queue:
         snapshot = self.load()
         return snapshot, snapshot.held(task, attempt)
 
-    def _publish(self, snapshot, claim, message):
+    def _publish(self, snapshot, claim, message, extra=None):
         """Push one commit that writes one record on top of the snapshot, or raise."""
-        if snapshot.claims.get(claim.task) == claim:
+        if not extra and snapshot.claims.get(claim.task) == claim:
             return claim
-        commit = self._commit(snapshot.tip, _path(claim.task), claim.to_json(), message)
+        if extra:
+            files = {_path(claim.task): claim.to_json(), **extra}
+            commit = self.commit(snapshot.tip, files, message)
+        else:
+            commit = self._commit(snapshot.tip, _path(claim.task), claim.to_json(), message)
         self._push(snapshot, commit, claim.task)
         return claim
 
@@ -421,10 +461,19 @@ class Queue:
         pushed = self._run("push", "--quiet", self.remote, f"{commit}:refs/heads/{self.branch}")
         if pushed.returncode != 0:
             tip = self._fetch(self.branch, _FETCHED_REF)
-            if not self._contains(tip, commit):
-                if tip != snapshot.tip:
-                    raise LostRace(f"the queue changed before {changed} could be updated")
-                raise GitError(f"git push failed: {_text(pushed.stderr)}")
+            if self._contains(tip, commit):
+                return
+            if tip != snapshot.tip:
+                raise LostRace(f"the queue changed before {changed} could be updated")
+            if _collision_refusal(pushed.stderr):
+                for _ in range(PUSH_RETRY_LOOKS):
+                    time.sleep(PUSH_RETRY_SECONDS)
+                    tip = self._fetch(self.branch, _FETCHED_REF)
+                    if self._contains(tip, commit):
+                        return
+                    if tip != snapshot.tip:
+                        raise LostRace(f"the queue changed before {changed} could be updated")
+            raise PushRefused(push_error(self.repo, self.remote, _text(pushed.stderr)))
 
     def _records(self, tip):
         """Yield the path and bytes of each record, in two Git calls however many there are."""
@@ -530,6 +579,31 @@ def retrying(change):
             return change()
         except LostRace:
             pass
+
+
+# Push status lines Git can print for a refusal that a simultaneous push can cause. A hook,
+# protected branch or missing access prints a different reason and must fail at once.
+_PUSH_STATUS = re.compile(
+    r"^\s*!\s+\[(?:remote )?rejected\]\s+\S+\s+->\s+\S+\s+\((?P<why>[^)]*)\)\s*$",
+    re.MULTILINE)
+_COLLISION_REASONS = ("fetch first", "non-fast-forward", "incorrect old value provided",
+                      "failed to update ref", "failed to lock", "cannot lock ref",
+                      "reference already exists", "stale info")
+# Servers may put the ref-lock detail in parentheses, for example "cannot lock ref '...':
+# is at A but expected B" or "cannot lock ref '...': Unable to create '...lock': File exists."
+_COLLISION_PREFIXES = ("cannot lock ref ",)
+
+
+def _collision_refusal(error):
+    """Whether a refused push, whose stderr is `error`, could be another push at the same moment."""
+    text = _text(error)
+    reasons = [match.group("why") for match in _PUSH_STATUS.finditer(text)]
+    if reasons:
+        return any(reason in _COLLISION_REASONS
+                   or reason.startswith(_COLLISION_PREFIXES) for reason in reasons)
+    return ("cannot lock ref" in text
+            and any(part in text for part in ("but expected", "incorrect old value", "File exists",
+                                              "lock file", "reference already exists")))
 
 
 def _path(task):

@@ -15,7 +15,8 @@ def register(subparsers):
                     "before doing it. It overwrites no file and changes no existing protection. "
                     "If the default branch is protected, the files go into a pull request, and "
                     "merging it is up to you. Run it in a clone of the repo. This needs admin "
-                    "access on GitHub. If it fails, run it again to finish.")
+                    "access on GitHub, which only the project's lead needs and a worker does not. "
+                    "If it fails, run it again to finish.")
     parser.add_argument("--yes", action="store_true", help="go ahead without asking")
     parser.set_defaults(run=run)
 
@@ -45,11 +46,10 @@ def run(args):
 
 
 def _agreed():
-    if not sys.stdin.isatty():
-        print("workq: to go ahead without a terminal, add --yes", file=sys.stderr)
-        return False
-    try:
-        return input("Go ahead? [y/N] ").strip().lower() in ("y", "yes")
-    except EOFError:
-        print()
-        return False
+    if sys.stdin.isatty():
+        try:
+            return input("Go ahead? [y/N] ").strip().lower() in ("y", "yes")
+        except EOFError:  # Windows says that NUL is a terminal
+            print()
+    print("workq: to go ahead without a terminal, add --yes", file=sys.stderr)
+    return False

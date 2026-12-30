@@ -1,0 +1,58 @@
+"""`workq hold`: reserve a task for a worker ID, end a hold, or list holds."""
+import sys
+from datetime import timedelta
+
+from workq import holds
+from workq.claims import Queue
+from workq.commands import add_minutes, reporting_errors, text
+from workq.tasks import shorten
+
+
+def register(subparsers):
+    parser = subparsers.add_parser(
+        "hold", help="hold a task for a worker, or list holds",
+        description="Without arguments, list the active holds. With TASK, hold that unclaimed "
+                    "task for the worker IDs NAME and NAME-* for 24 hours or --minutes, or end "
+                    "its hold with --end. Hold is an agreement between workers, not a lock.")
+    parser.add_argument("task", nargs="?", type=text, metavar="TASK",
+                        help="the task ID, its name in parentheses, or the start of its text")
+    parser.add_argument("--for", dest="for_", type=text, metavar="NAME",
+                        help="the worker ID to hold the task for")
+    parser.add_argument("--end", action="store_true", help="end the task's hold")
+    add_minutes(parser, "--minutes", None,
+                "how long to hold it, in minutes (default 1440, one day)")
+    parser.set_defaults(run=run)
+
+
+@reporting_errors
+def run(args):
+    if args.task is None:
+        if args.for_ is not None or args.end or args.minutes is not None:
+            raise holds.HoldError("a task is needed with --for, --end or --minutes")
+        _list(holds.list_holds(Queue(".")))
+        return 0
+    if args.end and args.for_ is not None:
+        raise holds.HoldError("use either --for NAME or --end, not both")
+    if args.end and args.minutes is not None:
+        raise holds.HoldError("--minutes only goes with --for")
+    if not args.end and args.for_ is None:
+        raise holds.HoldError("say --for NAME to hold the task, or --end to end its hold")
+    if not args.end:
+        minutes = args.minutes if args.minutes is not None else holds.DEFAULT_MINUTES
+        hold = holds.add_hold(Queue("."), args.task, args.for_, minutes)
+        print(f"held {args.task} for {hold.worker} until "
+              f"{hold.expires_at.strftime('%Y-%m-%dT%H:%M:%SZ')}")
+        return 0
+    hold = holds.end_hold(Queue("."), args.task)
+    print(f"ended hold on {hold.task or shorten(hold.text)}")
+    return 0
+
+
+def _list(active):
+    if not active:
+        print("no holds")
+        return
+    for hold in active:
+        label = hold.task or shorten(hold.text)
+        print(f"{label}: held for {hold.worker} until "
+              f"{hold.expires_at.strftime('%Y-%m-%dT%H:%M:%SZ')} ({shorten(hold.text)})")

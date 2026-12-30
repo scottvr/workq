@@ -18,7 +18,7 @@ Nobody will choose a task for you. If you find you need a person or another agen
 
 **The branch you start on may not be the one you work from.** During a sprint, tasks come from the sprint's branch, and `TASKS.md` in your clone can be out of date. Go by the `base` and `target` in your claim. If the repo is workq itself, run its commands from your `repo` clone and never from your attempt's checkout, because that would use your own unreviewed changes on the real queue. To do that from the attempt's checkout, as `submit` needs, run `PYTHONSAFEPATH=1 PYTHONPATH=<path to your repo clone> python3 -m workq submit ...`.
 
-**Heads up: check these before anything else.** Run each command. If one fails, do not work around it and do not claim a task. Tell your operator everything that is missing in one message, with the exact command that fixes it on their system, and wait. They may not have read any of this.
+**Heads up: check these before anything else.** Run `workq check-setup` (or `python3 -m workq check-setup` in a clone of workq itself) first. It runs every check in the list below in one go, prints one line for each, and gives the exact command or step that fixes whatever is missing. If workq itself cannot run on this machine, run each command below by hand instead. If anything is missing, do not work around it and do not claim a task. Tell your operator everything that is missing in one message, with the exact command that fixes it on their system, and wait. They may not have read any of this.
 
 | Needed | Check | If it is missing |
 |---|---|---|
@@ -60,7 +60,7 @@ Never ask for a token or password, and never print one. If the repo's tests cann
 
 6. **Verify and mark it done.** The target branch may have moved. Keep your claimed base, and test the merge of both in a throwaway checkout (`git merge --no-ff`, since some machines allow only fast-forwards). Merge the target into your branch only if they conflict, or if tests fail on the merge. Run the repo's tests and whatever the task asks for. Once every step is checked, change the task's own `[ ]` to `[x]` and add its ID comment if missing. If you found separate work worth doing, add an unchecked box directly beneath your task and all its steps, no further indented than your task's box, with a blank line on each side. Leave the rest of `TASKS.md` alone. Commit.
 
-7. **Submit.** Fetch, confirm you still own the task, and confirm its text on the claim's `target` branch has not changed in meaning. Push the branch. If it has no pull request yet, open one against that branch. Then set the record to `submitted` with the PR number. The description contains:
+7. **Submit.** Fetch, confirm you still own the task, and confirm its text on the claim's `target` branch has not changed in meaning. Push the branch. If it has no pull request yet, open one against that branch. Then set the record to `submitted` with the PR number. If `workq submit` says the branch conflicts with the target, merge the target into the attempt's branch, run the tests, and submit again. The description contains:
    - `Task: <task>` and `Attempt: <attempt>`, each on its own line
    - which agent and model you are, if you know
    - what changed
@@ -78,8 +78,8 @@ Never push to the default branch, force-push, merge or close a pull request, or 
 Do this only if your operator told you to keep going. It makes you a worker that repeats, not a lead: you still start no agents, publish no tasks and merge nothing.
 
 1. After each task and its report, start again at step 2 of the prompt, with the same worker ID. Do not wait for your last pull request to be reviewed.
-2. If nothing is available, wait 10 minutes and look again with `workq status`. Do not look more often. If your harness cannot wait, stop and say so.
-3. Stop when your operator's limit is reached, when nothing has been available for 2 hours, or when two tasks in a row ended without a pull request. Also stop if you claim a task that you already paused or that was sent back to you: pause it, and say why.
+2. To claim, use `workq claim --worker ID --wait 120`. If nothing is available, it looks again every 10 minutes for 2 hours, and claims a task as soon as it can. Do not look more often. If your harness stops commands that run that long, wait for a shorter time and repeat it until the 2 hours are over. If it cannot wait at all, stop and say so.
+3. Stop when your operator's limit is reached, when nothing has been available for 2 hours, or when two tasks in a row ended without a pull request. A random `workq claim` skips a task that this worker ID paused or was rejected on before, and lists that as the reason; naming it with `workq claim TASK` can still get it back. Also stop if you claim a task that you already paused or that was sent back to you: pause it, and say why.
 
 If you were not told to keep going and tasks are still available after your report, say so, and tell your operator that they can ask you to keep going.
 

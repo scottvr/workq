@@ -2,12 +2,13 @@
 import contextlib
 import io
 import json
+import subprocess
 import sys
 import unittest
 from unittest import mock
 
 from tests import test_choosing
-from tests.repos import git, link_script
+from tests.repos import git, link_program
 from workq import cli, submitting
 from workq.claims import LostRace, Queue
 from workq.github import GitHubError, PullRequests
@@ -52,7 +53,7 @@ TEXT = "Parse `v1.2` files. Tests cover both line endings."
 class SubmittingTest(test_choosing.ChoosingTest):
     def setUp(self):
         super().setUp()
-        link_script(self.bin / "gh", FAKE_GH)
+        link_program(self.bin / "gh", FAKE_GH)
 
     def start(self, *, target="trunk", expired=False, text=TEXT, box=None):
         """Claim a task as bob and commit some work for it in the clone."""
@@ -65,7 +66,7 @@ class SubmittingTest(test_choosing.ChoosingTest):
         return self.claim
 
     def work(self, name):
-        (self.repo / name).write_text("work\n")
+        (self.repo / name).write_text("work\n", newline="\n")
         git(self.repo, "add", name)
         git(self.repo, "commit", "--quiet", "-m", f"Write {name}")
 
@@ -113,6 +114,15 @@ class SubmittingTest(test_choosing.ChoosingTest):
                       git(self.remote, "show", f"{self.claim.branch}:TASKS.md"))
         self.assertEqual(self.commits(), [f"Check off {self.claim.task}", "Write parser.py"])
 
+    def refuse_commits(self):
+        """Install a hook that makes `git commit` fail, and return its path."""
+        hook = self.root / "hooks" / "pre-commit"
+        hook.parent.mkdir()
+        hook.write_text("#!/bin/sh\necho no commits today >&2\nexit 1\n", newline="\n")
+        hook.chmod(0o755)
+        git(self.repo, "config", "core.hooksPath", str(hook.parent))
+        return hook
+
     def commits(self):
         return git(self.repo, "log", "--format=%s", f"{self.claim.base}..").splitlines()
 
@@ -139,10 +149,10 @@ class SubmitTest(SubmittingTest):
         path = self.repo / "TASKS.md"
         start = path.read_text()
         self.assert_refused("line 4, 'Read it.'; line 5, 'Write it.'")
-        path.write_text(start.replace(steps.format(" ", " "), steps.format("x", " ")))
+        path.write_text(start.replace(steps.format(" ", " "), steps.format("x", " ")), newline="\n")
         git(self.repo, "commit", "--quiet", "-a", "-m", "Read it")
         self.assert_refused("unchecked steps: line 5, 'Write it.'")
-        path.write_text(start.replace(steps.format(" ", " "), steps.format("x", "x")))
+        path.write_text(start.replace(steps.format(" ", " "), steps.format("x", "x")), newline="\n")
         self.assert_refused("unchecked steps: line 5, 'Write it.'")  # it is not committed
         git(self.repo, "commit", "--quiet", "-a", "-m", "Write it")
 
@@ -175,7 +185,7 @@ class SubmitTest(SubmittingTest):
         self.start()
         path = self.repo / "TASKS.md"
         path.write_text(path.read_text().replace(
-            f"[ ] {TEXT}", f"[x] {TEXT} <!-- workq:{self.claim.task} -->"))
+            f"[ ] {TEXT}", f"[x] {TEXT} <!-- workq:{self.claim.task} -->"), newline="\n")
         git(self.repo, "commit", "--quiet", "-a", "-m", f"Check off {self.claim.task}")
         self.assertEqual(self.submit()[0], 0)
         self.assert_delivered()
@@ -201,13 +211,95 @@ class SubmitTest(SubmittingTest):
         self.assertEqual(git(self.repo, "diff", "--shortstat", "HEAD~"),
                          "1 file changed, 1 insertion(+), 1 deletion(-)")
 
-
     def test_a_pull_request_from_a_fork_is_not_taken_for_the_result(self):
         self.start()
         self.pulls({"number": 1, "state": "OPEN", "headRefName": self.claim.branch,
                     "baseRefName": "trunk", "fork": True})
         self.assertEqual(self.submit()[0], 0)
         self.assertEqual((self.created(), self.record().pr), (1, 2))
+
+
+class WindowsLineEndingsTest(SubmittingTest):
+    """With `core.autocrlf=true`, TASKS.md has CRLF line endings in the checkout and LF in Git."""
+
+    def start(self, **options):
+        super().start(**options)
+        self.path = self.repo / "TASKS.md"
+        git(self.repo, "config", "core.autocrlf", "true")
+        self.path.unlink()  # Git converts a file only when it writes it
+        git(self.repo, "checkout", "--quiet", "--", "TASKS.md")
+        self.assert_endings("lf", "crlf")
+
+    def assert_endings(self, stored, checked_out):
+        # The other helpers read text, in which both kinds of line ending look the same.
+        self.assertEqual(git(self.repo, "ls-files", "--eol", "TASKS.md").split()[:2],
+                         [f"i/{stored}", f"w/{checked_out}"])
+
+    def edit(self, old, new):
+        content = self.path.read_bytes()
+        self.assertEqual(content.count(old.encode()), 1)
+        self.path.write_bytes(content.replace(old.encode(), new.encode()))
+
+    def assert_submitted(self):
+        code, _, err = self.submit()
+        self.assertEqual(code, 0, err)
+        self.assert_delivered()
+        self.assert_endings("lf", "crlf")
+        self.assertEqual(git(self.repo, "diff", "--shortstat", "HEAD~"),
+                         "1 file changed, 1 insertion(+), 1 deletion(-)")
+
+    def test_a_plain_submit(self):
+        self.start()
+        self.assert_submitted()
+
+    def test_a_box_checked_by_hand(self):
+        self.start()
+        self.edit(f"[ ] {TEXT}", f"[x] {TEXT}")
+        self.assert_submitted()
+
+    def test_a_box_checked_by_hand_with_its_id(self):
+        self.start()
+        self.edit(f"[ ] {TEXT}", f"[x] {TEXT} <!-- workq:{self.claim.task} -->")
+        self.assert_submitted()
+
+    def test_a_commit_that_failed(self):
+        self.start()
+        hook = self.refuse_commits()
+        code, _, err = self.submit()
+        self.assertEqual(code, 1)
+        self.assertIn("no commits today", err)
+        self.assert_endings("lf", "crlf")
+        self.assertIn("TASKS.md", git(self.repo, "status", "--porcelain"))
+        hook.unlink()
+        self.assert_submitted()
+
+    def test_another_uncommitted_edit(self):
+        self.start()
+        self.edit(f"[ ] {TEXT}", f"[x] {TEXT}")
+        self.edit("Another task.", "Another task, reworded.")
+        content = self.path.read_bytes()
+        self.assert_refused("commit or remove these changes first:\n   M TASKS.md")
+        self.assertEqual(self.path.read_bytes(), content)
+
+    def test_a_file_that_was_committed_with_them(self):
+        """Git leaves such a file alone, although it would convert a new one."""
+        super().start()
+        self.path = self.repo / "TASKS.md"
+        self.path.write_bytes(self.path.read_bytes().replace(b"\n", b"\r\n"))
+        git(self.repo, "commit", "--quiet", "-a", "-m", "Use CRLF")
+        git(self.repo, "config", "core.autocrlf", "true")
+        self.edit(f"[ ] {TEXT}", f"[x] {TEXT}")
+        code, _, err = self.submit()
+        self.assertEqual(code, 0, err)
+        self.assert_endings("crlf", "crlf")
+        self.assertEqual(git(self.repo, "diff", "--shortstat", "HEAD~"),
+                         "1 file changed, 1 insertion(+), 1 deletion(-)")
+
+    def test_line_endings_changed_by_hand_without_the_setting(self):
+        self.start()
+        git(self.repo, "config", "core.autocrlf", "false")
+        self.edit(f"[ ] {TEXT}", f"[x] {TEXT}")
+        self.assert_refused("commit or remove these changes first")
 
 
 class RefusalTest(SubmittingTest):
@@ -219,7 +311,7 @@ class RefusalTest(SubmittingTest):
                               (tasks, tasks.read_text() + "\n- [ ] Follow up.\n")):
             for staged in (False, True):
                 with self.subTest(path.name, staged=staged):
-                    path.write_text(content)
+                    path.write_text(content, newline="\n")
                     if staged:
                         git(self.repo, "add", path.name)
                     self.assert_refused(path.name)
@@ -251,8 +343,18 @@ class RefusalTest(SubmittingTest):
             with self.subTest(reason):
                 self.tasks(box)
                 self.assert_refused(reason)
-        # The same words, wrapped differently, are the same task.
+        # The same words, wrapped differently, are the same task, though the checkoff now
+        # conflicts with the target's new wrapping until that is settled.
         self.tasks(f"- [ ] {TEXT.replace('. ', '.' + chr(10) + '  ')}{tag}")
+        before = self.everything()
+        code, out, err = self.submit()
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("conflicts with trunk in:\n  TASKS.md", err)
+        self.assertNotIn("has changed", err)
+        self.assertEqual(self.everything(), before)
+        git(self.repo, "fetch", "--quiet", "origin", "trunk")
+        subprocess.run(["git", "-C", str(self.repo), "merge", "--no-edit", "--no-ff",
+                        "origin/trunk"], check=True, capture_output=True)
         self.assertEqual(self.submit()[0], 0)
 
     def test_a_task_moved_to_another_heading(self):
@@ -314,6 +416,131 @@ class RefusalTest(SubmittingTest):
         self.assertEqual((self.created(), self.record().state), (0, "claimed"))
 
 
+class ConflictTest(SubmittingTest):
+    def start_touching(self, *, blank=False):
+        """Start with two adjacent boxes, with the target checking the first one."""
+        gap = "\n\n" if blank else "\n"
+        box = f"- [ ] First.{gap}- [ ] Second. <!-- workq:wq-0000000a -->"
+        target = (f"- [x] First. <!-- workq:wq-0000000b -->{gap}"
+                  "- [ ] Second. <!-- workq:wq-0000000a -->")
+        self.start(text="Second.", box=box)
+        self.tasks(target, "- [ ] Another task.")
+
+    def test_a_touching_box_checked_on_the_target_conflicts_with_the_checkoff(self):
+        self.start_touching()
+        before = self.everything()
+        code, out, err = self.submit()
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("conflicts with trunk in:\n  TASKS.md", err)
+        self.assertIn("merge trunk into the attempt's branch", err)
+        self.assertEqual(self.everything(), before)
+
+    def test_a_touching_box_with_a_blank_line_does_not_conflict(self):
+        self.start_touching(blank=True)
+        code, _, err = self.submit()
+        self.assertEqual(code, 0, err)
+        self.assert_delivered()
+
+    def test_submitting_again_after_merging_around_the_touching_conflict(self):
+        self.start_touching()
+        self.assertEqual(self.submit()[0], 1)
+        git(self.repo, "fetch", "--quiet", "origin", "trunk")
+        subprocess.run(["git", "-C", str(self.repo), "merge", "--no-edit", "--no-ff",
+                        "origin/trunk"], check=True, capture_output=True)
+        code, _, err = self.submit()
+        self.assertEqual(code, 0, err)
+        [pull] = self.on_github()
+        self.assertEqual((self.record().state, self.record().pr), ("submitted", pull["number"]))
+        text = git(self.remote, "show", f"{self.claim.branch}:TASKS.md")
+        self.assertIn("- [x] First.", text)
+        self.assertIn(f"- [x] Second. <!-- workq:{self.claim.task} -->", text)
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+
+    def test_submitting_again_after_checking_the_box_by_hand(self):
+        self.start_touching()
+        self.assertEqual(self.submit()[0], 1)
+        git(self.repo, "fetch", "--quiet", "origin", "trunk")
+        subprocess.run(["git", "-C", str(self.repo), "merge", "--no-edit", "--no-ff",
+                        "origin/trunk"], check=True, capture_output=True)
+        path = self.repo / "TASKS.md"
+        path.write_text(path.read_text().replace("- [ ] Second.", "- [x] Second."), newline="\n")
+        code, _, err = self.submit()
+        self.assertEqual(code, 0, err)
+        [pull] = self.on_github()
+        self.assertEqual((self.record().state, self.record().pr), ("submitted", pull["number"]))
+        text = git(self.remote, "show", f"{self.claim.branch}:TASKS.md")
+        self.assertIn("- [x] First.", text)
+        self.assertIn(f"- [x] Second. <!-- workq:{self.claim.task} -->", text)
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+
+    def test_checking_an_untagged_box_by_hand_then_submitting(self):
+        base = self.tasks("- [ ] First.\n- [ ] Second.", "- [ ] Another task.")
+        self.claim = self.hold("Second.", base=base)
+        git(self.repo, "fetch", "--quiet", "origin", "trunk")
+        git(self.repo, "checkout", "--quiet", "-b", self.claim.branch, base)
+        self.work("parser.py")
+        self.tasks("- [x] First. <!-- workq:wq-0000000b -->\n- [ ] Second.", "- [ ] Another task.")
+        self.assertEqual(self.submit()[0], 1)
+        git(self.repo, "fetch", "--quiet", "origin", "trunk")
+        subprocess.run(["git", "-C", str(self.repo), "merge", "--no-edit", "--no-ff",
+                        "origin/trunk"], check=True, capture_output=True)
+        path = self.repo / "TASKS.md"
+        path.write_text(path.read_text().replace("- [ ] Second.", "- [x] Second."), newline="\n")
+        code, _, err = self.submit()
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"- [x] Second. <!-- workq:{self.claim.task} -->\n",
+                      git(self.remote, "show", f"{self.claim.branch}:TASKS.md"))
+
+    def test_a_clean_merge_with_a_moved_target_proceeds(self):
+        self.start()
+        self.push("trunk", "other.py", "other\n")
+        self.assertEqual(self.submit()[0], 0)
+        self.assert_delivered()
+
+    def test_a_conflict_names_the_files_and_changes_nothing(self):
+        self.start()
+        self.push("trunk", "parser.py", "other\n")
+        before = self.everything()
+        code, out, err = self.submit()
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("parser.py", err)
+        self.assertIn("merge trunk into the attempt's branch", err)
+        self.assertIn("run the tests", err)
+        self.assertIn("submit again", err)
+        self.assertEqual(self.everything(), before)
+
+    def test_submitting_again_after_settling_a_conflict_works(self):
+        self.start()
+        self.push("trunk", "parser.py", "other\n")
+        self.assertEqual(self.submit()[0], 1)
+        git(self.repo, "fetch", "--quiet", "origin", "trunk")
+        subprocess.run(["git", "-C", str(self.repo), "merge", "--no-edit", "--no-ff",
+                        "origin/trunk"], capture_output=True)
+        (self.repo / "parser.py").write_text("resolved\n", newline="\n")
+        git(self.repo, "add", "parser.py")
+        git(self.repo, "commit", "--quiet", "--no-edit")
+        code, _, err = self.submit()
+        self.assertEqual(code, 0, err)
+        self.assertEqual((self.record().state, self.record().pr), ("submitted", 1))
+        self.assertEqual(self.created(), 1)
+
+    def test_an_open_pull_request_can_be_recorded_despite_a_conflict(self):
+        self.start()
+        create = PullRequests.create
+
+        def crash_after_create(*args, **kwargs):
+            create(*args, **kwargs)
+            raise GitHubError("crash")
+        with mock.patch.object(PullRequests, "create", crash_after_create):
+            code, _, _ = self.submit()
+        self.assertEqual(code, 1)
+        self.push("trunk", "parser.py", "other\n")
+        code, _, err = self.submit()
+        self.assertEqual(code, 0, err)
+        self.assertEqual((self.record().state, self.record().pr), ("submitted", 1))
+        self.assertEqual(self.created(), 1)
+
+
 class RunAgainTest(SubmittingTest):
     def crash(self, owner, name, *, after):
         """Submit, failing just before or after one step."""
@@ -343,11 +570,7 @@ class RunAgainTest(SubmittingTest):
 
     def test_a_commit_that_failed(self):
         self.start()
-        hook = self.root / "hooks" / "pre-commit"
-        hook.parent.mkdir()
-        hook.write_text("#!/bin/sh\necho no commits today >&2\nexit 1\n")
-        hook.chmod(0o755)
-        git(self.repo, "config", "core.hooksPath", str(hook.parent))
+        hook = self.refuse_commits()
         code, _, err = self.submit()
         self.assertEqual(code, 1)
         self.assertIn("no commits today", err)

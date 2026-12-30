@@ -1,0 +1,40 @@
+name: Tests
+
+on:
+  # Never `pull_request_target`, which would run a stranger's code with this repo's access.
+  pull_request:
+    branches: [main, "sprint/**"]
+  push:
+    branches: [main, "sprint/**"]
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request or branch replaces a run that has not finished.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Python ${{ matrix.python }}${{ matrix.os == 'windows-latest' && ' on Windows' || '' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:  # the oldest supported version and the newest stable one
+          - {os: ubuntu-latest, python: "3.11", minutes: 10}
+          - {os: ubuntu-latest, python: "3.x", minutes: 10}
+          # Windows takes much longer to start a program, and the tests start Git all the time.
+          - {os: windows-latest, python: "3.x", minutes: 20}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+          check-latest: true
+      - run: python --version && git --version
+      - run: python -m tests.parallel

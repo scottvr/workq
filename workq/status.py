@@ -28,7 +28,7 @@ class Entry:
     task: Task
     claim: Claim | None = None
     renewed_at: datetime | None = None  # when it was claimed, if it has not been renewed
-    branch_changed_at: datetime | None = None  # None if no work has been pushed
+    branch_changed_at: datetime | None = None  # None if no work was pushed, or not looked up
     unrecorded_pr: int | None = None  # open from the claim's own branch, but not in its record
     steps_done: int | None = 0  # None if the result branch no longer has the task as claimed
     steps_on_branch: bool = False  # whether they were counted there, not on the target
@@ -43,31 +43,39 @@ class Status:
     elsewhere: list[Entry] = field(default_factory=list)  # unfinished, on other targets
     problems: list[str] = field(default_factory=list)  # for the maintainer to settle
     github_error: str | None = None  # why pull requests could not all be checked
+    holds: list = field(default_factory=list)  # active holds in the config
 
     def to_data(self):
         """Return the same facts as plain JSON values."""
         return {"checked_at": _time(self.checked_at), "target": self.target, "base": self.base,
                 "tasks": [_entry_data(entry) for entry in self.tasks],
                 "other_targets": [_entry_data(entry) for entry in self.elsewhere],
-                "problems": self.problems, "github_error": self.github_error}
+                "problems": self.problems, "github_error": self.github_error,
+                "holds": [hold.to_data() for hold in self.holds]}
 
 
-def read_status(queue, pulls, now=None, snapshot=None):
+def read_status(queue, pulls, now=None, snapshot=None, *, every_push=False):
     """Look at the queue once, as of `snapshot` if given.
+
+    When work was last pushed is looked up for running claims or, with `every_push`, also for those
+    that are submitted or paused.
 
     This changes no branch, record or pull request.
     """
     now = (now or datetime.now(timezone.utc)).replace(microsecond=0)
     snapshot = snapshot or queue.load()
     found = survey(queue, snapshot, pulls, now)
-    status = Status(now, found.target, found.base, problems=list(found.problems))
+    status = Status(now, found.target, found.base, problems=list(found.problems),
+                    holds=list(found.active_holds))
     reasons = {task.line: reason for task, reason in found.refused}
     for task in sorted(found.eligible + [task for task, _ in found.refused],
                        key=lambda task: task.line):
         claim = found.records.get(task.line)
         reason = reasons.get(task.line)
         if reason is None:
-            status.tasks.append(Entry(AVAILABLE, _why_free(claim), task, claim))
+            hold = found.holds.get(task.line)
+            status.tasks.append(Entry(AVAILABLE, hold.reason() if hold else _why_free(claim),
+                                      task, claim))
         elif task.line in found.waiting:
             status.tasks.append(Entry(WAITING, reason, task, claim))
         elif claim is None or task.line in found.unclear:
@@ -94,9 +102,12 @@ def read_status(queue, pulls, now=None, snapshot=None):
     # A new attempt starts from the target, so what a released one did no longer counts.
     stepped = [entry for entry in status.tasks + status.elsewhere
                if entry.task.steps and entry.claim and entry.claim.state != "released"]
-    results = queue.results([entry.claim for entry in running + stepped])
+    held = [entry for entry in status.tasks + status.elsewhere
+            if every_push and entry.claim and entry.claim.state in ("submitted", "paused")]
+    results = queue.results([entry.claim for entry in running + stepped + held])
     for entry in running:
         entry.renewed_at = queue.changed_at(snapshot, entry.claim.task)
+    for entry in running + held:
         if entry.claim.attempt in results:
             entry.branch_changed_at = queue.committed_at(results[entry.claim.attempt])
     for entry in status.tasks + status.elsewhere:

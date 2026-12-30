@@ -107,6 +107,24 @@ A name means the task in `TASKS.md` that has it, finished or not. If none does, 
 
 Needs matter only when a task is claimed. Whoever holds a task keeps it, and may renew and submit it, whatever happens to the tasks it needed.
 
+## Holds
+
+A maintainer can reserve an unclaimed task for a worker without claiming it. `workq hold TASK
+--for NAME` holds it for the worker IDs `NAME` and `NAME-` followed by anything, for 24 hours or for
+as long as `--minutes` says. While it is held, a random `workq claim` skips it for everyone else
+and gives that as the reason, while the worker it is held for gets it before any other task.
+Naming the task with `workq claim TASK` also respects the hold. The task can be named for a hold by
+its ID, its name in parentheses, or its text, and it need not have an ID yet.
+
+The hold ends when the task is claimed, when its time is up, or with `workq hold TASK --end`.
+`workq hold` lists the holds, and `workq status` shows them. Holding a task that is claimed,
+finished, or already held is refused.
+
+Holds live in a `holds` field of `.workq/config.json`, not in claim records, so an older copy of
+workq can still read the queue, although it does not respect holds. Opening, closing, and ending a
+sprint keep them, and closing a sprint does not wait for them. Worker IDs are not checked against
+GitHub: a hold is an agreement between workers following these rules, not a lock.
+
 ## The target branch
 
 New work comes from one branch, the target. `.workq/config.json` on `work-queue` names it:
@@ -116,9 +134,9 @@ New work comes from one branch, the target. `.workq/config.json` on `work-queue`
 ```
 
 - Without that file, the target is the remote's default branch.
-- A `target` of `null` offers no work. Claim nothing.
-- `closing` names the last sprint once `workq sprint close` has set the target to `null`, so that running it again carries on. It does not affect claiming.
-- The file may have other fields. Keep them when you change it.
+- A `target` of `null` offers no work. Claim nothing. `workq sprint close` sets it to `null`, and `workq sprint end` makes the default branch the target again once that sprint has been delivered.
+- `closing` names the last sprint once `workq sprint close` has set the target to `null`, so that running it again carries on. It does not affect claiming. While it is set, `workq claim` and `workq sprint close` mention `workq sprint end`. That command refuses while a sprint is open or the last one has not been delivered, and running it again changes nothing.
+- The file may have other fields, including `holds` (see [Holds](#holds)). Keep them when you change it.
 - If the file cannot be read, has no `target`, or names a branch that does not exist, claim nothing and report it.
 
 Read the file from the same commit of `work-queue` as the records. It decides only what can be claimed. An attempt keeps the `target` in its record, so it can still be renewed, submitted, paused or released after the file changes, and its pull request goes to the branch it started from.
@@ -147,6 +165,12 @@ A worker holds one task at a time. Before choosing, look for a record that is `c
 `workq claim` does this for you: it renews the claim if it can, prints that record, and says that you already held it. If another worker has retaken the task, the record names them, you hold nothing, and you choose as usual. This is why a worker ID must be unique: two workers sharing one would be given the same attempt.
 
 `workq claim` applies these rules. Read `TASKS.md` from the latest target branch, never from a pull request. Find every eligible box, then pick one at random, so that workers starting together rarely want the same one. By hand, number the eligible boxes from 1 and run `python3 -c "import secrets; print(secrets.randbelow(COUNT) + 1)"` with their count. Do not choose by preference. If your push is rejected and your task is still free, claim the same one again.
+
+`workq claim TASK` claims one particular task instead of choosing at random. `TASK` can be a task's ID, its name in parentheses, or its whole text. If exactly one unchecked box on the target branch matches it that way, that box is the one, even when another task's text starts with `TASK`. Otherwise `TASK` can also be the start of a task's text, as long as exactly one unchecked box matches; two boxes with the same whole text are still refused. If none matches, several match, or the matching task is not eligible, the command gives the reason, claims nothing else, and exits as it does when nothing is eligible. After a lost race it tries that task again only if it is still free. The same rule chooses the task a worker already holds when it names one; if it holds a different task, the command says which one and changes nothing. A lead can use this with `--worker` to reserve a task for somebody.
+
+When `workq claim` picks at random, it skips a task if this worker ID paused it or was rejected on an earlier attempt at it, and lists that as the reason instead. Another worker can still take it, and this worker can still get it by naming it with `workq claim TASK`, as when the maintainer has changed something and wants it tried again. An earlier attempt that only expired does not count. This is read from the history of the claim record; it stores nothing new.
+
+`workq claim --wait MINUTES`, with or without `TASK`, applies the same rules again every 10 minutes, or as often as `--every MINUTES` says, until it has claimed a task or the time is up. While it waits, it also keeps trying if the remote or GitHub cannot be reached. It stops at once if waiting cannot help: the remote refuses the push, a record cannot be read, or the worker holds a different task than `TASK`. After Ctrl-C it prints the record if it had just claimed a task, and the worker then holds that task.
 
 Every eligible task can be worked on by itself, in any order. A task that depends on another says so, as described under [Tasks that need other tasks](#tasks-that-need-other-tasks), and is not eligible until that one is finished. A box is any list item GitHub would show with a checkbox. The boxes to choose from are those of tasks, never [steps](#tasks-and-steps). Ignore boxes inside code, HTML comments and block quotes.
 
