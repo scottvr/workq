@@ -48,10 +48,17 @@ import os, unittest
 class Dies(unittest.TestCase):
     def test_dies(self): os._exit(0)
 """
+SLOW = """
+import time, unittest
+
+class Slow(unittest.TestCase):
+    def test_fast(self): pass
+    def test_slow(self): time.sleep(0.05)
+"""
 
 
 class ParallelTest(unittest.TestCase):
-    def run_suite(self, **files):
+    def run_suite(self, slowest=0, **files):
         """Run a suite made of these files, and return whether it passed and what was printed."""
         with tempfile.TemporaryDirectory() as directory:
             # Names of their own, because discovery imports them into this process.
@@ -59,7 +66,7 @@ class ParallelTest(unittest.TestCase):
                 Path(directory, f"test_{name}_for_parallel.py").write_text(source)
             err = io.StringIO()
             with contextlib.redirect_stderr(err), isolated_imports():
-                ok = parallel.run(directory, directory, 2)
+                ok = parallel.run(directory, directory, 2, slowest=slowest)
         return ok, err.getvalue()
 
     def test_everything_passes(self):
@@ -75,6 +82,16 @@ class ParallelTest(unittest.TestCase):
         for name in ("fails", "part_fails", "skipped", "unexpected", "never_starts"):
             self.assertRegex(err, rf"did not run and pass: .*\.test_{name}\n")
         self.assertIn("FAILED: 2 of 7 tests passed", err)
+
+    def test_slowest_prints_tests_and_files(self):
+        ok, err = self.run_suite(good=PASS, slow=SLOW, slowest=5)
+        self.assertTrue(ok, err)
+        self.assertIn("slowest tests (up to 5):", err)
+        self.assertIn("slowest test files (up to 5):", err)
+        self.assertRegex(err, r"\d+\.\d+s\s+.*test_slow\b")
+        self.assertRegex(err, r"\d+\.\d+s\s+test_slow_for_parallel\.py")
+        ok, err = self.run_suite(good=PASS)
+        self.assertNotIn("slowest", err)
 
     def test_a_process_that_dies_fails_the_run(self):
         ok, err = self.run_suite(dies=DIES)

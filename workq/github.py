@@ -95,6 +95,7 @@ class PullRequests:
         self.repo = repo
         self.remote = remote
         self._lists = {}
+        self._url_cache = None
 
     def open_for(self, task):
         """Return the number of an open pull request from any attempt at `task`, or None."""
@@ -329,7 +330,9 @@ class PullRequests:
         _run("gh", "pr", "close", str(number), "--repo", self._url())
 
     def _url(self):
-        return _url(self.repo, self.remote)
+        if self._url_cache is None:
+            self._url_cache = _url(self.repo, self.remote)
+        return self._url_cache
 
     def _list(self, state, *more):
         """Return the number and branch, and any other fields named, of each pull request."""
@@ -353,6 +356,12 @@ class Repo:
     def __init__(self, repo, remote="origin"):
         self.repo = repo
         self.remote = remote
+        self._url_cache = None
+
+    def _url(self):
+        if self._url_cache is None:
+            self._url_cache = _url(self.repo, self.remote)
+        return self._url_cache
 
     def access(self):
         data = self._api("")
@@ -424,7 +433,7 @@ class Repo:
         # GH_REPO fills in the placeholders.
         try:
             return _api(f"repos/{{owner}}/{{repo}}{path}", method, body, kind,
-                        env={**os.environ, "GH_REPO": _url(self.repo, self.remote)})
+                        env={**os.environ, "GH_REPO": self._url()})
         except GitHubError as error:
             # The answer for a private repo on a plan that lacks a feature.
             if "Upgrade to GitHub" in str(error):

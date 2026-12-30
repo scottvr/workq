@@ -27,7 +27,7 @@ jobs:
           - {os: ubuntu-latest, python: "3.11", minutes: 10}
           - {os: ubuntu-latest, python: "3.x", minutes: 10}
           # Windows takes much longer to start a program, and the tests start Git all the time.
-          - {os: windows-latest, python: "3.x", minutes: 20}
+          - {os: windows-latest, python: "3.x", minutes: 20, args: "-j 16"}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -37,4 +37,4 @@ jobs:
           python-version: ${{ matrix.python }}
           check-latest: true
       - run: python --version && git --version
-      - run: python -m tests.parallel
+      - run: python -m tests.parallel --slowest 20 ${{ matrix.args }}
