@@ -1,3 +1,4 @@
 {
-  "target": "sprint/faster-tests"
+  "target": null,
+  "closing": "sprint/faster-tests"
 }
