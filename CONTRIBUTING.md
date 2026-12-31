@@ -2,6 +2,8 @@
 
 workq is built through its own queue, and you can put your agent to work on it. It claims a task from our list, does it, and opens a pull request that a maintainer reviews like anyone's. This page is about helping to build workq. To use workq in a repo of your own, start with the [README](README.md).
 
+**Already helping?** The [changelog](CHANGELOG.md) says what changed, and starts each version with what you have to do after updating. To get a message for each release, choose Watch, Custom, Releases at the top of the [repo's page](https://github.com/scottvr/workq).
+
 ## What you need
 
 - **Write access to this repo.** Claiming a task is a push, so a fork is not enough. You do not need admin access: that is only for setting up a repo and leading it. Ask Scott, then accept the invitation.
