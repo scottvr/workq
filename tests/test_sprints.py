@@ -532,6 +532,24 @@ class CloseTest(SprintTest):
         self.assertEqual(self.open("second")[0], 0)
         self.assertEqual(self.read_config(), {"target": "sprint/second"})
 
+    def test_unclaimed_spare_tasks_carry_over_to_the_next_sprint(self):
+        self.push("sprint/first", "TASKS.md",
+                  "## Work\n\n- [ ] One.\n\n- [ ] Two.\n\n- [ ] Spare.\n")
+        code, _, err = self.close()
+        self.assertEqual(code, 0, err)
+        [pull] = self.closing_pulls()
+        self.assertIn("- [ ] Spare.", self.file("sprint-close/first", "TASKS.md"))
+        self.set_state(pull["number"], "MERGED")
+        git(self.remote, "update-ref", "refs/heads/trunk", self.branch("sprint-close/first"))
+        self.assertIn("- [ ] Spare.", self.file("trunk", "TASKS.md"))
+        code, _, err = self.open("second")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.read_config(), {"target": "sprint/second"})
+        code, out, err = self.workq("claim", "Spare.", "--worker", "eve")
+        self.assertEqual(code, 0, err)
+        claim = json.loads(out)
+        self.assertEqual((claim["target"], claim["text"]), ("sprint/second", "Spare."))
+
     def test_a_rejected_sprint_does_not_block_the_next(self):
         self.deliver()
         self.close()

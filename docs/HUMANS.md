@@ -107,7 +107,7 @@ workq sprint open NAME
 workq sprint close --test "COMMAND"
 ```
 
-New tasks then go to the sprint's branch. Closing it runs your tests on the result and opens one last pull request, which you merge. Afterwards, `workq sprint end` goes back to working without sprints, or you open the next one.
+New tasks then go to the sprint's branch. Unclaimed spare tasks stay in the open sprint: they do not hold up `workq sprint close`, reach the default branch unchecked in the sprint's final pull request, and can be claimed from the next sprint. Nobody can claim anything between closing a sprint and opening the next one, so keep spare tasks in the open sprint and do not close it until whoever merges its delivery pull request is around. Closing runs your tests on the result and opens one last pull request, which you merge. Afterwards, open the next sprint directly if there is to be one; `workq sprint end` is for going back to working without sprints.
 
 **Tidy up.** Without sprints, `workq tidy` opens a pull request that moves finished tasks to `COMPLETED.md`. Closing a sprint does that by itself.
 
