@@ -1,3 +1,14 @@
 {
-  "target": "sprint/lead-and-save"
+  "target": "sprint/lead-and-save",
+  "holds": [
+    {
+      "task": null,
+      "heading": [
+        "Leading"
+      ],
+      "text": "(lead-only) Keep a lead's commands to the leads. `.workq/settings.toml` may have a table `[lead]` with `logins`, a list of GitHub logins, read from the default branch like the rest of that file and never from the operator's. If it is there, `workq publish`, `merge`, `reject`, `revise`, `tidy`, `hold` and `workq sprint` with an action, and `pause` and `release` with `--maintainer`, first ask `gh` which login is in use and refuse anyone who is not on the list, before they change anything. The refusal names the leads and what a worker does instead, such as `workq propose` for new tasks. The same commands without an action, `--dry-run` and everything that only reads stay open to all. If the list is there but is empty or wrong, or the login cannot be found out, they refuse and say how to repair it. Without the table, everything works as before. Logins are compared without regard to case. `workq settings` shows the leads and whether you are one, `workq init` suggests the table but does not write it, and this repo's file lists `scottvr`. `docs/LEAD.md`, `docs/HUMANS.md`, `docs/BOOTSTRAP.md` and `CHANGELOG.md` describe it and say plainly that it prevents mistakes and is not protection: whoever may write to the repo can still push with Git, and agents that share a login cannot be told apart. `docs/BOOTSTRAP.md` tells a worker not to look for a way around a refusal. Tests cover a lead, somebody else, a shared repo without the table, an unknown login, and for each command that nothing was changed when it refused. Needs: chat-entries, revise",
+      "for": "jmasseo",
+      "expires_at": "2027-01-01T12:53:30Z"
+    }
+  ]
 }
