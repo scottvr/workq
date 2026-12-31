@@ -21,7 +21,7 @@ _TOKEN_PATTERNS = (
     re.compile(rb"\bAKIA[0-9A-Z]{16}\b"),
     re.compile(rb"\bgh[pousr]_[A-Za-z0-9]{36,}\b"),
     re.compile(rb"\bnpm_[A-Za-z0-9]{36}\b"),
-    re.compile(rb"(?i)_authToken\s*=\s*[A-Za-z0-9._~+/-]{8,}"),
+    re.compile(rb"(?i)_authToken\s*=\s*[A-Za-z0-9._~+/-]{4,}"),
     re.compile(rb"\bsk-(?:ant|proj|svcacct|admin)-[A-Za-z0-9_-]{20,}\b"),
 )
 
