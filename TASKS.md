@@ -12,10 +12,10 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Commands
 
-- [ ] (review-short) Let `workq review --test` show whether the tests passed before it shows their output.
+- [x] (review-short) Let `workq review --test` show whether the tests passed before it shows their output.
   Why: it prints the whole test log in the middle of the facts, so a lead has to search for them. A lead in a trial reported this.
   Not part of this: which tests to run, and what `workq merge --test` does.
-  Done when:
+  Done when: <!-- workq:wq-09206850 -->
   - [x] The review says on one line whether the command passed, with its exit status and how long it took.
   - [x] If it passed, at most the last 5 lines of its output follow, and if it failed, the last 40. A line says how much was left out and in which file the whole output is.
   - [x] That file is outside the checkout, and `--json` still has the whole output.
