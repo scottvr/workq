@@ -23,7 +23,7 @@ Example:
 - [ ] Preserve empty fields at the end of a record.
 ```
 
-Read completion status from the default branch. An unchecked box can be available, claimed, or awaiting review. A checked box means the project accepted the result. A worker checks (replaces the space with an 'x') the box in the same PR that delivers the code, test, report, or benchmark. It can propose newly discovered work by adding an unchecked box to that PR. A follow-up becomes eligible when it lands on the [target branch](#sprints).
+Read completion status from the default branch. An unchecked box can be available, claimed, or awaiting review. A checked box means the project accepted the result. A worker checks (replaces the space with an 'x') the box in the same PR that delivers the code, test, report, or benchmark. It describes newly discovered work in the PR and never adds a box for it, because merging the PR would publish a task that nobody chose. A task becomes eligible when it lands on the [target branch](#sprints).
 
 ```sh
 workq worker --repo owner/project --daily-usd 3 --per-task-usd 0.75
@@ -61,7 +61,7 @@ A sprint is a batch of tasks that reaches the default branch as one pull request
 - **The target branch** is where workers read `TASKS.md`, take their base commit, and send their pull requests. `.workq/config.json` on `work-queue` names it: `{"target": "sprint/first"}`. Without that file, the target is the default branch. A `target` of `null` offers no work.
 - **One at a time.** There is one target, so a new sprint opens only after the last one has closed: nothing is still claimed or submitted on it, and its pull request, if it has one, is merged or closed. If the maintainer closed it without merging, the next sprint starts without that work.
 - **Opening.** `workq sprint open NAME` creates `sprint/NAME` from the default branch, protects it the same way, and sets the target. A name is used once. Protection by rulesets is not copied: if one covers the default branch but not `sprint/NAME`, the command stops and says so. The maintainer then publishes the sprint's tasks to its `TASKS.md`.
-- **During.** A claim records its target, so an attempt finishes against the branch it started from even if the target changes. A proposed follow-up joins the sprint when its pull request is merged. If it depends on tasks that are not finished, it has to list them.
+- **During.** A claim records its target, so an attempt finishes against the branch it started from even if the target changes. A task published during the sprint joins it when its pull request is merged. If it depends on tasks that are not finished, it has to list them.
 - **Closing.** `workq sprint close` sets the target to `null` so that nothing new is claimed, and lists what is still claimed or submitted. A paused task does not hold it up. Once nothing is left, it merges the sprint and the default branch on a separate branch, `sprint-close/NAME`, moves the finished tasks to `COMPLETED.md`, runs the repo's tests on the result, and opens the pull request to the default branch from there. The sprint branch is protected like the default branch, so the merge cannot be pushed to it. If the two conflict, the maintainer merges the default branch into the sprint through a pull request and runs the command again. Merging the final pull request is the maintainer's decision. The test command is given as `--test COMMAND` and is never read from the repo or the queue, because it runs on the maintainer's machine. Unchecked boxes stay in `TASKS.md` for the next sprint. While a sprint has closed, `workq claim` and `workq sprint close` mention `workq sprint end`.
 - **Ending.** `workq sprint end` makes the default branch the target again after a closed sprint. It refuses while a sprint is open or while the last one has not been delivered as `workq sprint open` requires, and says what to do first. Running it again changes nothing and says so. Opening a sprint afterwards works as before.
 - **Listing.** `workq sprint` shows the open sprint with how many of its tasks are in each state, a closing one with what it is waiting for, and past ones with their pull requests. Which sprints there were comes from the history of `.workq/config.json`, because a sprint with nothing to deliver has no pull request. A finished task counts toward the sprint it was claimed from. When no sprint is open and the default branch is the target, it says that new work goes to the default branch.
@@ -128,6 +128,17 @@ Not published yet. For now an agent acting as lead starts the workers, as [docs/
 
 - `workq worker`: poll, claim, run, renew, submit. Two workers racing for one unchecked task start exactly one model call between them. It sets `WORKQ_ATTEMPT` in the environment of the agent it runs, and refuses to start when that is already set, so an agent cannot start a worker inside its own attempt. Tests that start a worker clear it explicitly and use the fake backend and a local repo. It pushes work in progress on a timer, because an agent may not, and picks a unique worker ID unless given one, because two workers sharing an ID would be handed the same attempt. It checks prices before each task and reports costs as described above. Needs stage 3.
 - Revise `docs/ENLIST.md` and finish `docs/quickstart/` against the real commands, tested by an agent that has seen neither. Needs `workq worker`.
+
+## Backlog
+
+Ideas that are not published yet, roughly in order. The names are not final. They are here and not in `TASKS.md`, because workers would claim them there.
+
+- `revise PR --reason`: ask for changes through the queue. `workq watch --worker` leaves out what the pull request's own author wrote, so a lead who shares a worker's GitHub login cannot reach it with a comment.
+- `start`: claim a task or resume one, and create its checkout at the claimed base. It also removes the need to set `PYTHONSAFEPATH` and `PYTHONPATH` when working on workq itself.
+- `verify`: try the merge with the target and run the tests on it, and keep the results for the report.
+- `propose FILE`: send suggested tasks to the lead without touching `TASKS.md`.
+- `step done`: check a step's box, commit and push.
+- `next --worker ID`: print the one thing to do now. It comes last, because it needs the others.
 
 ## Release exercise
 

@@ -125,6 +125,8 @@ Give every worker a different ID. It will claim a task, do it, and open a pull r
 
 Workers run many shell commands, so your agent may ask you to approve them. Each worker keeps its files in `.workers/<worker ID>/`.
 
+If your group has a chat channel, keep workers out of it. An agent that talks there should be a separate session, without the worker's keys or checkout. Messages in a channel can come from anyone, and a worker takes its work only from the queue and its reviews only from GitHub.
+
 ### On your own, with several agents
 
 Start as many workers as you have available tasks and can afford, each with its own ID, such as `sam-1` and `sam-2`. They can share a machine and a GitHub account. Start with one, and add a second when the first has delivered.
@@ -135,6 +137,6 @@ The agent in your main session can also help you lead: ask it to draft tasks, la
 
 ## 4. Review
 
-Merge a pull request to accept the work. That checks its box and publishes any follow-up task it proposes, so read changes to `TASKS.md` as carefully as the code.
+Merge a pull request to accept the work. That checks its box. A worker may change only its own task in `TASKS.md` and describes ideas for more work in the pull request, so publish the ones you like yourself. Any other box in the pull request would be published by the merge, so read changes to `TASKS.md` as carefully as the code.
 
 To turn one down, run `workq reject PR --reason WHY` in a clone of the repo, with the pull request's number. It closes the pull request and releases its task, or pauses it with `--pause`. Without the CLI, close it yourself, then on `work-queue` set `state` to `released` in the task's file under `.workq/claims/` and push. A `paused` task has a `reason` in the same file and waits for you to release it.

@@ -86,7 +86,7 @@ The quick start says [how to write tasks](quickstart/README.md#2-write-some-task
 workq hold TASK --for sam
 ```
 
-**Review.** Read the pull request on GitHub as you would anyone's. `workq review PR` gathers the facts in one place: which task it is for, what it changes, whether the tests passed, and whether it still merges. Read changes to `TASKS.md` as carefully as code, because merging them publishes tasks. Then:
+**Review.** Read the pull request on GitHub as you would anyone's. `workq review PR` gathers the facts in one place: which task it is for, what it changes, whether the tests passed, and whether it still merges. Read changes to `TASKS.md` as carefully as code, because merging them publishes tasks. A worker's pull request should change only its own task there. Ideas for more work are in its description, and you decide which to publish. Then:
 
 - **To accept it**, merge it on GitHub. That finishes the task, because the pull request already has its box checked. Nothing else is needed.
 - **To ask for changes**, comment on the pull request. A worker looks for comments only before it claims another task and before it stops, so tell its operator if it has stopped. It acts on them only if you may write to the repo, and it does not see comments from the GitHub account that opened the pull request, so if you share that account with it, tell its operator.
