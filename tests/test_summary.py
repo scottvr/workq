@@ -497,11 +497,37 @@ class SummaryTest(test_choosing.ChoosingTest):
         self.assertEqual(row["accepted_without_changes"], 201)
         self.assertEqual(row["review_rounds_unknown"], 0)
         calls = self.gh_calls()
-        self.assertEqual(len(calls), 11)  # 201 pull requests in batches of 20
+        self.assertEqual(len(calls), 3)  # 201 pull requests in batches of 100
         self.assertTrue(all(call["args"][:2] == ["api", "graphql"] for call in calls))
         self.assertIn("owner={owner}", calls[0]["args"])
         self.assertIn("name={repo}", calls[0]["args"])
         self.assertEqual(calls[0]["GH_REPO"], self.remote.as_posix())
+
+    def test_github_is_not_asked_more_for_each_finished_task(self):
+        self.tasks("- [ ] One.")
+        self.set_pulls({})
+        counts = []
+        for finished in (1, 100):
+            self.completed(*(("trunk", f"wq-{index:08x}", index, "2026-01-10", "alice", "One.")
+                             for index in range(1, finished + 1)))
+            (self.bin / "gh.log").unlink(missing_ok=True)
+            code, _, err = self.summary()
+            self.assertEqual((code, err), (0, ""))
+            counts.append(len(self.gh_calls()))
+        self.assertEqual(counts, [1, 1])
+
+    def test_descriptions_are_asked_for_only_to_group_by_model(self):
+        self.tasks("- [ ] One.")
+        self.completed(("trunk", "wq-0000000a", 1, "2026-01-10", "alice", "One."))
+        self.set_pulls({})
+        for args, asked in (((), False), (("--by", "model"), True)):
+            with self.subTest(args=args):
+                (self.bin / "gh.log").unlink(missing_ok=True)
+                code, _, err = self.summary(*args)
+                self.assertEqual((code, err), (0, ""))
+                query = next(arg for arg in self.gh_calls()[0]["args"]
+                             if arg.startswith("query="))
+                self.assertEqual("body" in query, asked)
 
     def test_help_says_costs_are_left_out(self):
         out = io.StringIO()
