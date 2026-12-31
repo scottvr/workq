@@ -34,7 +34,7 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Done when:
   - [x] A missing yes names whose it is, the file with its path, and the line to put in it, such as `enabled = true` under `[chat.main]`. The project's and the operator's are told apart, and both are named if both are missing.
   - [x] The line about leads speaks of the login, for example that `alice` may run lead commands here, and adds that an agent started as a worker is still a worker.
-  - [ ] `docs/BOOTSTRAP.md` and `CONTRIBUTING.md` no longer quote the old words, and a search of the repo finds them nowhere else but in finished tasks and older changelog entries.
+  - [x] `docs/BOOTSTRAP.md` and `CONTRIBUTING.md` no longer quote the old words, and a search of the repo finds them nowhere else but in finished tasks and older changelog entries.
   - [ ] Tests cover a missing yes on each side and on both, and a login on and off the list. `CHANGELOG.md` has a line about it.
 
 
