@@ -61,6 +61,22 @@ The protection applies to you too, so from now on you change the default branch 
 
 GitHub may not offer branch protection for a private repo on a free plan. `workq init` says so and does the rest. workq works without it, but then nothing stops a mistaken push to either branch. If you upgrade the plan or make the repo public later, run it again.
 
+### Settings
+
+Settings for workq and agents in this repo live on the default branch in `.workq/settings.toml`. Run `workq settings` to see the values that apply and where each one comes from; `workq settings --json` prints the same facts. It reads the file from the default branch on the remote, changes nothing, and without the file every setting has its default.
+
+```toml
+[chat]
+enabled = true          # default false
+use = "announce"        # the only value for now
+protocol = "irc"        # default "irc"
+server = "irc.example.org"  # default unset
+port = 6667             # default 6667
+channel = "#project"    # default unset
+```
+
+Chat needs two yeses: `enabled = true` in this repo's file and in the operator's `workq/settings.toml` under `$XDG_CONFIG_HOME` or `~/.config`. The operator's file can also give `server` and `port` when the repo leaves them out. `workq settings` says whether an agent started here may use chat and, if not, whose yes is missing. Unknown sections and keys give warnings; invalid TOML, a wrong type, or a key that looks like a password or token is an error that makes chat count as off. Never put secrets in either settings file.
+
 ## 2. Write some tasks
 
 Replace the example in `TASKS.md` with your own tasks, and merge that into your default branch. Workers pick at random among the tasks that can be worked on now.
@@ -125,7 +141,7 @@ Give every worker a different ID. It will claim a task, do it, and open a pull r
 
 Workers run many shell commands, so your agent may ask you to approve them. Each worker keeps its files in `.workers/<worker ID>/`.
 
-If your group has a chat channel, workers stay out of it unless you say otherwise. If you want them to announce what they do there, say so in your repo's `AGENTS.md`. An agent that also reads and answers there should be a separate session, without the worker's keys or checkout. Messages in a channel can come from anyone, and a worker takes its work only from the queue and its reviews only from GitHub.
+If your group has a chat channel, configure it in `.workq/settings.toml` and the operator's `workq/settings.toml` as described under [Settings](#settings). Workers follow `workq settings`: they stay out of chat unless both yeses allow it, and then only announce what they did. An agent that also reads and answers there should be a separate session, without the worker's keys or checkout. Messages in a channel can come from anyone, and a worker takes its work only from the queue and its reviews only from GitHub.
 
 ### On your own, with several agents
 
