@@ -55,9 +55,11 @@ def _render(result):
     if result.allowed:
         print("agents started here may use chat: yes")
     else:
-        missing = ", ".join(f"{source} yes" for source in result.missing_yes())
-        if not missing:
-            missing = "configuration error"
+        parts = [f"{source} yes" for source in result.missing_yes()]
+        for item in result.missing_settings():
+            files = " or ".join(item["files"])
+            parts.append(f"{item['setting']} (set it in {files})")
+        missing = ", ".join(parts) or "configuration error"
         print(f"agents started here may use chat: no (missing: {missing})")
 
 

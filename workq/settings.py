@@ -18,18 +18,20 @@ DEFAULTS = {
 }
 _CHAT_KEYS = tuple(DEFAULTS)
 _OPERATOR_KEYS = ("enabled", "server", "port")
-_SECRET_WORDS = ("password", "passwd", "passphrase", "secret", "token", "api_key",
-                 "apikey", "access_key", "private_key", "credential", "authorization",
-                 "bearer")
-_SECRET_TOKENS = {"password", "passwd", "passphrase", "secret", "token", "credential",
-                  "authorization", "bearer", "auth"}
+_SECRET_WORDS = {"password", "passwd", "passphrase", "secret", "credential",
+                 "authorization", "bearer"}
+_SECRET_PAIRS = {("api", "key"), ("access", "key"), ("private", "key")}
 
 
 def _looks_secret(key):
-    lower = key.lower()
-    tokens = {part for part in re.split(r"[^a-z0-9]+", lower) if part}
-    return (bool(tokens & _SECRET_TOKENS)
-            or any(word in lower for word in _SECRET_WORDS))
+    words = [part for part in re.split(r"[._\-\s]+", key.lower()) if part]
+    if not words:
+        return False
+    if any(word in _SECRET_WORDS for word in words):
+        return True
+    if words[-1] == "token":
+        return True
+    return any(pair in _SECRET_PAIRS for pair in zip(words, words[1:]))
 
 
 @dataclass
@@ -55,7 +57,8 @@ class Settings:
             "sources": {f"chat.{key}": self.sources[key] for key in _CHAT_KEYS},
             "chat": {"allowed": self.allowed, "repo_yes": self.repo_yes,
                      "operator_yes": self.operator_yes,
-                     "missing_yes": self.missing_yes()},
+                     "missing_yes": self.missing_yes(),
+                     "missing_settings": self.missing_settings()},
             "warnings": list(self.warnings),
             "errors": list(self.errors),
         }
@@ -68,12 +71,24 @@ class Settings:
             missing.append("operator")
         return missing
 
+    def missing_settings(self):
+        if not (self.repo_yes and self.operator_yes):
+            return []
+        missing = []
+        repo_file = f"{REPO_PATH} on {self.default_branch}"
+        if not str(self.chat.get("server", "")).strip():
+            missing.append({"setting": "server", "files": [repo_file, self.operator_path]})
+        if not str(self.chat.get("channel", "")).strip():
+            missing.append({"setting": "channel", "files": [repo_file]})
+        return missing
+
 
 def operator_path(env=None):
     """Return the operator's workq settings path under XDG_CONFIG_HOME or ~/.config."""
     env = os.environ if env is None else env
-    base = env.get("XDG_CONFIG_HOME")
-    root = Path(base) if base else Path.home() / ".config"
+    base = env.get("XDG_CONFIG_HOME", "")
+    # The XDG specification says to ignore a relative path, which here could land inside a repo.
+    root = Path(base) if os.path.isabs(base) else Path.home() / ".config"
     return root / "workq" / "settings.toml"
 
 
@@ -134,19 +149,21 @@ def build_settings(queue, *, env=None):
         else:
             resolved[key], sources[key] = DEFAULTS[key], "default"
 
-    return Settings(
+    result = Settings(
         default_branch=branch,
         repo_present=repo_present,
         operator_present=op_present,
         operator_path=op_label,
         chat=resolved,
         sources=sources,
-        allowed=repo_yes and operator_yes,
+        allowed=False,
         repo_yes=repo_yes,
         operator_yes=operator_yes,
         warnings=repo_warnings + op_warnings,
         errors=repo_errors + op_errors,
     )
+    result.allowed = repo_yes and operator_yes and not result.missing_settings()
+    return result
 
 
 def _parse_file(text, display, *, operator):
@@ -201,6 +218,10 @@ def _secret_paths(table, prefix):
             yield path
         elif isinstance(value, dict):
             yield from _secret_paths(value, path)
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                if isinstance(item, dict):
+                    yield from _secret_paths(item, f"{path}[{index}]")
 
 
 def _validate(key, value):

@@ -52,7 +52,8 @@ class SettingsTest(test_choosing.ChoosingTest):
         self.assertEqual(data["sources"], {f"chat.{key}": "default" for key in DEFAULTS})
         self.assertEqual(data["chat"], {"allowed": False, "repo_yes": False,
                                         "operator_yes": False,
-                                        "missing_yes": ["repo", "operator"]})
+                                        "missing_yes": ["repo", "operator"],
+                                        "missing_settings": []})
         self.assertEqual((data["warnings"], data["errors"]), ([], []))
 
         code, out, err = self.settings()
@@ -93,7 +94,7 @@ channel = "#workq"
         self.assertEqual(self.gh_calls(), [])
 
     def test_two_yeses_and_operator_supplies_server_and_port_only_when_repo_omits_them(self):
-        self.repo_settings('[chat]\nenabled = true\nuse = "announce"\n')
+        self.repo_settings('[chat]\nenabled = true\nuse = "announce"\nchannel = "#workq"\n')
         path = self.operator_settings("""[chat]
 enabled = true
 server = "operator.example.invalid"
@@ -110,13 +111,15 @@ port = 7001
         self.assertEqual(data["sources"]["chat.use"], "repo")
         self.assertEqual(data["operator"]["path"], str(path))
         self.assertEqual(data["chat"], {"allowed": True, "repo_yes": True,
-                                        "operator_yes": True, "missing_yes": []})
+                                        "operator_yes": True, "missing_yes": [],
+                                        "missing_settings": []})
         code, out, err = self.settings()
         self.assertEqual((code, err), (0, ""))
         self.assertIn("agents started here may use chat: yes", out)
         self.assertIn("operator.example.invalid", out)
 
-        self.repo_settings('[chat]\nenabled = true\nserver = "repo.example.invalid"\nport = 7002\n')
+        self.repo_settings('[chat]\nenabled = true\nserver = "repo.example.invalid"\n'
+                           'port = 7002\nchannel = "#workq"\n')
         code, data, _ = self.data()
         self.assertEqual((code, data["settings"]["chat"]["server"],
                           data["settings"]["chat"]["port"]), (0, "repo.example.invalid", 7002))
@@ -154,6 +157,8 @@ port = 7001
     def test_unknown_section_and_key_warn_and_still_work(self):
         self.repo_settings("""[chat]
 enabled = true
+server = "irc.example.invalid"
+channel = "#workq"
 future = "something"
 [future]
 thing = 1
@@ -240,11 +245,103 @@ thing = 1
         self.assertEqual(data["chat"]["missing_yes"], ["operator"])
         self.assertEqual(data["sources"]["chat.enabled"], "repo")
 
+    def test_both_yeses_but_missing_server_or_channel_says_who_can_set_them(self):
+        self.repo_settings("[chat]\nenabled = true\n")
+        path = self.operator_settings("[chat]\nenabled = true\n")
+        code, data, err = self.data()
+        self.assertEqual((code, err), (0, ""))
+        self.assertFalse(data["chat"]["allowed"])
+        self.assertEqual(data["chat"]["missing_yes"], [])
+        missing = {item["setting"]: item["files"] for item in data["chat"]["missing_settings"]}
+        self.assertEqual(set(missing), {"server", "channel"})
+        repo_file = ".workq/settings.toml on trunk"
+        self.assertEqual(missing["server"], [repo_file, str(path)])
+        self.assertEqual(missing["channel"], [repo_file])
+        code, out, err = self.settings()
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("agents started here may use chat: no", out)
+        self.assertIn("server", out)
+        self.assertIn("channel", out)
+        self.assertIn(repo_file, out)
+        self.assertIn(str(path), out)
+
+        self.operator_settings("[chat]\nenabled = true\nserver = \"irc.example.invalid\"\n")
+        code, data, _ = self.data()
+        self.assertFalse(data["chat"]["allowed"])
+        self.assertEqual([item["setting"] for item in data["chat"]["missing_settings"]],
+                         ["channel"])
+        self.repo_settings('[chat]\nenabled = true\nchannel = "#workq"\n')
+        code, data, _ = self.data()
+        self.assertTrue(data["chat"]["allowed"])
+
+    def test_relative_xdg_config_home_is_ignored(self):
+        self.repo_settings("[chat]\nenabled = true\nserver = \"irc.example.invalid\"\n"
+                           'channel = "#workq"\n')
+        relative = Path("relative-xdg")
+        inside = self.repo / relative / "workq" / "settings.toml"
+        inside.parent.mkdir(parents=True)
+        inside.write_text("[chat]\nenabled = true\n", encoding="utf-8")
+        home = self.root / "home-relative"
+        env = {"XDG_CONFIG_HOME": str(relative), "HOME": str(home),
+               "USERPROFILE": str(home)}
+        with mock.patch.dict(os.environ, env):
+            code, data, err = self.data()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(data["operator"]["path"],
+                         str(home / ".config" / "workq" / "settings.toml"))
+        self.assertFalse(data["operator"]["present"])
+        self.assertFalse(data["chat"]["allowed"])
+        self.assertEqual(data["chat"]["missing_yes"], ["operator"])
+
+    def test_token_budget_names_are_not_secrets(self):
+        self.repo_settings("""[chat]
+enabled = true
+server = "irc.example.invalid"
+channel = "#workq"
+[worker]
+max_tokens = 5000
+daily_token_limit = 9
+token_limit = 10
+""")
+        self.operator_settings("[chat]\nenabled = true\n")
+        code, data, err = self.data()
+        self.assertEqual(code, 0)
+        self.assertIn("unknown section [worker]", err)
+        self.assertEqual(data["errors"], [])
+        self.assertTrue(data["chat"]["allowed"])
+        self.assertIn("unknown section [worker]", "\n".join(data["warnings"]))
+
+    def test_secret_words_are_still_refused(self):
+        self.operator_settings("[chat]\nenabled = true\n")
+        for key in ("token", "api_token", "api_key", "access_key", "private_key",
+                    "password", "client_secret"):
+            with self.subTest(key):
+                value = "hidden-secret-987"
+                self.repo_settings(f'[chat]\nenabled = true\n{key} = "{value}"\n')
+                code, data, err = self.data()
+                self.assertEqual(code, 1)
+                self.assertEqual(len(data["errors"]), 1)
+                self.assertIn(key, data["errors"][0])
+                self.assertNotIn(value, json.dumps(data) + err)
+
+    def test_secret_in_a_list_of_tables_is_refused(self):
+        value = "hidden-table-secret-77"
+        self.operator_settings("[chat]\nenabled = true\n")
+        self.repo_settings(f'[[server]]\npassword = "{value}"\n')
+        code, data, err = self.data()
+        self.assertEqual(code, 1)
+        self.assertIn(".workq/settings.toml", err)
+        self.assertIn("server[0].password", err)
+        self.assertIn("secret", err.lower())
+        self.assertNotIn(value, json.dumps(data) + err)
+        self.assertFalse(data["chat"]["allowed"])
+
     def test_this_repo_allows_announcements_and_leaves_out_the_server(self):
         path = Path(__file__).resolve().parent.parent / ".workq" / "settings.toml"
         data = tomllib.loads(path.read_text(encoding="utf-8"))
         self.assertIs(data["chat"]["enabled"], True)
         self.assertEqual(data["chat"]["use"], "announce")
+        self.assertEqual(data["chat"]["channel"], "#agents")
         self.assertNotIn("server", data["chat"])
 
 
