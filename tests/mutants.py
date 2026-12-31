@@ -24,6 +24,14 @@ class Mutation:
 
 
 MUTATIONS = (
+    Mutation("workq/merging.py", "if merge_commit and not pulls.allows_merge_commits():",
+             "if False:",
+             ("tests.test_merge.MergeCommitTest.test_a_repo_without_merge_commits_is_refused",),
+             "a merge commit is refused where the repo does not allow one"),
+    Mutation("workq/github.py", 'method = "--merge" if merge_commit else "--squash"',
+             'method = "--squash"',
+             ("tests.test_merge.MergeCommitTest.test_merges_the_exact_commit_after_passing_checks",),
+             "asking for a merge commit must never squash"),
     Mutation("workq/claims.py", 'if held.state in ("submitted", "paused"):',
              'if held.state in ("submitted", "paused", "released"):',
              ("tests.test_claims.ClaimRulesTest.test_who_may_take_a_task_in_each_state",),

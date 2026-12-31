@@ -19,8 +19,11 @@ class CannotMerge(ClaimsError):
     """The pull request cannot be merged as things stand. Nothing was changed."""
 
 
-def merge(queue, pulls, number, commit, *, test_command=None, note=lambda message: None):
-    """Squash-merge pull request `number` at `commit`, checking the queue, checks and review.
+def merge(queue, pulls, number, commit, *, test_command=None, merge_commit=False,
+          note=lambda message: None):
+    """Merge pull request `number` at `commit`, checking the queue, checks and review.
+
+    It is squashed, or with `merge_commit` merged with a merge commit, after the same checks.
 
     `test_command` is run on the merged result when given, and is required when the target moved
     since the checks ran. Return the target branch. Nothing is merged if any check refuses.
@@ -45,6 +48,10 @@ def merge(queue, pulls, number, commit, *, test_command=None, note=lambda messag
     _check_checks(checks, number)
     if not checks:
         note(f"PR {number} has no checks reported")
+    if merge_commit and not pulls.allows_merge_commits():
+        raise CannotMerge(f"this repo does not allow merge commits, so PR {number} was not merged; "
+                          "allow them in the repo's settings on GitHub, or leave out "
+                          "--merge-commit to squash")
 
     repo = os.fspath(queue.repo)
     code, remote, err = reviewing._git(repo, "remote", "get-url", "origin")
@@ -119,7 +126,7 @@ def merge(queue, pulls, number, commit, *, test_command=None, note=lambda messag
         _verify_unchanged(directory, remote, number, pull, commit, target_sha)
 
     try:
-        pulls.merge(number, commit)
+        pulls.merge(number, commit, merge_commit=merge_commit)
     except GitHubError as error:
         raise CannotMerge(f"GitHub refused to merge PR {number}: {error}") from error
     return pull.base

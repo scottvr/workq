@@ -406,12 +406,25 @@ class PullRequests:
         except (ValueError, KeyError, TypeError) as error:
             raise GitHubError(f"cannot read the output of gh pr view: {error!r}") from error
 
-    def merge(self, number, commit=None):
+    def allows_merge_commits(self):
+        """Whether the repo's settings let a pull request be merged with a merge commit."""
+        output = _run("gh", "repo", "view", self._url(), "--json", "mergeCommitAllowed")
+        try:
+            allowed = json.loads(output)["mergeCommitAllowed"]
+            if type(allowed) is not bool:
+                raise TypeError("mergeCommitAllowed is not true or false")
+        except (ValueError, KeyError, TypeError) as error:
+            raise GitHubError(f"cannot read the output of gh repo view: {error!r}") from error
+        return allowed
+
+    def merge(self, number, commit=None, *, merge_commit=False):
         """Merge pull request `number` on GitHub, or raise GitHubError if it refuses.
 
-        With `commit`, GitHub must still see that commit as the pull request's head.
+        It is squashed, or with `merge_commit` merged with a merge commit. With `commit`, GitHub
+        must still see that commit as the pull request's head.
         """
-        command = ["gh", "pr", "merge", str(number), "--repo", self._url(), "--squash"]
+        method = "--merge" if merge_commit else "--squash"
+        command = ["gh", "pr", "merge", str(number), "--repo", self._url(), method]
         if commit is not None:
             command += ["--match-head-commit", commit]
         _run(*command)
