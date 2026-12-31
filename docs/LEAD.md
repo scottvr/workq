@@ -81,7 +81,7 @@ To stop a worker from running a lead's command by mistake, add this to `.workq/s
 logins = ["your-github-login"]
 ```
 
-Then `workq publish`, `merge`, `reject`, `revise`, `tidy`, `hold` and `workq sprint` with an action, and `pause` and `release` with `--maintainer`, ask `gh` who is logged in and refuse anyone else before they change anything. The same commands without an action, `publish --dry-run` and everything that only reads stay open to all. An empty or wrong list, a settings file that cannot be read, or a login that cannot be found out refuses too; repair a wrong list with a pull request that you merge on GitHub. `workq settings` shows the leads and whether you are one. Logins are compared without regard to case.
+Then `workq publish`, `merge`, `reject`, `revise`, `tidy`, `hold` and `workq sprint` with an action, and `pause` and `release` with `--maintainer`, ask `gh` who is logged in and refuse anyone else before they change anything. The same commands without an action, `publish --dry-run` and everything that only reads stay open to all. An empty or wrong list, a settings file that cannot be read, or a login that cannot be found out refuses too; repair a wrong list with a pull request that you merge on GitHub. `workq settings` shows the leads and whether your `gh` login is one of them. Logins are compared without regard to case.
 
 This prevents mistakes. It is not protection: whoever may write to the repo can still push with Git, and agents that share a login cannot be told apart.
 

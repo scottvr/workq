@@ -42,6 +42,20 @@ class SettingsTest(test_choosing.ChoosingTest):
         code, out, err = self.settings("--json", *args)
         return code, json.loads(out), err
 
+    def assert_missing_yes(self, out, *missing):
+        """Check that `out` says chat.main lacks exactly these yeses, and where each one goes."""
+        self.assertIn("may use chat.main: no\n", out)
+        files = {"project's": ".workq/settings.toml on trunk",
+                 "operator's": str(self.xdg / "workq" / "settings.toml")}
+        for whose, file in files.items():
+            line = next((line for line in out.splitlines()
+                         if line.startswith(f"  the {whose} yes is missing:")), None)
+            if whose in missing:
+                self.assertIsNotNone(line, out)
+                self.assertTrue(line.endswith(f"`enabled = true` under [chat.main] in {file}"), line)
+            else:
+                self.assertIsNone(line, out)
+
     def test_without_files_there_is_no_chat(self):
         code, data, err = self.data()
         self.assertEqual((code, err), (0, ""))
@@ -65,8 +79,7 @@ class SettingsTest(test_choosing.ChoosingTest):
             "missing_yes": ["repo", "operator"], "missing_settings": []}})
         code, out, err = self.settings()
         self.assertEqual((code, err), (0, ""))
-        self.assertIn("agents started here may use chat.main: no (missing: repo yes, operator yes)",
-                      out)
+        self.assert_missing_yes(out, "project's", "operator's")
         self.assertIn('chat.main.server = ""  (from default)', out)
 
     def test_reads_the_default_branch_remote_not_worktree_or_work_queue(self):
@@ -148,8 +161,7 @@ port = 7001
                          (False, ["repo"]))
         code, out, err = self.settings()
         self.assertEqual((code, err), (0, ""))
-        self.assertIn("missing: repo yes", out)
-        self.assertNotIn("operator yes", out)
+        self.assert_missing_yes(out, "project's")
 
     def test_operator_path_falls_back_to_home_config(self):
         self.repo_settings("[chat.main]\n")
@@ -385,7 +397,7 @@ server = "ignored.example.invalid"
                          ("repo", "operator"))
         code, out, err = self.settings()
         self.assertEqual((code, err), (0, ""))
-        self.assertIn("may use chat.main: no (missing: operator yes)", out)
+        self.assert_missing_yes(out, "operator's")
         self.assertIn("may use chat.2: yes", out)
         self.assertIn(f'chat.2.server = "second.example.invalid"  (from {path})', out)
 
