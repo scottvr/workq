@@ -1,3 +1,14 @@
 {
-  "target": "sprint/lead-and-save"
+  "target": "sprint/lead-and-save",
+  "holds": [
+    {
+      "task": null,
+      "heading": [
+        "Leading"
+      ],
+      "text": "(needs-on-box-line) Refuse a `Needs:` that would be ignored. Why: a lead wrote `Needs: other` at the end of the box line. workq ignored it without a word, and offered the task too early. Done when: - [ ] `workq publish` and `workq propose` refuse a box whose own line contains `Needs:` followed by a label or an ID that exists in the file or in `TASKS.md`, and say that it belongs on a line of its own. - [ ] `workq status` warns about such a box that is in `TASKS.md` already. - [ ] A box that only talks about `Needs:`, such as this one, is accepted. - [ ] A test covers each of these.",
+      "for": "scottvr-haiku-1",
+      "expires_at": "2027-01-01T12:33:30Z"
+    }
+  ]
 }
