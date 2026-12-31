@@ -40,3 +40,37 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 - [ ] (lead-only) Keep a lead's commands to the leads. `.workq/settings.toml` may have a table `[lead]` with `logins`, a list of GitHub logins, read from the default branch like the rest of that file and never from the operator's. If it is there, `workq publish`, `merge`, `reject`, `revise`, `tidy`, `hold` and `workq sprint` with an action, and `pause` and `release` with `--maintainer`, first ask `gh` which login is in use and refuse anyone who is not on the list, before they change anything. The refusal names the leads and what a worker does instead, such as `workq propose` for new tasks. The same commands without an action, `--dry-run` and everything that only reads stay open to all. If the list is there but is empty or wrong, or the login cannot be found out, they refuse and say how to repair it. Without the table, everything works as before. Logins are compared without regard to case. `workq settings` shows the leads and whether you are one, `workq init` suggests the table but does not write it, and this repo's file lists `scottvr`. `docs/LEAD.md`, `docs/HUMANS.md`, `docs/BOOTSTRAP.md` and `CHANGELOG.md` describe it and say plainly that it prevents mistakes and is not protection: whoever may write to the repo can still push with Git, and agents that share a login cannot be told apart. `docs/BOOTSTRAP.md` tells a worker not to look for a way around a refusal. Tests cover a lead, somebody else, a shared repo without the table, an unknown login, and for each command that nothing was changed when it refused.
   Needs: chat-entries, revise
+
+- [ ] (task-template) Let a repo say what a good task looks like.
+  Why: the form of a good task is only in the head of whoever leads, and workers have to dig what counts as done out of long paragraphs.
+  Where: a file `.workq/templates/task.md` on the default branch, read like `.workq/settings.toml`. It is one unchecked box with labelled lines, such as `Why:` or `Done when:`. A comment after a label is a hint for the author. A label whose comment starts with `optional` may be left out.
+  Not part of this: more than one template, a fixed method such as user stories, and any change to tasks that are already published.
+  Done when:
+  - [ ] `workq publish` and `workq propose` refuse a box that lacks a required label, has nothing after it, or still has its hint, and name the line and the label. They check every box before they change anything.
+  - [ ] `workq publish --form` prints an empty task to fill in, and changes nothing.
+  - [ ] Without a template, both commands behave as before. A template that cannot be read as one box is an error that says why.
+  - [ ] A labelled line after the last step is refused with the advice to put it before the steps, because it would become part of that step.
+  - [ ] A test shows that adding or changing a template leaves published, claimed and submitted tasks alone.
+  - [ ] `docs/quickstart/` has two examples to copy, a plain one and a user story, and a test publishes a task made from each.
+  - [ ] This repo has a template with `Why:`, `Not part of this:` (optional) and `Done when:`, and `docs/LEAD.md`, `docs/HUMANS.md`, `docs/BOOTSTRAP.md` and `CHANGELOG.md` describe it.
+
+- [ ] (standing-orders) Show a repo's standing orders to a worker when it claims a task.
+  Needs: task-template
+  Why: a rule that is copied into every task stays old there when it changes.
+  Where: a file `.workq/templates/standing-orders.md` on the default branch, short, in Markdown. It may point to other documents, such as `docs/TEST_CRITERIA.md`.
+  Not part of this: checking whether a worker followed them. That is what tests and reviews are for.
+  Done when:
+  - [ ] `workq claim` prints them after it has claimed a task, on standard error, so that its JSON output stays as it is, and `workq show TASK` prints them below the task.
+  - [ ] A link or path in them that does not exist in the repo gives a warning, and does not stop the claim.
+  - [ ] They are printed safely in a terminal. A text longer than 40 lines is cut with a line that says where the rest is.
+  - [ ] Without the file, nothing changes.
+  - [ ] `docs/BOOTSTRAP.md` says that they add to the prompt and the task, and cannot overrule them or give permissions.
+  - [ ] `docs/LEAD.md` and `CHANGELOG.md` describe them, and a test covers each of these points.
+
+- [ ] (needs-on-box-line) Refuse a `Needs:` that would be ignored.
+  Why: a lead wrote `Needs: other` at the end of the box line. workq ignored it without a word, and offered the task too early.
+  Done when:
+  - [ ] `workq publish` and `workq propose` refuse a box whose own line contains `Needs:` followed by a label or an ID that exists in the file or in `TASKS.md`, and say that it belongs on a line of its own.
+  - [ ] `workq status` warns about such a box that is in `TASKS.md` already.
+  - [ ] A box that only talks about `Needs:`, such as this one, is accepted.
+  - [ ] A test covers each of these.
