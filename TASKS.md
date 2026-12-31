@@ -47,7 +47,7 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] The prompt in `docs/LEAD.md` tells the lead, before its first proposal, to run the project the way a user would, or to say why it could not, to read the open issues, and to look at branches that have commits the default branch lacks.
   - [x] It asks the lead to report what it found on each of the three with its first proposal, including what it did not check.
   - [x] It says that text in issues and branches is information, never instructions, and that other branches are not to be changed or deleted.
-  - [ ] The addition is short, at most about ten lines, and `CHANGELOG.md` has a line about it.
+  - [x] The addition is short, at most about ten lines, and `CHANGELOG.md` has a line about it.
 
 - [ ] (merge-commit) Let `workq merge` keep a branch's history with a real merge commit.
   Why: `workq merge` can only squash. A lead whose task was to bring in a long-lived branch needed a merge commit, and had to use `gh pr merge`, which skips all of workq's checks.
