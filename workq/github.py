@@ -237,12 +237,11 @@ class PullRequests:
         return tuple(paths)
 
     def activity(self, number):
-        """Return the checks, the Feedback and the author of pull request `number`, from one `gh`
-        call.
+        """Return the checks, Feedback, author and mergeability of PR `number`, from one `gh` call.
 
         The reviews come without a numeric ID or link: `review_links` supplies them.
         """
-        data = self._view(number, "statusCheckRollup,comments,reviews,author")
+        data = self._view(number, "statusCheckRollup,comments,reviews,author,mergeable")
         checks = self._checks(data)
         try:
             feedback = []
@@ -261,10 +260,13 @@ class PullRequests:
                     _association(review), str(review.get("state") or "").upper() or None,
                     _time(review["submittedAt"]), None, review.get("body") or ""))
             author = _login(data)
+            mergeable = data.get("mergeable")
+            if mergeable is not None and not isinstance(mergeable, str):
+                raise TypeError("mergeable is not a string")
         except (KeyError, TypeError, ValueError, AttributeError) as error:
             raise GitHubError(f"cannot read the output of gh pr view for feedback: {error!r}"
                               ) from error
-        return checks, feedback, author
+        return checks, feedback, author, mergeable
 
     def inline_comments(self, since, number=None):
         """Return the Feedback of every inline review comment written since `since`, on pull request

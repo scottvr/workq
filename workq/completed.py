@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass, field, replace
 
 from workq.claims import ClaimsError
-from workq.tasks import EditRefused, cut_task, parse_tasks, shorten
+from workq.tasks import END_OF_TASKS, EditRefused, cut_task, ensure_end_marker, parse_tasks, shorten
 
 TASKS = "TASKS.md"
 COMPLETED = "COMPLETED.md"
@@ -46,6 +46,7 @@ def move_finished(queue, commit, claims, pulls, default):
     tasks, completed = (queue.read_file(commit, path) or "" for path in (TASKS, COMPLETED))
     already = {task.id for task in parse_tasks(completed)}
     move, entries, edited = Move(), [], tasks
+    has_end = any(line.strip() == END_OF_TASKS for line in tasks.splitlines())
     for task in parse_tasks(tasks):
         if not task.checked:
             continue
@@ -72,7 +73,8 @@ def move_finished(queue, commit, claims, pulls, default):
         move.kept.append((task, reason))
     if entries:
         move.moved = [task for _, task, *_ in entries]
-        move.files = {TASKS: edited, COMPLETED: _append(completed, entries, tasks)}
+        move.files = {TASKS: ensure_end_marker(edited) if has_end else edited,
+                      COMPLETED: _append(completed, entries, tasks)}
     return move
 
 
