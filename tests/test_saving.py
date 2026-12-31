@@ -253,6 +253,100 @@ class SavingTest(test_choosing.ChoosingTest):
         self.assertIsNone(self.remote_tip(claim.branch))
         self.assertEqual(self.record(claim), before_record)
 
+
+    def test_a_committed_merge_from_target_with_key_text_is_allowed(self):
+        claim = self.start()
+        marker = "-----BEGIN " + "OPENSSH PRIVATE KEY-----"
+        self.push("trunk", "docs.txt", marker + "\n")
+        git(self.repo, "fetch", "--quiet", "origin", "trunk")
+        merge = subprocess.run(
+            ["git", "-C", str(self.repo), "merge", "--no-ff", "--no-edit", "origin/trunk"],
+            capture_output=True, text=True)
+        self.assertEqual(merge.returncode, 0, merge.stderr)
+        code, _, err = self.save("Merge target")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.remote_tip(claim.branch), self.head())
+        self.assertEqual(len(git(self.repo, "rev-list", "--parents", "-n", "1", "HEAD").split()), 3)
+
+    def test_a_resolved_conflict_with_targets_key_text_is_allowed(self):
+        claim = self.start()
+        (self.repo / "docs.txt").write_text("ours\n", newline="\n")
+        git(self.repo, "add", "docs.txt")
+        git(self.repo, "commit", "--quiet", "-m", "Ours docs")
+        marker = "-----BEGIN " + "OPENSSH PRIVATE KEY-----"
+        self.push("trunk", "docs.txt", marker + "\n")
+        git(self.repo, "fetch", "--quiet", "origin", "trunk")
+        merge = subprocess.run(
+            ["git", "-C", str(self.repo), "merge", "--no-ff", "--no-edit", "origin/trunk"],
+            capture_output=True, text=True)
+        self.assertNotEqual(merge.returncode, 0)
+        (self.repo / "docs.txt").write_text(marker + "\n", newline="\n")
+        git(self.repo, "add", "docs.txt")
+        code, _, err = self.save("Finish merge")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.remote_tip(claim.branch), self.head())
+        self.assertEqual(len(git(self.repo, "rev-list", "--parents", "-n", "1", "HEAD").split()), 3)
+
+    def test_an_uncommitted_merge_from_target_with_key_text_is_allowed(self):
+        claim = self.start()
+        marker = "-----BEGIN " + "OPENSSH PRIVATE KEY-----"
+        self.push("trunk", "docs.txt", marker + "\n")
+        git(self.repo, "fetch", "--quiet", "origin", "trunk")
+        merge = subprocess.run(
+            ["git", "-C", str(self.repo), "merge", "--no-ff", "--no-commit", "origin/trunk"],
+            capture_output=True, text=True)
+        self.assertEqual(merge.returncode, 0, merge.stderr)
+        code, _, err = self.save("Finish merge")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.remote_tip(claim.branch), self.head())
+
+    def test_a_secret_added_while_resolving_a_conflict_is_refused(self):
+        claim = self.start()
+        (self.repo / "docs.txt").write_text("ours\n", newline="\n")
+        git(self.repo, "add", "docs.txt")
+        git(self.repo, "commit", "--quiet", "-m", "Ours docs")
+        marker = "-----BEGIN " + "OPENSSH PRIVATE KEY-----"
+        self.push("trunk", "docs.txt", marker + "\n")
+        git(self.repo, "fetch", "--quiet", "origin", "trunk")
+        merge = subprocess.run(
+            ["git", "-C", str(self.repo), "merge", "--no-ff", "--no-edit", "origin/trunk"],
+            capture_output=True, text=True)
+        self.assertNotEqual(merge.returncode, 0)
+        (self.repo / "docs.txt").write_text(
+            marker + "\n" + "AKIA" + "A" * 16 + "\n", newline="\n")
+        git(self.repo, "add", "docs.txt")
+        before = self.head()
+        code, out, err = self.save()
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("docs.txt", err)
+        self.assertIn("secret", err)
+        self.assertEqual(self.head(), before)
+        self.assertIsNone(self.remote_tip(claim.branch))
+
+    def test_a_secret_added_in_a_committed_merge_is_refused(self):
+        claim = self.start()
+        (self.repo / "docs.txt").write_text("ours\n", newline="\n")
+        git(self.repo, "add", "docs.txt")
+        git(self.repo, "commit", "--quiet", "-m", "Ours docs")
+        marker = "-----BEGIN " + "OPENSSH PRIVATE KEY-----"
+        self.push("trunk", "docs.txt", marker + "\n")
+        git(self.repo, "fetch", "--quiet", "origin", "trunk")
+        merge = subprocess.run(
+            ["git", "-C", str(self.repo), "merge", "--no-ff", "--no-edit", "origin/trunk"],
+            capture_output=True, text=True)
+        self.assertNotEqual(merge.returncode, 0)
+        (self.repo / "docs.txt").write_text(
+            marker + "\n" + "AKIA" + "A" * 16 + "\n", newline="\n")
+        git(self.repo, "add", "docs.txt")
+        git(self.repo, "commit", "--quiet", "--no-edit")
+        before = self.head()
+        code, out, err = self.save()
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("docs.txt", err)
+        self.assertIn("taken out", err)
+        self.assertEqual(self.head(), before)
+        self.assertIsNone(self.remote_tip(claim.branch))
+
     def test_a_claim_with_more_than_half_its_lease_left_is_not_renewed(self):
         claim = self.start()
         old_expiry = self.record(claim).expires_at

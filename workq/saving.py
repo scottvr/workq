@@ -2,6 +2,7 @@
 import os
 import re
 import subprocess
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -116,21 +117,31 @@ def _refuse_conflicts(top):
 
 
 def _refuse_secrets(top, paths):
+    merge_head = _merge_head(top)
     found = []
     for relative in paths:
         path = top / relative
         if not path.is_file():
             continue
-        if _secret_by_name(path.name):
+        in_merge = bool(merge_head) and _in_commit(top, merge_head, relative)
+        if in_merge:
+            try:
+                if path.read_bytes() == _blob_at(top, merge_head, relative):
+                    continue  # unchanged from what the target already has
+            except OSError:
+                continue
+        if _secret_by_name(path.name) and not in_merge:
             found.append(relative)
             continue
         try:
-            if _in_head(top, relative):
-                result = _run(top, "diff", "--unified=0", "--no-color", "--no-ext-diff",
-                              "HEAD", "--", relative)
-                if result.returncode != 0:
-                    raise GitError(f"git diff failed: {_error(result)}")
-                content = _added_lines(result.stdout)
+            if merge_head:
+                groups = [
+                    _working_added(top, "HEAD", relative),
+                    _working_added(top, merge_head, relative),
+                ]
+                content = b"\n".join(_common_lines(groups))
+            elif _in_head(top, relative):
+                content = b"\n".join(_working_added(top, "HEAD", relative))
             else:
                 content = path.read_bytes()
         except OSError:
@@ -146,13 +157,39 @@ def _refuse_secrets(top, paths):
 
 
 def _in_head(top, relative):
-    result = _run(top, "ls-tree", "--name-only", "-z", "HEAD", "--", relative)
+    return _in_commit(top, "HEAD", relative)
+
+
+def _in_commit(top, commit, relative):
+    result = _run(top, "ls-tree", "--name-only", "-z", commit, "--", relative)
     if result.returncode != 0:
         raise GitError(f"git ls-tree failed: {_error(result)}")
     return bool(result.stdout.strip(b"\0"))
 
 
-def _added_lines(patch):
+def _blob_at(top, commit, relative):
+    result = _run(top, "show", f"{commit}:{relative}")
+    return result.stdout if result.returncode == 0 else None
+
+
+def _merge_head(top):
+    result = _run(top, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")
+    if result.returncode != 0:
+        return None
+    return result.stdout.decode().strip().splitlines()[0]
+
+
+def _working_added(top, commit, relative):
+    if not _in_commit(top, commit, relative):
+        return (top / relative).read_bytes().splitlines()
+    result = _run(top, "diff", "--unified=0", "--no-color", "--no-ext-diff", commit, "--",
+                  relative)
+    if result.returncode != 0:
+        raise GitError(f"git diff failed: {_error(result)}")
+    return _added_line_list(result.stdout)
+
+
+def _added_line_list(patch):
     lines = []
     in_hunk = False
     for line in patch.splitlines():
@@ -160,33 +197,49 @@ def _added_lines(patch):
             in_hunk = True
         elif in_hunk and line.startswith(b"+"):
             lines.append(line[1:])
-    return b"\n".join(lines)
+    return lines
+
+
+def _common_lines(groups):
+    counts = [Counter(group) for group in groups]
+    if not counts:
+        return []
+    common = []
+    for line, count in counts[0].items():
+        amount = min(one[line] for one in counts)
+        if amount:
+            common.extend([line] * amount)
+    return common
 
 
 def _refuse_committed_secrets(top, queue, branch, claim):
+    target = claim.target or queue.default_branch()
+    target_tip = queue.fetch_branch(target, fresh=True)
     if queue.has_branch(branch):
         remote = queue.fetch_branch(branch, fresh=True)
-        revision_range = ["HEAD", f"^{remote}"]
+        revisions = ["HEAD", f"^{remote}", f"^{target_tip}"]
     else:
-        revision_range = [f"{claim.base}..HEAD"]
-    commits = _git_bytes(top, "rev-list", "--reverse", *revision_range).decode().split()
+        revisions = ["HEAD", f"^{claim.base}", f"^{target_tip}"]
+    commits = _git_bytes(top, "rev-list", "--reverse", *revisions).decode().split()
     found = []
     for commit in commits:
-        changed = _git_bytes(
-            top, "diff-tree", "--no-commit-id", "--root", "-r", "--name-only",
-            "--diff-filter=ACMR", "-z", commit)
-        for raw in changed.split(b"\0"):
-            if not raw:
+        parents = _git_bytes(
+            top, "rev-list", "--parents", "-n", "1", commit).decode().split()[1:]
+        for relative in _changed_in_commit(top, commit, parents):
+            if not _in_commit(top, commit, relative):
                 continue
-            relative = os.fsdecode(raw)
-            if _secret_by_name(Path(relative).name):
-                found.append((commit, relative))
-                continue
-            result = _run(top, "show", "--format=", "--unified=0", "--no-color",
-                          "--no-ext-diff", commit, "--", relative)
-            if result.returncode != 0:
-                raise GitError(f"git show failed: {_error(result)}")
-            if _secret_by_content(_added_lines(result.stdout)):
+            if len(parents) <= 1:
+                if _secret_by_name(Path(relative).name):
+                    found.append((commit, relative))
+                    continue
+                groups = [_commit_added(top, parents[0] if parents else None, commit, relative)]
+            else:
+                if _secret_by_name(Path(relative).name) and all(
+                        not _in_commit(top, parent, relative) for parent in parents):
+                    found.append((commit, relative))
+                    continue
+                groups = [_commit_added(top, parent, commit, relative) for parent in parents]
+            if _secret_by_content(b"\n".join(_common_lines(groups))):
                 found.append((commit, relative))
     if found:
         details = ", ".join(f"{relative} in commit {commit[:12]}" for commit, relative in found)
@@ -194,6 +247,30 @@ def _refuse_committed_secrets(top, queue, branch, claim):
             f"a secret is committed in {details}; nothing was pushed. It has to be taken out "
             "of the commit before saving: amend or rewrite the commit, because a later commit "
             "that deletes it would still publish it")
+
+
+def _changed_in_commit(top, commit, parents):
+    paths = set()
+    if not parents:
+        output = _git_bytes(top, "ls-tree", "-r", "--name-only", "-z", commit)
+        paths.update(os.fsdecode(path) for path in output.split(b"\0") if path)
+        return sorted(paths)
+    for parent in parents:
+        output = _git_bytes(
+            top, "diff", "--name-only", "--diff-filter=ACMR", "-z", parent, commit)
+        paths.update(os.fsdecode(path) for path in output.split(b"\0") if path)
+    return sorted(paths)
+
+
+def _commit_added(top, parent, commit, relative):
+    if parent is None or not _in_commit(top, parent, relative):
+        content = _blob_at(top, commit, relative)
+        return [] if content is None else content.splitlines()
+    result = _run(top, "diff", "--unified=0", "--no-color", "--no-ext-diff", parent, commit, "--",
+                  relative)
+    if result.returncode != 0:
+        raise GitError(f"git diff failed: {_error(result)}")
+    return _added_line_list(result.stdout)
 
 
 def _secret_by_name(name):
