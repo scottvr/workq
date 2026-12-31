@@ -1,0 +1,51 @@
+# workq: A work queue for the repository you already have
+
+A maintainer with three people or coding agents ready to help has two decisions worth spending time on: what would improve the project, and whether a proposed change is good enough to keep. In between comes a surprising amount of dispatch work. Who took the parser fix? Did their session die? Can someone start the importer yet? Which branch should the patch land on?
+
+workq lets contributors answer those questions from the project's GitHub repository. The maintainer publishes work as Markdown checkboxes. A person or agent claims one from their own machine, does the work on a branch, and submits a pull request. The PR carries both the implementation and the edit that checks off the task. **Merging the change is how the project records that it accepted the work.**
+
+## Where the state lives
+
+| Question | Where to look | What it tells you |
+| --- | --- | --- |
+| What does the project want? | `TASKS.md` on the target branch | Unchecked tasks, acceptance criteria, ordered steps, and prerequisites. The target is ordinarily the default branch or the active sprint branch. |
+| Who is working on it? | `.workq/claims/<task>.json` on the separate `work-queue` branch | The worker, attempt ID, exact starting commit, result branch, lease, deadline, and PR number once recorded. |
+| What has the worker produced? | The attempt branch and its GitHub PR | The patch against the target, its review discussion, and available CI results. |
+| What has the project accepted? | The checked box on the target, later archived in `COMPLETED.md` | Completion at that integration point. A sprint can accept work before the batch reaches the default branch. |
+
+The dedicated queue branch does a modest but important job. A worker renewing a lease can change the shared ownership record without putting a housekeeping commit on the product branch. Conversely, a reviewer can inspect the implementation and the requirement it satisfies in a single diff. The CLI reads these same artifacts to produce status and history. A teammate can also inspect them with Git and GitHub. [Claim format and branch rules](https://github.com/scottvr/workq/blob/90a693ad13a8f4c17d259ce2d23588721ffc9774/docs/CLAIMS.md) / [Human workflow](https://github.com/scottvr/workq/blob/90a693ad13a8f4c17d259ce2d23588721ffc9774/docs/HUMANS.md)
+
+## Two workers reach for the same task
+
+Suppose a maintainer publishes "Accept CRLF input" with a fixture that defines success. Two workers see it available at the same queue commit. Each prepares a claim with a fresh attempt ID and pushes its commit to `work-queue`. Git accepts the first fast-forward. The second push would replace the winning history, so Git refuses it. That worker fetches the new queue state and chooses again. Rebasing and replaying the losing claim would overwrite the very decision the worker needs to observe.
+
+That ordinary push supplies the serialization point a dispatcher would otherwise have to implement. It applies across the queue branch, so even workers claiming *different* tasks can race and have to retry. Choosing randomly among eligible tasks spreads demand across the backlog. A worker can also request a specific task, and a maintainer can reserve one temporarily for a named worker with `workq hold`. Assignment is available when a project needs it. The routine case needs nobody at a dispatch console. [Claim protocol](https://github.com/scottvr/workq/blob/90a693ad13a8f4c17d259ce2d23588721ffc9774/docs/CLAIMS.md) / [Git implementation](https://github.com/scottvr/workq/blob/90a693ad13a8f4c17d259ce2d23588721ffc9774/workq/claims.py)
+
+Now suppose the winner's laptop goes to sleep. The default claim has a renewable one-hour lease and a four-hour deadline that renewals cannot move. When the lease expires the work becomes eligible for takeover, subject to a check for an existing PR. Expiry itself does not erase the attempt. If another worker takes over, the task keeps its ID and gets a fresh attempt ID. When the first laptop wakes, its next ownership check sees that its attempt has been superseded. This prevents a cooperating stale worker from submitting as the current owner. It also explains why the protocol keeps separate identities for the *work requested* and each *try at doing it*. [Lease and recovery rules](https://github.com/scottvr/workq/blob/90a693ad13a8f4c17d259ce2d23588721ffc9774/docs/CLAIMS.md)
+
+## What changes compared with middleware and tickets?
+
+| Design question | A typical application-server queue | A typical ticket-driven project | workq |
+| --- | --- | --- | --- |
+| Where does coordination happen? | A service or broker accepts jobs and persists queue state. | A tracker owns issue, assignee, and workflow records. | Clients publish claim commits to one shared Git ref. GitHub hosts the remote and the PRs. |
+| How does someone get work? | A consumer receives or polls for a job under the broker's delivery rules. | A lead or contributor assigns an issue and updates its status. | A contributor pulls an eligible task and acquires a time-bounded claim with a successful push. |
+| What constitutes success? | The application defines when to acknowledge the job and where its result goes. | The team defines a transition to done, often automated from a linked PR. | The implementation PR checks the task on the branch where the implementation lands. |
+| What does the project operate? | A broker or hosted service, its integration, and worker processes. | A tracker workflow and any integration that keeps code and ticket state aligned. | A CLI in contributor clones, a GitHub repository, and whichever people or agents supply the execution. |
+
+GitHub Issues can already close an issue when a linked PR merges, and message brokers have long supported competing consumers and expiring leases. workq's design contribution is the combination: a versioned plan travels with the code, an ordinary Git push settles competing claims, and review of the deliverable determines completion. A team can keep an issue open for customer discussion and publish a small, independently acceptable piece of it to workq. The queue earns its keep when those pieces take minutes to implement and assigning each one starts to cost a meaningful fraction of the work.
+
+## A sprint is an integration branch
+
+Consider an importer that needs both a reader and test fixtures. The maintainer gives the first two tasks names and adds `Needs: reader, fixtures` to the importer task. Two contributors can claim the prerequisites independently. Opening their PRs leaves the importer waiting. Once both changes are accepted on the target branch, the next worker can claim the importer and start from a commit that actually contains its prerequisites. For steps that belong to one worker and one PR, the author nests checkboxes within a single task instead. [Task dependencies and steps](https://github.com/scottvr/workq/blob/90a693ad13a8f4c17d259ce2d23588721ffc9774/docs/CLAIMS.md)
+
+A sprint applies the same workflow one level up. Workers submit to the sprint branch. The maintainer or delegated lead reviews those PRs there, then delivers the integrated batch to the default branch through one more PR. The project's own `sprint/faster-tests` shows this in practice. One change extracted claim decisions so they could be tested without Git. Another reduced how often the CLI starts Git. A third tested whether deliberately introduced mistakes would be caught. Reviewers could consider each change on its own and inspect the combined result in delivery PR #119. [Individual change #109](https://github.com/scottvr/workq/pull/109) / [Optimization #111](https://github.com/scottvr/workq/pull/111) / [Mutation checks #114](https://github.com/scottvr/workq/pull/114) / [Sprint delivery #119](https://github.com/scottvr/workq/pull/119)
+
+## What "self-contained" buys you
+
+A contributor can offer an afternoon of agent time without handing the maintainer a provider credential or asking the maintainer to run their model. Another contributor can do a task by hand. Both take the same kind of claim and deliver the same reviewable artifact. A worker can leave between tasks without handing a dispatcher any private session state. The maintainer decides what to publish and what to merge, and each contributor decides what machine, account, and time to spend. [Project rationale](https://github.com/scottvr/workq/blob/90a693ad13a8f4c17d259ce2d23588721ffc9774/docs/PROJECT.md) / [Working by hand](https://github.com/scottvr/workq/blob/90a693ad13a8f4c17d259ce2d23588721ffc9774/docs/HUMANS.md)
+
+The scope is a small group of cooperating contributors with write access. GitHub still supplies the shared remote, permissions, and review surface. Workers need a launcher and a runtime. In 0.2.0 a lead agent can start workers, and a person can run the commands directly. A standalone `workq worker` runner is still planned. An agent using its operator's GitHub login inherits that login's permissions, and spending limits belong with the operator's provider or runtime. The queue supplies coordination without another application server to deploy. [Setup and operating limits](https://github.com/scottvr/workq/blob/90a693ad13a8f4c17d259ce2d23588721ffc9774/README.md) / [Changelog](https://github.com/scottvr/workq/blob/90a693ad13a8f4c17d259ce2d23588721ffc9774/CHANGELOG.md)
+
+## Implementation snapshot
+
+On December 30, 2026, `main` was at `90a693a`, the merge of delivery PR #119, and identified itself as 0.2.0. Its archive held 55 completed task entries across the default branch and four named sprints. The project's dogfooding log records two workers racing for a task, a stopped worker's claim being taken over, and the original worker returning and recognizing the new owner. These are concrete observations from building workq with workq. Throughput at larger team sizes remains an open measurement question. [Pinned source](https://github.com/scottvr/workq/tree/90a693ad13a8f4c17d259ce2d23588721ffc9774) / [Completed work](https://github.com/scottvr/workq/blob/90a693ad13a8f4c17d259ce2d23588721ffc9774/COMPLETED.md) / [Dogfooding observations](https://github.com/scottvr/workq/blob/90a693ad13a8f4c17d259ce2d23588721ffc9774/docs/DOGFOOD.md)
