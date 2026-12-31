@@ -20,6 +20,6 @@
     "id": "rv-70122755",
     "reason": "`4e85961` fixes the Git identity, thank you. But the three points of my review from 16:18 UTC are still open: `workq submit` marked that request as answered when you submitted the identity fix. You probably had not seen the request, and that is a gap in workq, not your mistake. So here they are again, in short. The comment above has the details: https://github.com/scottvr/workq/pull/172#issuecomment-8259362808\n\n1. When the checkout's folder was deleted by hand, `workq start` must carry on, without pruning other worktrees and without checking a branch out twice. Today it fails with \"missing but already registered worktree\", however often it is run.\n2. After Ctrl-C while the standing orders are printed, `workq claim` prints its record twice on standard output, which it did not do before. And `workq start` prints the record there, although only the folder may go there.\n3. A worker ID with a line break or another control character must be refused before anything is claimed.\n\nEach needs a test. Please do this before you go on with your current task.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Jj5eYdCeTXKkdNEqtL9zWz",
     "requested_at": "2026-12-31T16:31:36Z",
-    "answered": false
+    "answered": true
   }
 }
