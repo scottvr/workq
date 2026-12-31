@@ -38,7 +38,7 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Done when:
   - [ ] The pull request says what took the time before, measured, and not guessed.
   - [ ] On this repo it takes at most a third of the time it took before, measured on the same machine, and prints the same figures.
-  - [ ] The number of calls to GitHub does not grow with every finished task, and a test counts them.
+  - [x] The number of calls to GitHub does not grow with every finished task, and a test counts them.
 
 
 ## Project

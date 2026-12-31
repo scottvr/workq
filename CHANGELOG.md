@@ -14,6 +14,7 @@ workq follows [Semantic Versioning](https://semver.org). Until 1.0.0, a new midd
 - **Submitting:** steps 6 and 7 of the worker prompt in `docs/BOOTSTRAP.md` now say what `workq submit` does by itself, such as checking the task's box, adding its ID and writing the `Task:` and `Attempt:` lines, and give the way without the CLI separately. They also say that there is no merge to test when the target has not moved, and that a step whose check cannot be run where the worker is gets checked, with a note in the pull request. `docs/CLAIMS.md` shows where the ID comment goes in a task with a `Needs:` line and steps.
 - **Settings in plain words:** `workq settings` says whether the project's yes or the operator's is missing, or both, with the file and the line to put in it. About leads it now says whether your `gh` login may run lead commands here, and that an agent started as a worker is still a worker. `--json` is unchanged.
 - **Merge commits:** `workq merge PR --commit SHA --merge-commit` keeps the branch's history with a real merge commit, after the same checks as a squash. Use it for a branch whose history has to stay, such as a long-lived one that a task brought in. It refuses if the repo does not allow merge commits. Squashing is still the default.
+- **Faster summary:** `workq summary` reads the history of all tasks from `work-queue` in one go, asks GitHub for 100 pull requests at a time instead of 20, and no longer fetches text that it does not read. On this repo it went from about 5.8 to 3.2 seconds, with the same figures.
 
 Claim format: unchanged.
 
