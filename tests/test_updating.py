@@ -149,7 +149,8 @@ class UpdateCheckTest(unittest.TestCase):
         self.assertLess(took, 30)
         # Git's helper for the network outlives Git until the server closes the connection. Windows
         # does not remove a directory that a program is running in, so wait for the helper to end.
-        for _ in range(100):
+        # On a busy machine that took more than ten seconds.
+        for _ in range(600):
             try:
                 local.rename(local.with_name("unused"))
                 break
