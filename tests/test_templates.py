@@ -49,6 +49,22 @@ class TemplatePublishTest(test_choosing.ChoosingTest):
             "line 9: `Not part of this:` has nothing after it")
         self.assertNotIn("lacks the `Not part of this:`", err)
 
+    def test_a_needs_line_is_not_what_follows_a_label(self):
+        self.tasks("- [ ] (other) Existing.")
+        self.template()
+        self.refused("## Work\n\n- [ ] One.\n  Why:\n  Needs: other\n  Done when: b.\n",
+                     "line 4: `Why:` has nothing after it")
+        code, _, err = self.publish(self.input(
+            "## Work\n\n- [ ] Two.\n  Why: a.\n  Needs: other\n  Done when:\n  Needs: other\n"
+            "  - [ ] It works.\n"))
+        self.assertEqual((code, err), (0, ""))
+
+    def test_the_hint_of_the_box_itself_may_not_stay(self):
+        self.tasks("- [ ] Existing.")
+        self.template()
+        self.refused("## Work\n\n- [ ] Do it <!-- the outcome -->\n  Why: a.\n  Done when: b.\n",
+                     "line 3: the box still has the template's hint")
+
     def test_steps_and_an_omitted_optional_line_are_accepted(self):
         self.tasks("- [ ] Existing.")
         self.template()

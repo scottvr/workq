@@ -26,6 +26,7 @@ class TemplateError(ClaimsError):
 class Template:
     text: str  # the whole file, as `publish --form` prints it
     labels: dict  # each label, in order, to the hints in its part of the template
+    box_hints: tuple  # the hints of the box itself, above its first label
 
     def optional(self, label):
         hints = self.labels[label]
@@ -66,7 +67,7 @@ def parse(text, where=TEMPLATE_PATH):
         if _after_a_step(task, offset):
             raise TemplateError(f"{where} has `{name}:` after a step; put it before the steps")
         labels[name] = labels.get(name, ()) + tuple(_comments(body))
-    return Template(text, labels)
+    return Template(text, labels, tuple(_comments(_above_labels(raw, None))))
 
 
 def check(template, task, raw):
@@ -75,6 +76,8 @@ def check(template, task, raw):
     `raw` is the box's lines, from its checkbox to its end.
     """
     errors, found = [], set()
+    if set(_comments(_above_labels(raw, template.labels))) & set(template.box_hints):
+        errors.append((0, "the box still has the template's hint"))
     for offset, name, body in _parts(raw, template.labels):
         found.add(name)
         if _after_a_step(task, offset):
@@ -82,7 +85,7 @@ def check(template, task, raw):
                                    "because it would become part of that step"))
         elif set(_comments(body)) & set(template.labels[name]):
             errors.append((offset, f"`{name}:` still has the template's hint"))
-        elif not _MARKERS.sub("", _without_comments(body)).strip():
+        elif not _content(body):
             errors.append((offset, f"`{name}:` has nothing after it"))
     errors += [(0, f"lacks the `{name}:` line that the template requires")
                for name in template.labels if name not in found and not template.optional(name)]
@@ -91,6 +94,27 @@ def check(template, task, raw):
 
 def _after_a_step(task, offset):
     return any(step.line - task.line < offset for step in task.steps)
+
+
+def _content(body):
+    """What a label's part says, without comments, list markers, or `Needs:` lines.
+
+    A `Needs:` line is for workq to read, so it ends the part. Only steps below it still count.
+    """
+    lines = _without_comments(body).split("\n")
+    for number, line in enumerate(lines):
+        if number and tasklib._NEEDS.match(line):
+            steps = [step for step in lines[number + 1:] if _BOX_MARK.match(step)]
+            lines = lines[:number] + steps
+            break
+    return _MARKERS.sub("", "\n".join(lines)).strip()
+
+
+def _above_labels(raw, names):
+    """The text of a box from after its checkbox up to its first labelled line."""
+    lines = [_BOX_MARK.sub("", raw[0]), *raw[1:]]
+    parts = _parts(raw, names)
+    return "\n".join(lines[:parts[0][0]] if parts else lines)
 
 
 def _parts(raw, names):
