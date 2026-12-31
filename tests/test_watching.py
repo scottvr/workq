@@ -52,11 +52,12 @@ elif args[:2] == ["pr", "view"]:
         sys.exit("no such pull request")
     if options["--json"] == "statusCheckRollup":
         print(json.dumps({{"statusCheckRollup": pull.get("checks", [])}}))
-    elif options["--json"] == "statusCheckRollup,comments,reviews,author":
+    elif options["--json"] == "statusCheckRollup,comments,reviews,author,mergeable":
         print(json.dumps({{"statusCheckRollup": pull.get("checks", []),
                           "author": {{"login": pull.get("author", "bobhub")}},
                           "comments": pull.get("comments", []),
-                          "reviews": pull.get("reviews", [])}}))
+                          "reviews": pull.get("reviews", []),
+                          "mergeable": pull.get("mergeable")}}))
     else:
         sys.exit("unexpected view fields " + options["--json"])
 elif args[0] == "api" and "/comments?since=" in args[1]:
@@ -245,6 +246,17 @@ class WatchTest(test_choosing.ChoosingTest):
         self.assertIn("held:", lines[1])
         self.assertIn("for alice", lines[1])
         self.assertIn(expires, lines[1])
+
+    def test_a_conflicting_submitted_pr_is_reported_plainly(self):
+        self.tasks("- [ ] One.")
+        claim = self.submitted(7, mergeable="CONFLICTING")
+        code, events = self.once("--worker", "bob")
+        self.assertEqual(code, 0)
+        [conflict] = [event for event in events if event["event"] == "conflict"]
+        self.assertEqual((conflict["pr"], conflict["task"]), (7, claim.task))
+        code, out, err = self.watch(Clock(), "--worker", "bob", "--once")
+        self.assertIn("conflicts with its target", out)
+        self.assertIn("GitHub does not run checks on it until the conflict is solved", out)
 
     def test_a_pull_request_merged(self):
         self.tasks("- [ ] One.")

@@ -13,3 +13,5 @@ Replace the example below with your own headings and boxes. Workers ignore it, b
 
 - [ ] Preserve empty fields at the end of a record. A fixture with two of them reads and writes back unchanged.
 ```
+
+<!-- end of tasks -->

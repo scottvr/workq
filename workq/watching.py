@@ -82,6 +82,7 @@ class Watcher:
         self.last_config_holds = set()
         self.pr_states = {}
         self.checks_state = {}
+        self.conflicts_seen = set()
 
     def look(self, now):
         now = now.astimezone(timezone.utc).replace(microsecond=0)
@@ -106,6 +107,7 @@ class Watcher:
         github_error = None
         results = None
         checks_by_pr = {}
+        mergeable_by_pr = {}
         new_feedback = []
         own = None  # the pull requests of the worker's claims, or None for everybody's
         try:
@@ -117,8 +119,9 @@ class Watcher:
             seen_feedback = {}
             authors = {}
             for number in open_numbers:
-                checks_by_pr[number], seen_feedback[number], authors[number] = (
+                checks_by_pr[number], seen_feedback[number], authors[number], mergeable = (
                     pulls.activity(number))
+                mergeable_by_pr[number] = mergeable
             new_feedback = self._new_feedback(
                 pulls, self._owners(snapshot, results), open_numbers, seen_feedback, authors)
         except GitHubError as error:
@@ -150,6 +153,8 @@ class Watcher:
             else:
                 events.append(Event(now, "summary", self._worker_summary(snapshot, results)))
             events += current
+            if github_error is None and results is not None:
+                events += self._conflict_events(snapshot, results, mergeable_by_pr, now)
             if github_error is None:
                 events += self._feedback_events(new_feedback, pulls,
                                                 self._owners(snapshot, results), now)
@@ -176,6 +181,7 @@ class Watcher:
                     events += self._finished_checks(results, checks_by_pr, snapshot, own, now)
             else:
                 events += self._pull_events(results, checks_by_pr, snapshot, own, now)
+            events += self._conflict_events(snapshot, results, mergeable_by_pr, now)
             events += self._feedback_events(new_feedback, pulls,
                                             self._owners(snapshot, results), now)
         return events
@@ -431,6 +437,32 @@ class Watcher:
                 events.append(Event(now, "expired", _claim_data(task_id, claim)))
         return events
 
+    def _conflict_events(self, snapshot, results, mergeable_by_pr, now):
+        """Say when a submitted pull request conflicts, so GitHub runs no checks on it."""
+        events = []
+        owners = self._owners(snapshot, results)
+        conflicting = set()
+        for pull in sorted(results, key=lambda item: item.number):
+            if pull.state != "open" or str(
+                    mergeable_by_pr.get(pull.number) or "").upper() != "CONFLICTING":
+                continue
+            owner = owners.get(pull.number)
+            if owner is None or owner[1].state != "submitted":
+                continue
+            conflicting.add(pull.number)
+            if not self.once and pull.number in self.conflicts_seen:
+                continue
+            if not self.once:
+                self.conflicts_seen.add(pull.number)
+            task_id, claim = owner
+            events.append(Event(now, "conflict", {
+                "pr": pull.number, "task": task_id, "branch": pull.branch,
+                "target": claim.target,
+            }))
+        if not self.once:
+            self.conflicts_seen &= conflicting
+        return events
+
     def _pull_events(self, results, checks_by_pr, snapshot, own, now):
         events = []
         # Newly merged pull requests.
@@ -596,6 +628,10 @@ def _body(kind, data):
                 f"({shorten(data['text'], 80)})")
     if kind == "expired":
         return f"expired: claim on {_label(data)} by {data['worker']} ({data['attempt']})"
+    if kind == "conflict":
+        target = f" {data['target']}" if data.get("target") else ""
+        return (f"conflict: PR {data['pr']} for {_label(data)} conflicts with its target{target}; "
+                "GitHub does not run checks on it until the conflict is solved")
     if kind == "checks-finished":
         checks = ", ".join(f"{check['name']} {check['result']}" for check in data["checks"])
         task = f" for {data['task']}" if data.get("task") else ""

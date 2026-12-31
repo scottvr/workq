@@ -152,7 +152,8 @@ class PublishTest(test_choosing.ChoosingTest):
         text = self.branch_tasks(branch).decode()
         self.assertEqual(text, (
             "## Work\n\n- [ ] Existing.\n\n- [ ] New task.\n  - [ ] Step one.\n"
-            "  - [ ] Step two.\n\n- [ ] Second task.\n\n## Later\n\n- [ ] Future task.\n"))
+            "  - [ ] Step two.\n\n- [ ] Second task.\n\n## Later\n\n- [ ] Future task.\n"
+            "\n<!-- end of tasks -->\n"))
 
     def test_the_section_option_overrides_the_file_heading(self):
         self.tasks("- [ ] Existing.")
@@ -161,7 +162,8 @@ class PublishTest(test_choosing.ChoosingTest):
         self.assertEqual((code, err), (0, ""))
         branch = self.github()["pulls"][0]["headRefName"]
         text = self.branch_tasks(branch).decode()
-        self.assertEqual(text, "## Work\n\n- [ ] Existing.\n\n- [ ] First.\n\n- [ ] Second.\n")
+        self.assertEqual(text, "## Work\n\n- [ ] Existing.\n\n- [ ] First.\n\n- [ ] Second.\n"
+                               "\n<!-- end of tasks -->\n")
 
     def test_mistyped_boxes_are_reported_and_nothing_is_published(self):
         self.tasks("- [ ] Existing.")
@@ -250,6 +252,56 @@ class PublishTest(test_choosing.ChoosingTest):
         branch = self.github()["pulls"][0]["headRefName"]
         self.assertIn("- [ ] From stdin.", self.branch_tasks(branch).decode())
 
+    def test_an_existing_end_marker_stays_at_the_end_once(self):
+        self.push("trunk", "TASKS.md",
+                  "## Work\n\n- [ ] Existing.\n\n<!-- end of tasks -->\n")
+        path = self.input("## Work\n\n- [ ] New task.\n")
+        code, _, err = self.publish(path)
+        self.assertEqual((code, err), (0, ""))
+        text = self.branch_tasks(self.github()["pulls"][0]["headRefName"]).decode()
+        self.assertEqual(text, "## Work\n\n- [ ] Existing.\n\n- [ ] New task.\n"
+                               "\n<!-- end of tasks -->\n")
+        self.assertEqual(text.count("<!-- end of tasks -->"), 1)
+
+    def _merge_worker_checking_last_box(self, publish_text):
+        base = "## Work\n\n- [ ] Last.\n\n<!-- end of tasks -->\n"
+        start = self.push("trunk", "TASKS.md", base)
+        worker = "workq/wq-0000000a/at-0000000a"
+        git(self.remote, "update-ref", f"refs/heads/{worker}", start)
+        self.push(worker, "TASKS.md",
+                  "## Work\n\n- [x] Last. <!-- workq:wq-0000000a -->\n"
+                  "\n<!-- end of tasks -->\n")
+        code, _, err = self.publish(self.input(publish_text))
+        self.assertEqual((code, err), (0, ""))
+        target = self.github()["pulls"][0]["headRefName"]
+        git(self.remote, "update-ref", "refs/heads/trunk",
+            git(self.remote, "rev-parse", target))
+        work = self.root / "merge-check"
+        subprocess.run(["git", "clone", "--quiet", str(self.remote), str(work)], check=True)
+        git(work, "config", "user.email", "test@example.invalid")
+        git(work, "config", "user.name", "test")
+        git(work, "fetch", "--quiet", "origin", target, worker)
+        git(work, "checkout", "--quiet", "-B", "target", f"origin/{target}")
+        merge = subprocess.run(
+            ["git", "-C", str(work), "merge", "--no-ff", "--no-edit", f"origin/{worker}"],
+            capture_output=True, text=True)
+        self.assertEqual(merge.returncode, 0, merge.stderr)
+        return (work / "TASKS.md").read_text(encoding="utf-8")
+
+    def test_a_published_box_merges_cleanly_with_a_branch_checking_the_last_box(self):
+        text = self._merge_worker_checking_last_box("## Work\n\n- [ ] New after last.\n")
+        self.assertIn("- [x] Last.", text)
+        self.assertIn("- [ ] New after last.", text)
+        self.assertNotIn("<<<<<<<", text)
+        self.assertTrue(text.endswith("\n\n<!-- end of tasks -->\n"))
+
+    def test_a_published_section_merges_cleanly_with_a_branch_checking_the_last_box(self):
+        text = self._merge_worker_checking_last_box("## Later\n\n- [ ] Future task.\n")
+        self.assertIn("- [x] Last.", text)
+        self.assertIn("## Later\n\n- [ ] Future task.", text)
+        self.assertNotIn("<<<<<<<", text)
+        self.assertTrue(text.endswith("\n\n<!-- end of tasks -->\n"))
+
     def test_steps_and_needs_are_published(self):
         self.tasks("- [ ] (reader) Read.")
         path = self.input("""## Work
@@ -265,6 +317,7 @@ class PublishTest(test_choosing.ChoosingTest):
         text = self.branch_tasks(branch).decode()
         self.assertIn("- [ ] (writer) Write.\n  Needs: reader\n  - [ ] First.\n  - [ ] Second.\n",
                       text)
+        self.assertTrue(text.endswith("\n\n<!-- end of tasks -->\n"))
 
     def test_each_refusal_is_reported_with_its_file_line_and_nothing_is_published(self):
         self.tasks("- [ ] Open.", "- [x] Done in tasks.")
@@ -296,7 +349,8 @@ class PublishTest(test_choosing.ChoosingTest):
         code, _, err = self.publish(path)
         self.assertEqual((code, err), (0, ""))
         text = self.branch_tasks(self.github()["pulls"][0]["headRefName"]).decode()
-        self.assertEqual(text, "## Work\n\n- [ ] Existing.\n\n## Brand New\n\n- [ ] Fresh.\n")
+        self.assertEqual(text, "## Work\n\n- [ ] Existing.\n\n## Brand New\n\n- [ ] Fresh.\n"
+                               "\n<!-- end of tasks -->\n")
 
     def test_crlf_files_keep_their_line_endings(self):
         self.push("trunk", "TASKS.md", "## Work\r\n\r\n- [ ] Existing.\r\n")
@@ -304,7 +358,8 @@ class PublishTest(test_choosing.ChoosingTest):
         code, _, err = self.publish(path)
         self.assertEqual((code, err), (0, ""))
         data = self.branch_tasks(self.github()["pulls"][0]["headRefName"])
-        self.assertEqual(data, b"## Work\r\n\r\n- [ ] Existing.\r\n\r\n- [ ] New task.\r\n")
+        self.assertEqual(data, b"## Work\r\n\r\n- [ ] Existing.\r\n\r\n- [ ] New task.\r\n"
+                               b"\r\n<!-- end of tasks -->\r\n")
 
     def test_a_null_target_says_so_and_changes_nothing(self):
         self.tasks("- [ ] Existing.")
@@ -358,7 +413,8 @@ class PublishTest(test_choosing.ChoosingTest):
                 self.assertEqual(len(pulls), 1)
                 self.assertEqual(pulls[0]["state"], "MERGED")
                 self.assertEqual(self.branch_tasks(pulls[0]["headRefName"]).decode(),
-                                 "## Work\n\n- [ ] Existing.\n\n- [ ] New.\n")
+                                 "## Work\n\n- [ ] Existing.\n\n- [ ] New.\n"
+                                 "\n<!-- end of tasks -->\n")
                 self.assertEqual(len(self.pr_branches()), 1)
 
 
