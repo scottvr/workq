@@ -1,6 +1,6 @@
 {
   "task": "wq-81ff246d",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Settings"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-81ff246d/at-ff18d5b5",
   "expires_at": "2026-12-31T11:45:02Z",
   "deadline": "2026-12-31T14:45:02Z",
-  "pr": null,
+  "pr": 149,
   "reason": null,
   "target": "sprint/lead-and-save",
   "worker_version": "0.2.0+3f8ef90",
