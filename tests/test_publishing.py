@@ -178,6 +178,17 @@ class PublishTest(test_choosing.ChoosingTest):
         self.assertEqual(git(self.remote, "for-each-ref"), before)
         self.assertEqual(self.github()["pulls"], [])
 
+    def test_a_needs_on_the_box_line_is_refused_and_nothing_is_published(self):
+        self.tasks("- [ ] (reader) Read.")
+        path = self.input("## Work\n\n- [ ] Add import. Needs: reader\n- [ ] Ask. `Needs: reader`\n")
+        before = git(self.remote, "for-each-ref")
+        code, out, err = self.publish(path)
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn('line 3: its box line has "Needs: reader", which is ignored there', err)
+        self.assertNotIn("line 4:", err)
+        self.assertEqual(git(self.remote, "for-each-ref"), before)
+        self.assertEqual(self.github()["pulls"], [])
+
     def test_a_box_without_a_heading_names_the_section_option(self):
         self.tasks("- [ ] Existing.")
         before = git(self.remote, "for-each-ref")
