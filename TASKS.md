@@ -46,13 +46,13 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Where: a file `.workq/templates/task.md` on the default branch, read like `.workq/settings.toml`. It is one unchecked box with labelled lines, such as `Why:` or `Done when:`. A comment after a label is a hint for the author. A label whose comment starts with `optional` may be left out.
   Not part of this: more than one template, a fixed method such as user stories, and any change to tasks that are already published.
   Done when:
-  - [ ] `workq publish` and `workq propose` refuse a box that lacks a required label, has nothing after it, or still has its hint, and name the line and the label. They check every box before they change anything.
-  - [ ] `workq publish --form` prints an empty task to fill in, and changes nothing.
-  - [ ] Without a template, both commands behave as before. A template that cannot be read as one box is an error that says why.
-  - [ ] A labelled line after the last step is refused with the advice to put it before the steps, because it would become part of that step.
-  - [ ] A test shows that adding or changing a template leaves published, claimed and submitted tasks alone.
-  - [ ] `docs/quickstart/` has two examples to copy, a plain one and a user story, and a test publishes a task made from each.
-  - [ ] This repo has a template with `Why:`, `Not part of this:` (optional) and `Done when:`, and `docs/LEAD.md`, `docs/HUMANS.md`, `docs/BOOTSTRAP.md` and `CHANGELOG.md` describe it.
+  - [x] `workq publish` and `workq propose` refuse a box that lacks a required label, has nothing after it, or still has its hint, and name the line and the label. They check every box before they change anything.
+  - [x] `workq publish --form` prints an empty task to fill in, and changes nothing.
+  - [x] Without a template, both commands behave as before. A template that cannot be read as one box is an error that says why.
+  - [x] A labelled line after the last step is refused with the advice to put it before the steps, because it would become part of that step.
+  - [x] A test shows that adding or changing a template leaves published, claimed and submitted tasks alone.
+  - [x] `docs/quickstart/` has two examples to copy, a plain one and a user story, and a test publishes a task made from each.
+  - [x] This repo has a template with `Why:`, `Not part of this:` (optional) and `Done when:`, and `docs/LEAD.md`, `docs/HUMANS.md`, `docs/BOOTSTRAP.md` and `CHANGELOG.md` describe it.
 
 - [ ] (standing-orders) Show a repo's standing orders to a worker when it claims a task.
   Needs: task-template
