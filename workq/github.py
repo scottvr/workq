@@ -67,6 +67,28 @@ class Feedback:
 
 
 @dataclass(frozen=True)
+class HistoryFeedback:
+    """One conversation comment or formal review in a pull request's history."""
+
+    kind: str  # "comment" or "review"
+    author: str
+    time: datetime
+    body: str
+
+
+@dataclass(frozen=True)
+class PullRequestHistory:
+    """What a finished pull request's history says about review rounds."""
+
+    number: int
+    author: str
+    body: str
+    merged_at: datetime | None
+    feedback: tuple
+    commits: tuple
+
+
+@dataclass(frozen=True)
 class Access:
     """A repo, and whether the login of `gh` may push to it."""
 
@@ -321,6 +343,43 @@ class PullRequests:
             raise GitHubError("unexpected output of gh pr view")
         return data
 
+    def histories(self, numbers, *, batch=20):
+        """Return {number: PullRequestHistory} for `numbers`, in batched GraphQL requests."""
+        wanted = sorted(set(numbers))
+        if not wanted:
+            return {}
+        owner, name = _slug(self._url())
+        found = {}
+        for start in range(0, len(wanted), batch):
+            chunk = wanted[start:start + batch]
+            query = _history_query(chunk)
+            payload = {"query": query, "variables": {"owner": owner, "name": name}}
+            output = _run("gh", "api", "graphql", "--method", "POST", "--input", "-",
+                          input=json.dumps(payload))
+            try:
+                data = json.loads(output)
+            except ValueError as error:
+                raise GitHubError(f"cannot read the output of gh api graphql: {error!r}") from error
+            if not isinstance(data, dict):
+                raise GitHubError("unexpected output of gh api graphql")
+            if data.get("errors"):
+                raise GitHubError(f"cannot read pull request history: {data['errors']}")
+            repository = (data.get("data") or {}).get("repository")
+            if not isinstance(repository, dict):
+                raise GitHubError("gh api graphql did not return the repository")
+            for number in chunk:
+                node = repository.get(f"pr_{number}")
+                if node is None:
+                    raise GitHubError(f"pull request {number} was not found on GitHub")
+                if not isinstance(node, dict):
+                    raise GitHubError(f"unexpected history for pull request {number}")
+                try:
+                    found[number] = _history(number, node)
+                except (KeyError, TypeError, ValueError) as error:
+                    raise GitHubError(f"cannot read the history of pull request {number}: "
+                                      f"{error!r}") from error
+        return found
+
     def body(self, number):
         """Return the body of pull request `number`."""
         output = _run("gh", "pr", "view", str(number), "--repo", self._url(), "--json", "body")
@@ -562,6 +621,90 @@ def _association(item):
 
 def _time(text):
     return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def _slug(url):
+    match = re.search(r"github\.com[/:]([^/]+)/([^/]+?)(?:\.git)?/?$", url)
+    return (match.group(1), match.group(2)) if match else ("owner", "repo")
+
+
+def _history_query(numbers):
+    parts = []
+    for number in numbers:
+        parts.append(f"""    pr_{number}: pullRequest(number: {number}) {{
+      number
+      author {{ login }}
+      body
+      mergedAt
+      comments(first: 50) {{
+        nodes {{ author {{ login }} createdAt body }}
+        pageInfo {{ hasNextPage }}
+      }}
+      reviews(first: 50) {{
+        nodes {{
+          author {{ login }}
+          state
+          submittedAt
+          body
+          comments(first: 50) {{
+            nodes {{ author {{ login }} createdAt body }}
+            pageInfo {{ hasNextPage }}
+          }}
+        }}
+        pageInfo {{ hasNextPage }}
+      }}
+      commits(first: 50) {{
+        nodes {{ commit {{ committedDate }} }}
+        pageInfo {{ hasNextPage }}
+      }}
+    }}""")
+    return ("""query History($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+""" + "\n".join(parts) + """
+  }
+}
+""")
+
+
+def _nodes(connection, what):
+    if not isinstance(connection, dict):
+        raise TypeError(f"{what} is not a connection")
+    if (connection.get("pageInfo") or {}).get("hasNextPage"):
+        raise ValueError(f"{what} has more than we read")
+    nodes = connection.get("nodes")
+    if not isinstance(nodes, list):
+        raise TypeError(f"{what} is not a list")
+    return nodes
+
+
+def _history(number, node):
+    comments = node.get("comments") or {}
+    reviews = node.get("reviews") or {}
+    commits = node.get("commits") or {}
+    feedback = []
+    for comment in _nodes(comments, "comments"):
+        feedback.append(HistoryFeedback(
+            "comment", _login(comment), _time(comment["createdAt"]),
+            str(comment.get("body") or "")))
+    for review in _nodes(reviews, "reviews"):
+        submitted = review.get("submittedAt")
+        if not submitted:
+            continue
+        times = [_time(submitted)]
+        for comment in _nodes(review.get("comments") or {}, "review comments"):
+            times.append(_time(comment["createdAt"]))
+        feedback.append(HistoryFeedback(
+            "review", _login(review), max(times), str(review.get("body") or "")))
+    commit_times = []
+    for item in _nodes(commits, "commits"):
+        commit = item["commit"]
+        commit_times.append(_time(commit["committedDate"]))
+    merged = node.get("mergedAt")
+    body = node.get("body")
+    return PullRequestHistory(
+        number, _login(node), body if isinstance(body, str) else "",
+        _time(merged) if isinstance(merged, str) and merged else None,
+        tuple(feedback), tuple(sorted(commit_times)))
 
 
 def _url(repo, remote):

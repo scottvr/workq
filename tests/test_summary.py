@@ -15,19 +15,66 @@ from workq import cli
 
 # Answers `gh pr view` with the body in gh.json, or fails as logged out without it.
 FAKE_GH = f"""#!{sys.executable} -IS
-import json, pathlib, sys
+import json, pathlib, re, sys
 here = pathlib.Path(__file__).parent
 args = sys.argv[1:]
 with open(here / "gh.log", "a") as log:
     log.write(json.dumps(args) + "\\n")
 if not (here / "gh.json").exists():
     sys.exit("To get started with GitHub CLI, please run: gh auth login")
-assert args[:2] == ["pr", "view"], args
-number = args[2]
-bodies = json.loads((here / "gh.json").read_text())
-if number not in bodies:
-    sys.exit("Could not resolve to a PullRequest")
-print(json.dumps({{"body": bodies[number]}}))
+state = json.loads((here / "gh.json").read_text())
+if isinstance(state, dict) and "pulls" in state:
+    pulls = state["pulls"]
+    permissions = state.get("permissions", {{}})
+elif isinstance(state, dict):
+    pulls = state
+    permissions = {{}}
+else:
+    pulls = {{}}
+    permissions = {{}}
+
+def connection(items):
+    return {{"nodes": items, "pageInfo": {{"hasNextPage": False}}}}
+
+def history(number):
+    raw = pulls.get(str(number), {{}})
+    if isinstance(raw, str):
+        raw = {{"body": raw}}
+    if not isinstance(raw, dict):
+        sys.exit("bad fixture")
+    comments = [{{"author": {{"login": item["author"]}},
+                  "createdAt": item["createdAt"], "body": item.get("body", "")}}
+                for item in raw.get("comments", [])]
+    reviews = []
+    for item in raw.get("reviews", []):
+        inline = [{{"author": {{"login": inner.get("author", item["author"])}},
+                    "createdAt": inner["createdAt"], "body": inner.get("body", "")}}
+                  for inner in item.get("comments", [])]
+        reviews.append({{"author": {{"login": item["author"]}},
+                         "state": item.get("state", "COMMENTED"),
+                         "submittedAt": item.get("submittedAt"),
+                         "body": item.get("body", ""), "comments": connection(inline)}})
+    commits = [{{"commit": {{"committedDate": item if isinstance(item, str)
+                              else item["committedDate"]}}}}
+               for item in raw.get("commits", [])]
+    return {{"number": int(number), "author": {{"login": raw.get("author", "author")}},
+            "body": raw.get("body", ""), "mergedAt": raw.get("mergedAt"),
+            "comments": connection(comments), "reviews": connection(reviews),
+            "commits": connection(commits)}}
+
+if args[:2] == ["api", "graphql"] and "--input" in args:
+    query = json.load(sys.stdin)["query"]
+    repository = {{}}
+    for alias, number in re.findall(r"(pr_(\\d+)): pullRequest", query):
+        repository[alias] = history(number)
+    print(json.dumps({{"data": {{"repository": repository}}}}))
+elif (args[:1] == ["api"] and "/collaborators/" in args[1]
+      and args[1].endswith("/permission")):
+    login = args[1].split("/collaborators/")[1].split("/")[0]
+    allowed = permissions.get(login, False)
+    print(json.dumps({{"permission": "write" if allowed else "read"}}))
+else:
+    sys.exit("unexpected gh call: " + repr(args))
 """
 
 DAY = datetime(2026, 1, 10, 10, 0, tzinfo=timezone.utc)
@@ -62,6 +109,10 @@ class SummaryTest(test_choosing.ChoosingTest):
     def summary(self, *args):
         code, out, err = self.workq("summary", *args)
         return code, out, err
+
+    def set_pulls(self, pulls, permissions=None):
+        (self.bin / "gh.json").write_text(json.dumps(
+            {"pulls": pulls, "permissions": permissions or {}}))
 
     def test_several_attempts_at_one_task_count_each_outcome_and_median(self):
         self.tasks("- [ ] One.")
@@ -156,13 +207,20 @@ class SummaryTest(test_choosing.ChoosingTest):
                           rows["model-bob"]["rejected"]), (0, 1, 1))
         self.assertNotIn("unknown", rows)
 
-    def test_without_github_the_counts_remain_and_worker_summary_still_succeeds(self):
+    def test_without_github_the_counts_remain_and_review_rounds_are_unknown(self):
         self.tasks("- [ ] One.")
         self.completed(("trunk", "wq-0000000a", 1, "2026-01-10", "alice", "One."))
         (self.bin / "gh.json").unlink()
         code, out, err = self.summary("--json")
-        self.assertEqual((code, err), (0, ""))
-        self.assertEqual(json.loads(out)["groups"][0]["finished"], 1)
+        self.assertEqual(code, 1)
+        self.assertIn("pull requests were not all checked", err)
+        self.assertIn("gh auth login", err)
+        row = json.loads(out)["groups"][0]
+        self.assertEqual(row["finished"], 1)
+        self.assertEqual(row["accepted_without_changes"], 0)
+        self.assertIsNone(row["median_review_rounds"])
+        self.assertEqual(row["review_rounds_unknown"], 1)
+        self.assertIn("gh auth login", json.loads(out)["github_error"])
 
         code, out, err = self.summary("--by", "model", "--json")
         self.assertEqual(code, 1)
@@ -172,6 +230,7 @@ class SummaryTest(test_choosing.ChoosingTest):
         self.assertIn("gh auth login", data["github_error"])
         self.assertEqual([row["model"] for row in data["groups"]], ["unknown"])
         self.assertEqual(data["groups"][0]["finished"], 1)
+        self.assertEqual(data["groups"][0]["review_rounds_unknown"], 1)
 
     def test_sprint_and_since_limits(self):
         self.tasks("- [ ] One.", "- [ ] Two.")
@@ -193,16 +252,153 @@ class SummaryTest(test_choosing.ChoosingTest):
         self.assertEqual((code, err), (0, ""))
         lines = out.splitlines()
         self.assertTrue(lines[0].startswith("WORKER"))
-        for name in ("FINISHED", "ATTEMPTS", "RELEASED", "REJECTED", "EXPIRED", "MEDIAN"):
+        for name in ("FINISHED", "ATTEMPTS", "RELEASED", "REJECTED", "EXPIRED", "MEDIAN",
+                     "NO CHANGES", "MEDIAN ROUNDS", "UNKNOWN ROUNDS"):
             self.assertIn(name, lines[0])
         self.assertTrue(lines[1].startswith("alice"))
+
+    def test_review_rounds_and_accepted_without_changes(self):
+        self.tasks("- [ ] One.", "- [ ] Two.", "- [ ] Three.")
+        self.completed(
+            ("trunk", "wq-0000000a", 1, "2026-01-10", "alice", "One."),
+            ("trunk", "wq-0000000b", 2, "2026-01-10", "alice", "Two."),
+            ("trunk", "wq-0000000c", 3, "2026-01-10", "alice", "Three."))
+        report = "Task: wq-0000000a\nAttempt: at-0000000a\nPR: https://example.test/pull/1"
+        self.set_pulls({
+            "1": {  # Approval without a later commit is not a round.
+                "author": "alice", "mergedAt": "2026-01-10T12:00:00Z",
+                "commits": ["2026-01-10T09:00:00Z"],
+                "reviews": [{"author": "bob", "state": "APPROVED",
+                             "submittedAt": "2026-01-10T11:00:00Z"}],
+                "comments": [{"author": "alice", "createdAt": "2026-01-10T11:30:00Z",
+                              "body": report}],
+            },
+            "2": {  # One round; a non-writer's feedback is ignored.
+                "author": "alice", "mergedAt": "2026-01-10T12:00:00Z",
+                "commits": ["2026-01-10T09:00:00Z", "2026-01-10T10:30:00Z"],
+                "reviews": [{"author": "bob", "state": "CHANGES_REQUESTED",
+                             "submittedAt": "2026-01-10T10:00:00Z"}],
+                "comments": [{"author": "carol", "createdAt": "2026-01-10T10:15:00Z",
+                              "body": "Just passing by."}],
+            },
+            "3": {  # Two rounds; inline comments belong to their review.
+                "author": "alice", "mergedAt": "2026-01-10T12:00:00Z",
+                "commits": ["2026-01-10T09:00:00Z", "2026-01-10T10:00:00Z",
+                            "2026-01-10T11:00:00Z"],
+                "comments": [{"author": "bob", "createdAt": "2026-01-10T09:30:00Z",
+                              "body": "Rename this."}],
+                "reviews": [{"author": "bob", "state": "CHANGES_REQUESTED",
+                             "submittedAt": "2026-01-10T10:30:00Z",
+                             "comments": [{"author": "bob",
+                                           "createdAt": "2026-01-10T10:30:00Z",
+                                           "body": "Inline note."}]}],
+            },
+        }, permissions={"bob": True})
+        code, out, err = self.summary("--json")
+        self.assertEqual((code, err), (0, ""))
+        row = json.loads(out)["groups"][0]
+        self.assertEqual(row["finished"], 3)
+        self.assertEqual(row["accepted_without_changes"], 1)
+        self.assertEqual(row["median_review_rounds"], 1)
+        self.assertEqual(row["review_rounds_unknown"], 0)
+
+        code, out, err = self.summary("--table")
+        self.assertEqual((code, err), (0, ""))
+        self.assertTrue(any(line.startswith("alice") and " 1 " in line
+                            for line in out.splitlines()))
+
+    def test_shared_login_marks_review_rounds_unknown_and_leaves_them_out(self):
+        self.tasks("- [ ] One.", "- [ ] Two.", "- [ ] Three.")
+        self.completed(
+            ("trunk", "wq-0000000a", 1, "2026-01-10", "alice", "One."),
+            ("trunk", "wq-0000000b", 2, "2026-01-10", "alice", "Two."),
+            ("trunk", "wq-0000000c", 3, "2026-01-10", "bob", "Three."))
+        self.set_pulls({
+            "1": {  # Feedback from the author's login makes the rounds unknown.
+                "author": "alice", "mergedAt": "2026-01-10T12:00:00Z",
+                "commits": ["2026-01-10T10:30:00Z"],
+                "comments": [{"author": "alice", "createdAt": "2026-01-10T10:00:00Z",
+                              "body": "Please change this."}],
+            },
+            "2": {  # Known one-round task; median uses this and leaves task 1 out.
+                "author": "alice", "mergedAt": "2026-01-10T12:00:00Z",
+                "commits": ["2026-01-10T10:30:00Z"],
+                "reviews": [{"author": "bob", "state": "CHANGES_REQUESTED",
+                             "submittedAt": "2026-01-10T10:00:00Z"}],
+            },
+            "3": {  # Only unknown tasks: never counted as zero or part of median.
+                "author": "bob", "mergedAt": "2026-01-10T12:00:00Z",
+                "comments": [{"author": "bob", "createdAt": "2026-01-10T10:00:00Z",
+                              "body": "Self note after review."}],
+            },
+        }, permissions={"bob": True})
+        code, out, err = self.summary("--json")
+        self.assertEqual((code, err), (0, ""))
+        rows = {row["worker"]: row for row in json.loads(out)["groups"]}
+        self.assertEqual(rows["alice"]["accepted_without_changes"], 0)
+        self.assertEqual(rows["alice"]["median_review_rounds"], 1)
+        self.assertEqual(rows["alice"]["review_rounds_unknown"], 1)
+        self.assertEqual(rows["bob"]["accepted_without_changes"], 0)
+        self.assertIsNone(rows["bob"]["median_review_rounds"])
+        self.assertEqual(rows["bob"]["review_rounds_unknown"], 1)
+
+        code, out, err = self.summary("--table")
+        self.assertEqual((code, err), (0, ""))
+        bob = next(line for line in out.splitlines() if line.startswith("bob"))
+        self.assertIn("unknown", bob)
+
+    def test_by_model_has_the_new_numbers(self):
+        self.tasks("- [ ] One.", "- [ ] Two.")
+        self.completed(("trunk", "wq-0000000a", 1, "2026-01-10", "alice", "One."),
+                       ("trunk", "wq-0000000b", 2, "2026-01-10", "bob", "Two."))
+        self.set_pulls({
+            "1": {"author": "alice", "body": "Model: model-a\n",
+                  "mergedAt": "2026-01-10T12:00:00Z",
+                  "commits": ["2026-01-10T10:30:00Z"],
+                  "reviews": [{"author": "bob", "state": "CHANGES_REQUESTED",
+                               "submittedAt": "2026-01-10T10:00:00Z"}]},
+            "2": {"author": "bob", "body": "Model: model-b\n",
+                  "mergedAt": "2026-01-10T12:00:00Z",
+                  "comments": [{"author": "bob", "createdAt": "2026-01-10T10:00:00Z",
+                                "body": "Self note."}]},
+        }, permissions={"bob": True})
+        code, out, err = self.summary("--by", "model", "--json")
+        self.assertEqual((code, err), (0, ""))
+        rows = {row["model"]: row for row in json.loads(out)["groups"]}
+        self.assertEqual((rows["model-a"]["accepted_without_changes"],
+                          rows["model-a"]["median_review_rounds"],
+                          rows["model-a"]["review_rounds_unknown"]), (0, 1, 0))
+        self.assertEqual((rows["model-b"]["accepted_without_changes"],
+                          rows["model-b"]["median_review_rounds"],
+                          rows["model-b"]["review_rounds_unknown"]), (0, None, 1))
+
+    def test_uses_few_github_requests_for_many_finished_tasks(self):
+        self.tasks("- [ ] One.")
+        entries = [("trunk", f"wq-{index:08x}", index, "2026-01-10", "alice", "One.")
+                   for index in range(1, 202)]
+        self.completed(*entries)
+        self.set_pulls({})
+        code, out, err = self.summary("--json")
+        self.assertEqual((code, err), (0, ""))
+        row = json.loads(out)["groups"][0]
+        self.assertEqual(row["finished"], 201)
+        self.assertEqual(row["accepted_without_changes"], 201)
+        self.assertEqual(row["review_rounds_unknown"], 0)
+        calls = self.gh_calls()
+        self.assertEqual(len(calls), 11)  # 201 pull requests in batches of 20
+        self.assertTrue(all(call[:2] == ["api", "graphql"] and "--input" in call
+                            for call in calls))
 
     def test_help_says_costs_are_left_out(self):
         out = io.StringIO()
         with self.assertRaises(SystemExit) as caught, contextlib.redirect_stdout(out):
             cli.build_parser().parse_args(["summary", "--help"])
         self.assertEqual(caught.exception.code, 0)
-        self.assertIn("leaves out costs", out.getvalue())
+        help_text = " ".join(out.getvalue().split())
+        self.assertIn("leaves out costs", help_text)
+        self.assertIn("tasks differ in difficulty", help_text)
+        self.assertIn("times also measure the machine", help_text)
+        self.assertIn("review rounds", help_text)
 
 
 if __name__ == "__main__":
