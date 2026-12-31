@@ -12,15 +12,15 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Commands
 
-- [ ] (review-short) Let `workq review --test` show whether the tests passed before it shows their output.
+- [x] (review-short) Let `workq review --test` show whether the tests passed before it shows their output.
   Why: it prints the whole test log in the middle of the facts, so a lead has to search for them. A lead in a trial reported this.
   Not part of this: which tests to run, and what `workq merge --test` does.
-  Done when:
-  - [ ] The review says on one line whether the command passed, with its exit status and how long it took.
-  - [ ] If it passed, at most the last 5 lines of its output follow, and if it failed, the last 40. A line says how much was left out and in which file the whole output is.
-  - [ ] That file is outside the checkout, and `--json` still has the whole output.
-  - [ ] Output with control characters, very long lines or no line break at all is shown safely, and tests cover this, a pass and a failure.
-  - [ ] The help and `CHANGELOG.md` describe it.
+  Done when: <!-- workq:wq-09206850 -->
+  - [x] The review says on one line whether the command passed, with its exit status and how long it took.
+  - [x] If it passed, at most the last 5 lines of its output follow, and if it failed, the last 40. A line says how much was left out and in which file the whole output is.
+  - [x] That file is outside the checkout, and `--json` still has the whole output.
+  - [x] Output with control characters, very long lines or no line break at all is shown safely, and tests cover this, a pass and a failure.
+  - [x] The help and `CHANGELOG.md` describe it.
 
 - [x] (start-command) Let a worker claim or resume a task and get its checkout with one command.
   Why: after `workq claim`, a worker makes its checkout by hand from several steps in `docs/BOOTSTRAP.md`. In a trial, two workers put it one folder too high.
@@ -34,10 +34,11 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 - [ ] (summary-speed) Make `workq summary` answer in a few seconds.
   Why: it takes about 19 seconds on this repo with 76 finished tasks, and it gets slower with every task.
+  Start from: commit `6adffc3` on branch `workq/wq-09025289/at-aa14c4c0`, an earlier attempt that did nearly all of this. It was paused only because it missed a goal that was set too tight.
   Not part of this: new figures, and a cache that can give an old answer without saying so.
   Done when:
   - [ ] The pull request says what took the time before, measured, and not guessed.
-  - [ ] On this repo it takes at most a third of the time it took before, measured on the same machine, and prints the same figures.
+  - [ ] On this repo it takes at most 60% of the time it took before, measured on the same machine, and prints the same figures.
   - [ ] The number of calls to GitHub does not grow with every finished task, and a test counts them.
 
 

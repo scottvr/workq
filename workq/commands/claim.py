@@ -54,15 +54,16 @@ def add_arguments(parser):
 
 @reporting_errors
 def run(args):
-    return take(args, _print)
+    return take(args, _print, _after)
 
 
-def take(args, deliver):
-    """Claim a task as `args` say, and return what `deliver(queue, claim)` returns."""
+def take(args, show, then):
+    """Claim a task as `args` say, write its record with `show(claim)`, and return what
+    `then(queue, claim)` returns."""
     if args.every and not args.wait:
         raise claims.ClaimsError("--every needs --wait")
     _notice_update()
-    look = _Look(args, deliver, versioning.current_version())
+    look = _Look(args, show, then, versioning.current_version())
     try:
         return _wait(args, look) if args.wait else look.report(look.take())
     except KeyboardInterrupt:
@@ -97,9 +98,10 @@ def _wait(args, look):
 class _Look:
     """Looks for a task to claim, and remembers what the last look came to."""
 
-    def __init__(self, args, deliver, worker_version=None):
+    def __init__(self, args, show, then, worker_version=None):
         self.args = args
-        self.deliver = deliver
+        self.show = show
+        self.then = then
         self.worker_version = worker_version
         # Shared with what comes after a claim, so that it need not fetch again.
         self.queue = claims.Queue(".")
@@ -124,14 +126,14 @@ class _Look:
         return refusals + problems + ([] if self.claim or refusals else _nothing(found))
 
     def report(self, messages):
-        """Print the messages, deliver the claim if there is one, and return the exit status."""
+        """Print the messages and the claim, if there is one, and return the exit status."""
         for message in messages:
             _note(message)
         if not self.claim:
             return NOTHING_ELIGIBLE
-        status = self.deliver(self.queue, self.claim)
+        self.show(self.claim)
         self.unsure = False
-        return status
+        return self.then(self.queue, self.claim)
 
     def interrupted(self):
         """After Ctrl-C, print the claim if one was made, and return the exit status."""
@@ -145,14 +147,17 @@ class _Look:
             return INTERRUPTED
         for claim in held:
             _note(f"stopped, but {worker} holds {claim.task}: work on it, or release it")
-            print(claim.to_json(), end="", flush=True)
+            self.show(claim)
         if not held:
             _note("stopped; no task was claimed")
         return INTERRUPTED
 
 
-def _print(queue, claim):
+def _print(claim):
     print(claim.to_json(), end="", flush=True)
+
+
+def _after(queue, claim):
     show_orders(queue)
     return 0
 

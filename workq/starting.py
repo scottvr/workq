@@ -35,7 +35,7 @@ def project_root(repo):
 def check_place(root, worker):
     """Return the folder of `worker`'s checkouts, or refuse an ID or a link that leaves
     `.workers/`."""
-    if (worker in ("", ".", "..") or worker.endswith((".", " "))
+    if (worker in ("", ".", "..") or worker.endswith((".", " ")) or not worker.isprintable()
             or any(character in worker for character in '/\\:\0')):
         raise CannotStart(f"worker ID {worker!r} cannot be the name of a folder")
     attempts = root / WORKERS / worker / "attempts"
@@ -66,12 +66,25 @@ def make_checkout(queue, root, claim, note=lambda message: None):
         _check_existing(folder, claim, note)
         return folder
     start = _start_point(queue, claim, note)
+    _forget_deleted(queue, folder)
     attempts.mkdir(parents=True, exist_ok=True)
     result = _run(queue.repo, "worktree", "add", "--quiet", *start[0], os.fspath(folder),
                   start[1])
     if result.returncode:
         raise CannotStart(f"cannot make the checkout {folder}: {_error(result)}")
     return folder
+
+
+def _forget_deleted(queue, folder):
+    """Let Git forget a checkout in `folder` that was deleted by hand, and no other one.
+
+    `git worktree prune` would forget every checkout that is not there now, such as one on a disk
+    that is not mounted, and `add --force` would check a branch out twice.
+    """
+    if folder.is_dir():
+        folder.rmdir()  # it is empty
+    # This fails, and changes nothing, if Git knows no checkout there or it is locked.
+    _run(queue.repo, "worktree", "remove", os.fspath(folder))
 
 
 def _check_existing(folder, claim, note):

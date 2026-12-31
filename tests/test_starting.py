@@ -1,14 +1,17 @@
 """`workq start`: claim or resume a task, and give it a checkout under `.workers/`."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests import test_choosing
 from tests.repos import clone as make_clone
 from tests.repos import git
+from workq import choosing
 
 
 def link_folder(link, target):
@@ -153,7 +156,7 @@ class StartTest(test_choosing.ChoosingTest):
         self.assertEqual([path.name for path in folder.iterdir()], ["keep.txt"])
 
     def test_a_worker_id_that_leaves_the_folder_is_refused_before_claiming(self):
-        for worker in ("..", ".", "a/b", "../up", "a\\b", "c:d", "dot."):
+        for worker in ("..", ".", "a/b", "../up", "a\\b", "c:d", "dot.", "x\ny", "x\ty", "x\x1by"):
             with self.subTest(worker=worker):
                 code, out, err = self.start(worker=worker)
                 self.assertEqual((code, out), (1, ""))
@@ -169,6 +172,50 @@ class StartTest(test_choosing.ChoosingTest):
         self.assertEqual((code, out), (1, ""))
         self.assertIn("outside", err)
         self.assertEqual((self.claims(), list(outside.iterdir())), ([], []))
+
+    def test_a_checkout_deleted_by_hand_is_made_again(self):
+        folder, claim = self.started()
+        saved = self.commit(folder, "local.txt")
+        other = self.root / "other"
+        git(self.repo, "worktree", "add", "--quiet", "-b", "other", str(other), claim.base)
+        shutil.rmtree(other)  # as on a disk that is not mounted
+        for left_empty in (False, True):
+            with self.subTest(left_empty=left_empty):
+                shutil.rmtree(folder)
+                if left_empty:
+                    folder.mkdir()
+                again, _ = self.started()
+                self.assertEqual(git(again, "rev-parse", "HEAD"), saved)
+        self.assertIn("branch refs/heads/other", git(self.repo, "worktree", "list", "--porcelain"))
+
+    def test_a_branch_is_not_checked_out_twice(self):
+        folder, claim = self.started()
+        git(self.repo, "worktree", "move", str(folder), str(self.root / "elsewhere"))
+        code, out, err = self.start()
+        self.assertEqual((code, out), (1, ""), err)
+        self.assertIn(f"the claim on {claim.task} stays", err)
+        self.assertFalse(folder.exists())
+
+    def test_ctrl_c_while_the_orders_are_printed_prints_the_record_once(self):
+        with mock.patch("workq.commands.claim.show_orders", side_effect=KeyboardInterrupt):
+            code, out, err = self.workq("claim", "--worker", "alice")
+            self.assertEqual((code, json.loads(out)["worker"]), (130, "alice"), err)
+            code, out, err = self.start()
+        self.assertEqual((code, out), (130, ""))
+        self.assertIn("stays; run the same command again", err)
+
+    def test_ctrl_c_just_after_claiming_leaves_standard_output_empty(self):
+        claim_task = choosing.claim_task
+
+        def stop_after(*args, **kwargs):
+            claim_task(*args, **kwargs)
+            raise KeyboardInterrupt
+
+        with mock.patch("workq.choosing.claim_task", stop_after):
+            code, out, err = self.start()
+        self.assertEqual((code, out), (130, ""))
+        claim, = self.claims()
+        self.assertIn(claim.attempt, err)
 
     def test_it_claims_by_the_same_rules_as_claim(self):
         folder, claim = self.started()

@@ -29,19 +29,24 @@ def run(args):
     root = starting.project_root(".")
     starting.check_place(root, args.worker)
 
-    def deliver(queue, record):
-        print(record.to_json(), end="", file=sys.stderr)
-        claim.show_orders(queue)
+    def show(record):
+        print(record.to_json(), end="", file=sys.stderr, flush=True)
+
+    def check_out(queue, record):
+        stays = f"the claim on {record.task} stays; run the same command again to carry on"
         try:
+            claim.show_orders(queue)
             folder = starting.make_checkout(queue, root, record, note=_note)
         except (ClaimsError, OSError) as error:
-            _note(f"workq: {error}\nworkq: the claim on {record.task} stays; run the same command "
-                  "again to carry on")
+            _note(f"workq: {error}\nworkq: {stays}")
             return 1
+        except KeyboardInterrupt:
+            _note(f"stopped: {stays}")
+            return claim.INTERRUPTED
         print(folder, flush=True)
         return 0
 
-    return claim.take(args, deliver)
+    return claim.take(args, show, check_out)
 
 
 def _note(message):

@@ -212,7 +212,7 @@ class ReviewTest(test_submitting.SubmittingTest):
         code, out, err = self.review("5", "--test", command)
         self.assertEqual((code, err), (0, ""))
         self.assertTrue(marker.exists())
-        self.assertIn(f"Test: {command} — exit 0", out)
+        self.assertIn(f"Test: {command} — passed, exit 0, in ", out)
         data = json.loads(self.review("5", "--test", command, "--json")[1])
         self.assertEqual((data["test"]["command"], data["test"]["exit_code"]),
                          (command, 0))
@@ -315,6 +315,76 @@ class ReviewTest(test_submitting.SubmittingTest):
         code, out, err = self.review("5", "--test", command)
         self.assertEqual((code, err), (1, ""))
         self.assertIn("exit 3", out)
+
+    def run_test(self, source, *args):
+        """Review with a test that runs `source`, and return the status and the output."""
+        script = self.root / "output_test.py"
+        script.write_text(source, newline="\n", encoding="utf-8")
+        return self.review("5", "--test", f'"{sys.executable}" "{script}"', *args)
+
+    def shown(self, out):
+        """Return the line about what was left out, the output lines shown, and the log."""
+        lines = out.split("\n")
+        start = next(i for i, line in enumerate(lines) if line.startswith("Test: ")) + 1
+        note, log = lines[start].strip("() ").split("; the whole output is in ")
+        output = []
+        for line in lines[start + 1:]:
+            if not line.startswith("  "):
+                break
+            output.append(line[2:])
+        log = Path(log.removesuffix(")"))
+        self.addCleanup(log.unlink, missing_ok=True)
+        self.assertFalse(log.resolve().is_relative_to(self.repo.resolve()))
+        return note, output, log
+
+    def test_a_pass_shows_the_last_5_lines_and_a_failure_the_last_40(self):
+        self.claim = self.start()
+        self.make_pr(self.claim)
+        for status, word, kept in ((0, "passed", 5), (3, "FAILED", 40)):
+            with self.subTest(status=status):
+                code, out, err = self.run_test(
+                    f"for n in range(100): print('line', n)\nraise SystemExit({status})\n")
+                self.assertEqual((code, err), (int(bool(status)), ""))
+                self.assertIn(f" — {word}, exit {status}, in ", out)
+                note, output, log = self.shown(out)
+                self.assertEqual(note, f"left out {100 - kept} earlier lines")
+                self.assertEqual(output, [f"line {n}" for n in range(100 - kept, 100)])
+                self.assertEqual(log.read_text().splitlines(),
+                                 [f"line {n}" for n in range(100)])
+
+    def test_control_characters_and_long_lines_are_shown_safely(self):
+        self.claim = self.start()
+        self.make_pr(self.claim)
+        code, out, err = self.run_test(
+            "import sys\n"
+            "sys.stdout.buffer.write(b'\\x1b[2Jred\\x07\\x00\\x0c\\tend\\n' + b'a' * 2000)\n")
+        self.assertEqual((code, err), (0, ""))
+        for character in "\x1b\x07\x00\x0c":
+            self.assertNotIn(character, out)
+        note, output, log = self.shown(out)
+        self.assertEqual(note, "left out 1500 characters of long lines")
+        self.assertEqual(output, ["\\x1b[2Jred\\x07\\x00\\x0c\tend", "a" * 500 + " [cut]"])
+        self.assertEqual(log.read_bytes(), b"\x1b[2Jred\x07\x00\x0c\tend\n" + b"a" * 2000)
+
+    def test_output_without_a_line_break_and_no_output(self):
+        self.claim = self.start()
+        self.make_pr(self.claim)
+        for source, note, output in (("print('x', end='')\n", "nothing left out", ["x"]),
+                                     ("pass\n", "no output", [])):
+            with self.subTest(source=source):
+                code, out, err = self.run_test(source)
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(self.shown(out)[:2], (note, output))
+
+    def test_json_has_the_whole_output(self):
+        self.claim = self.start()
+        self.make_pr(self.claim)
+        code, out, err = self.run_test("for n in range(100): print(n)\n", "--json")
+        self.assertEqual((code, err), (0, ""))
+        test = json.loads(out)["test"]
+        self.addCleanup(Path(test["log"]).unlink, missing_ok=True)
+        self.assertEqual(test["output"].split(), [str(n) for n in range(100)])
+        self.assertIsInstance(test["seconds"], float)
 
     def test_a_test_that_cannot_run_on_a_conflict_exits_with_1(self):
         self.claim = self.start()
