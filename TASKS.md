@@ -20,7 +20,7 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] If it passed, at most the last 5 lines of its output follow, and if it failed, the last 40. A line says how much was left out and in which file the whole output is.
   - [x] That file is outside the checkout, and `--json` still has the whole output.
   - [x] Output with control characters, very long lines or no line break at all is shown safely, and tests cover this, a pass and a failure.
-  - [ ] The help and `CHANGELOG.md` describe it.
+  - [x] The help and `CHANGELOG.md` describe it.
 
 - [ ] (start-command) Let a worker claim or resume a task and get its checkout with one command.
   Why: after `workq claim`, a worker makes its checkout by hand from several steps in `docs/BOOTSTRAP.md`. In a trial, two workers put it one folder too high.
