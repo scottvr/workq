@@ -2,6 +2,12 @@
 
 workq follows [Semantic Versioning](https://semver.org). Until 1.0.0, a new middle number, such as 0.3.0, may change commands and file formats, and a new last number, such as 0.2.1, only fixes things. Every entry says whether the claim format changed, and starts with what you have to do after updating, if anything.
 
+## Unreleased
+
+- **Leading:** the prompt in `docs/LEAD.md` tells a new lead to find out what state the project is in before it proposes tasks: run it the way a user would, read the open issues, and look at branches with commits the default branch lacks. It reports what it found and what it did not check, and only reads other branches.
+
+Claim format: unchanged.
+
 ## 0.3.0
 
 Released on 2026-12-31. Leads and workers now have commands for the steps that they did by hand: saving work, asking for changes, merging and proposing tasks.
