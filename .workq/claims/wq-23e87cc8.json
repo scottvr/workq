@@ -1,0 +1,19 @@
+{
+  "task": "wq-23e87cc8",
+  "state": "claimed",
+  "heading": [
+    "Leading"
+  ],
+  "text": "(merge-commit) Let `workq merge` keep a branch's history with a real merge commit. Why: `workq merge` can only squash. A lead whose task was to bring in a long-lived branch needed a merge commit, and had to use `gh pr merge`, which skips all of workq's checks. Not part of this: rebase merges, and a new default. Squashing stays the default. Done when: - [ ] `workq merge PR --commit SHA --merge-commit` makes a merge commit after exactly the same checks as a squash, `--test` included. - [ ] If the repo does not allow merge commits, it refuses, says so, and changes nothing. It never squashes instead. - [ ] A task merged this way counts as finished in `workq status`, and a test shows it. - [ ] Tests cover the new option, each refusal still applies with it, and `python3 -m tests.mutants -j 2` passes. - [ ] `docs/LEAD.md`, the command's help and `CHANGELOG.md` say when to use it.",
+  "base": "9894fbfaddcbbee2bfc96ea947fa8dfefae41fe3",
+  "worker": "jmasseo-1",
+  "attempt": "at-0dc6808a",
+  "branch": "workq/wq-23e87cc8/at-0dc6808a",
+  "expires_at": "2026-12-31T16:41:01Z",
+  "deadline": "2026-12-31T19:41:01Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.4.0",
+  "worker_version": "0.3.0+b468a2a",
+  "version_attempt": "at-0dc6808a"
+}
