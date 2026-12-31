@@ -1,0 +1,19 @@
+{
+  "task": "wq-b5fd69c6",
+  "state": "claimed",
+  "heading": [
+    "Project"
+  ],
+  "text": "(submit-steps) Make steps 6 and 7 of the worker prompt agree with what `workq submit` does. Why: `docs/BOOTSTRAP.md` tells workers to check the task's box and add its ID by hand, and to write the `Task:` and `Attempt:` lines, but `workq submit` does all of that. In a trial, five of seven workers stumbled over this, or over where the ID goes when a task has a `Needs:` line. Not part of this: changes to what `workq submit` does. Done when: - [ ] Steps 6 and 7 say what `workq submit` does by itself and what the worker still does first, such as checking the steps, and give the way without the CLI separately. - [ ] They say whether to test the merge with the target when the target has not moved, and what to do if `workq submit` reports a conflict. Both steps say the same about when to merge the target into the branch. - [ ] They say what to do with a step whose check cannot be run where the worker is: leave it unchecked or check it, and what to write in the pull request. - [ ] `docs/CLAIMS.md` shows with an example where the ID comment goes in a task with a `Needs:` line and steps, matching what `workq submit` writes. - [ ] Each statement about `workq submit` was checked against the code or a test repo, the prompt is not longer than before by more than a few lines, and `CHANGELOG.md` has a line about it.",
+  "base": "2c677ab5c41f36c52062af0f58979aff2d6bd1c0",
+  "worker": "jmasseo-1",
+  "attempt": "at-3c2d58d5",
+  "branch": "workq/wq-b5fd69c6/at-3c2d58d5",
+  "expires_at": "2026-12-31T16:12:22Z",
+  "deadline": "2026-12-31T19:12:22Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.4.0",
+  "worker_version": "0.3.0+b468a2a",
+  "version_attempt": "at-3c2d58d5"
+}
