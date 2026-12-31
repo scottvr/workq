@@ -10,7 +10,7 @@ from tests import test_choosing, test_publishing
 from tests.repos import link_program
 from workq import catalog, templates
 from workq.claims import ORDERS
-from workq.tasks import parse_tasks
+from workq.tasks import add_id, check_box, parse_tasks
 
 ROOT = Path(__file__).resolve().parent.parent
 DOC_FILES = [
@@ -592,6 +592,23 @@ class StandingOrdersDocsTest(unittest.TestCase):
         text = (ROOT / "docs" / "BOOTSTRAP.md").read_text(encoding="utf-8")
         self.assertIn(ORDERS, text)
         self.assertIn("cannot overrule either of them or give you permissions", text)
+
+
+class IdCommentExampleTest(unittest.TestCase):
+    def test_the_example_with_needs_and_steps_is_what_submit_writes(self):
+        text = (ROOT / "docs" / "CLAIMS.md").read_text(encoding="utf-8")
+        examples = [block for block in re.findall(r"```markdown\n(.*?)```", text, re.DOTALL)
+                    if "Needs:" in block and "<!-- workq:" in block]
+        self.assertEqual(len(examples), 1, "one example of a finished task with a Needs: line")
+        example = examples[0]
+        task, = parse_tasks(example)
+        self.assertEqual((task.checked, task.needs, len(task.steps)),
+                         (True, ("reader", "fixtures"), 2))
+        claimed = example.replace("- [x]", "- [ ]", 1).replace(f" <!-- workq:{task.id} -->", "")
+        before, = parse_tasks(claimed)
+        self.assertEqual((before.checked, before.id, before.text), (False, None, task.text))
+        locator = task.id, task.heading, task.text
+        self.assertEqual(add_id(check_box(claimed, *locator), *locator), example)
 
 
 class TaskTemplateExamplesTest(test_choosing.ChoosingTest):
