@@ -178,7 +178,7 @@ def _parse_command(tokens, commands, where):
     problems = []
     if not tokens:
         return problems, None
-    if tokens[0].startswith("-"):
+    if tokens[0] != "-" and tokens[0].startswith("-"):
         for token in tokens:
             option = token.split("=", 1)[0]
             if option not in GLOBAL_OPTIONS:
@@ -208,7 +208,7 @@ def _parse_command(tokens, commands, where):
             problems.append(f"{where}: workq {name} has no action {token!r}")
             index += 1
             continue
-        if token.startswith("-"):
+        if token != "-" and token.startswith("-"):
             option_name = token.split("=", 1)[0]
             if option_name in HELP_OPTIONS:
                 index += 1
