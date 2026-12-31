@@ -260,6 +260,14 @@ class MisplacedNeedsTest(unittest.TestCase):
                 "  Why: a lead wrote `Needs: other` at the end of the box line.")
         self.assertEqual(self.misplaced(text), [[]])
 
+    def test_a_comment_or_code_span_that_goes_on_to_the_next_line_counts(self):
+        self.assertEqual(self.misplaced("- [ ] (reader) Read.\n\n- [ ] Add it. <!-- Needs: reader\n"
+                                        "  old note --> Done."), [[], []])
+        self.assertEqual(self.misplaced("- [ ] (reader) Read.\n\n- [ ] Add it. `Needs:\n"
+                                        "  reader` here."), [[], []])
+        self.assertEqual(self.misplaced("- [ ] (reader) Read.\n\n- [ ] Add it.\n"
+                                        "  Needs: reader"), [[], []])
+
     def test_a_label_in_the_file_or_in_the_queue_counts(self):
         self.assertEqual(misplaced_needs(parse_tasks("- [ ] Add. Needs: other")[0], {"other"}),
                          ["other"])
@@ -285,6 +293,10 @@ class WaitingStatusTest(test_status.StatusTest):
         _, out, _ = self.workq("status", "--json")
         new = json.loads(out)["tasks"][1]
         self.assertEqual((new["state"], new["reason"]), ("waiting", "waits for a (line 3)"))
+
+    def test_a_finished_box_with_a_needs_on_its_line_is_not_reported(self):
+        self.tasks("- [ ] (a) A.", "- [x] Finished. Needs: a")
+        self.assertEqual(self.status().problems, [])
 
     def test_a_needs_on_the_box_line_is_reported_in_status(self):
         self.tasks("- [ ] (a) A.", "- [ ] B. Needs: a", "- [ ] C. Needs: nobody.")

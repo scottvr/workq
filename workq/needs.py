@@ -84,7 +84,8 @@ def misplaced_needs(task, known):
     Only a `Needs:` line of its own counts, so one on the box line is ignored, and this says so.
     Code spans and comments do not count, nor does a `Needs:` that names no known task.
     """
-    line = _SPAN_OR_COMMENT.sub(" ", task.box_line)
+    # Comments and code spans are blanked across the whole text, then only its first line is read.
+    line = _SPAN_OR_COMMENT.sub(" ", task.box_text).split("\n")[0]
     found = []
     for match in _NEEDS_ON_LINE.finditer(line):
         for piece in match.group(1).split(","):

@@ -98,6 +98,8 @@ def read_status(queue, pulls, now=None, snapshot=None, *, every_push=False):
     except GitHubError as error:
         status.github_error = str(error)
     for task in found.tasks:
+        if task.checked:
+            continue  # a finished box cannot be offered too early, and stays in the file a while
         for label in misplaced_needs(task, labels(found.tasks)):
             status.problems.append(f"line {task.line}: its box line has \"Needs: {label}\", which "
                                    "is ignored there; put \"Needs:\" on a line of its own")
