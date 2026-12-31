@@ -2,6 +2,7 @@
 import json
 import sys
 
+from workq import leads
 from workq.claims import TIME_FORMAT, Queue
 from workq.commands import reporting_errors, text
 from workq.github import PullRequests, Repo
@@ -77,6 +78,7 @@ def run_list(args):
 @reporting_errors
 def run_open(args):
     _refuse_list_options(args)
+    leads.require(Queue("."), "workq sprint open")
     branch = open_sprint(Queue("."), PullRequests("."), Repo("."), args.name, _note)
     print(f"new work goes to {branch}; publish its tasks in TASKS.md there")
     return 0
@@ -85,6 +87,7 @@ def run_open(args):
 @reporting_errors
 def run_close(args):
     _refuse_list_options(args)
+    leads.require(Queue("."), "workq sprint close")
     result = close_sprint(Queue("."), PullRequests("."), args.test, _note)
     if result.unfinished:
         print(f"{result.branch} takes no new claims. Run this again when these have finished:")
@@ -106,6 +109,7 @@ def run_close(args):
 @reporting_errors
 def run_end(args):
     _refuse_list_options(args)
+    leads.require(Queue("."), "workq sprint end")
     branch = end_sprint(Queue("."), PullRequests("."), _note)
     print(f"new work goes to {branch}")
     return 0

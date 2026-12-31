@@ -79,6 +79,8 @@ After you have handed the task in, `workq release` is refused. Ask the person wh
 
 ## Run the project yourself
 
+If the repo's `.workq/settings.toml` has a `[lead]` table, the commands in this section that change something work only for the logins it lists. That prevents mistakes and is not protection: whoever may write to the repo can still push with Git, and agents that share your login count as you. [Handing over the lead](LEAD.md#keep-the-leads-commands-to-the-leads) says how to set it up.
+
 **Add tasks.** Edit `TASKS.md` and merge that through a pull request, as with any other file. During a sprint, that goes to the sprint's branch, and `workq status` shows which one it is. Or write the tasks in a file of their own and let workq open the pull request:
 
 ```sh

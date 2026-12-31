@@ -66,6 +66,19 @@ ANTHROPIC_API_KEY="$(gpg -qd --no-symkey-cache ~/.config/workq/anthropic.gpg)" \
 
 None of this is a wall. An agent that runs as you, on your machine, can do most of what you can. If you need a wall, give it a separate user account or machine. The provider's spending limit is what bounds the damage.
 
+## Keep the lead's commands to the leads
+
+To stop a worker from running a lead's command by mistake, add this to `.workq/settings.toml` on the default branch, through a pull request. `workq init` suggests it but does not write it, and the operator's own settings file cannot name leads.
+
+```toml
+[lead]
+logins = ["your-github-login"]
+```
+
+Then `workq publish`, `merge`, `reject`, `revise`, `tidy`, `hold` and `workq sprint` with an action, and `pause` and `release` with `--maintainer`, ask `gh` who is logged in and refuse anyone else before they change anything. The same commands without an action, `publish --dry-run` and everything that only reads stay open to all. An empty or wrong list, a settings file that cannot be read, or a login that cannot be found out refuses too; repair a wrong list with a pull request that you merge on GitHub. `workq settings` shows the leads and whether you are one. Logins are compared without regard to case.
+
+This prevents mistakes. It is not protection: whoever may write to the repo can still push with Git, and agents that share a login cannot be told apart.
+
 ## Decide what you are handing over
 
 It is your project, so this is your choice. Settle these before you start, and tell the agent:

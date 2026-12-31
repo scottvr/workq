@@ -2,7 +2,7 @@
 import sys
 from datetime import timedelta
 
-from workq import holds
+from workq import holds, leads
 from workq.claims import Queue
 from workq.commands import add_minutes, reporting_errors, text
 from workq.tasks import shorten
@@ -38,6 +38,7 @@ def run(args):
         raise holds.HoldError("--minutes only goes with --for")
     if not args.end and args.for_ is None:
         raise holds.HoldError("say --for NAME to hold the task, or --end to end its hold")
+    leads.require(Queue("."), "workq hold")
     if not args.end:
         minutes = args.minutes if args.minutes is not None else holds.DEFAULT_MINUTES
         hold = holds.add_hold(Queue("."), args.task, args.for_, minutes)

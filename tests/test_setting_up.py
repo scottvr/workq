@@ -91,6 +91,7 @@ class InitTest(test_sprints.SprintTest):
         self.assertEqual(self.file("trunk", "code"), "x")
         self.assertEqual(git(self.remote, "rev-parse", "trunk^"), self.start)
         self.assertIn("git pull", out)
+        self.assertIn('logins = ["YOUR-LOGIN"]', out)  # suggested, and not written
         # Nobody can claim the example.
         self.assertEqual(self.workq("claim", "--worker", "eve")[0], 3)
         self.tasks("- [ ] One.")

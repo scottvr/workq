@@ -1,7 +1,8 @@
 """`workq revise`: ask a worker for changes to a submitted pull request."""
 import argparse
 
-from workq import revising
+from workq import leads, revising
+from workq.claims import Queue
 from workq.commands import reporting_errors, text
 
 
@@ -32,6 +33,7 @@ def _number(value):
 
 @reporting_errors
 def run(args):
+    leads.require(Queue("."), "workq revise")
     claim = revising.revise(".", args.pr, args.reason)
     print(claim.to_json(), end="")
     return 0
