@@ -25,7 +25,8 @@ def register(subparsers):
                     "that turns off only the chat it is in, while a file that is not valid TOML "
                     "turns off all. The exit status is 1 if there is any error, even if another "
                     "chat is allowed. If the repo's file has a [lead] table, it also shows the leads "
-                    "and whether the login of gh may run their commands. It changes nothing and sends nothing to chat.")
+                    "and whether the login of gh may run their commands. It changes nothing "
+                    "and sends nothing to chat.")
     parser.add_argument("--json", action="store_true", help="print the same facts as JSON")
     parser.set_defaults(run=run)
     parser.workq_mutates = False
