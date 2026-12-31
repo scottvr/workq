@@ -3,7 +3,7 @@ import hashlib
 import re
 from dataclasses import dataclass
 
-from workq import publishing
+from workq import publishing, templates
 from workq.claims import ClaimsError, Queue
 from workq.completed import COMPLETED
 from workq.github import GitHubError, Issues
@@ -150,13 +150,15 @@ def _checked_source(repo, source):
     incoming, local_errors = publishing._incoming(text, None)
     if not incoming and not local_errors:
         raise ProposeError(f"no unchecked boxes in {source}")
+    template = templates.load(queue)
     base_commit, target_text = queue.read_branch(target)
     completed_text = queue.read_file(base_commit, COMPLETED) or ""
     existing = parse_tasks(target_text)
     completed = parse_tasks(completed_text)
     target_errors = (publishing._validate_target(incoming, snapshot, existing, completed)
                      if incoming else [])
-    errors = sorted(set(local_errors + target_errors), key=publishing._line_number)
+    form_errors = publishing._form_errors(template, incoming)
+    errors = sorted(set(local_errors + target_errors + form_errors), key=publishing._line_number)
     if errors:
         raise ProposeError("\n".join(errors))
     return text, incoming

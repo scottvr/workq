@@ -86,6 +86,8 @@ workq publish new-tasks.md --dry-run    # shows the change and stops
 workq publish new-tasks.md
 ```
 
+If the repo has a task template, `workq publish --form` prints an empty task to fill in, and `publish` refuses a box that leaves out a required line or keeps a hint. See [the quick start](quickstart/README.md#a-task-template).
+
 The quick start says [how to write tasks](quickstart/README.md#2-write-some-tasks).
 
 **Keep an unclaimed task for someone**, for a day unless you say otherwise:
