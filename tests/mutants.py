@@ -159,6 +159,14 @@ MUTATIONS = (
              ("tests.test_templates.TemplatePublishTest."
               "test_missing_empty_and_hinted_lines_are_named_for_every_box",),
              "a required line may not be left out"),
+    Mutation("workq/standing.py", "if len(lines) > LIMIT:", "if False:",
+             ("tests.test_standing.StandingOrdersTest."
+              "test_a_long_text_is_cut_and_says_where_the_rest_is",),
+             "a long text of standing orders is cut"),
+    Mutation("workq/standing.py", "lines = safe_body(text.expandtabs(4))", "lines = (text)",
+             ("tests.test_standing.StandingOrdersTest."
+              "test_they_are_printed_safely",),
+             "standing orders are printed safely"),
     Mutation("workq/leads.py", "if not lead.includes(name):", "if False:",
              ("tests.test_leads.LeadTest."
               "test_somebody_else_is_refused_by_every_command_and_nothing_changes",),

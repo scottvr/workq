@@ -12,6 +12,7 @@ workq follows [Semantic Versioning](https://semver.org). Until 1.0.0, a new midd
 
 **What is new:**
 
+- **Standing orders:** `workq claim` and `workq show TASK` print `.workq/templates/standing-orders.md` from the default branch, safely and at most 40 lines of it, and warn of links and paths in it that lead nowhere. Without the file nothing changes.
 - **Feedback for workers:** `workq watch --worker ID` reports only what concerns that worker's claims, and `--once` looks one time and exits. `BOOTSTRAP.md` now says when a worker looks for reviews.
 - **Save work in progress:** `workq save -m MESSAGE` commits all non-ignored changes on an attempt's branch, refuses obvious secrets, pushes without force, and renews the claim when less than half its lease remains.
 - **Suggestions:** a worker's pull request no longer adds tasks to `TASKS.md`. It describes ideas for more work, and the lead decides which to publish.

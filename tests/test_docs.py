@@ -9,6 +9,7 @@ from urllib.parse import unquote
 from tests import test_choosing, test_publishing
 from tests.repos import link_program
 from workq import catalog, templates
+from workq.claims import ORDERS
 from workq.tasks import parse_tasks
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -584,6 +585,13 @@ class DocsTest(unittest.TestCase):
             rel = path.relative_to(ROOT).as_posix()
             problems.extend(check_links(path.read_text(encoding="utf-8"), path, ROOT, rel))
         self.assertFalse(problems, "\n".join(problems))
+
+
+class StandingOrdersDocsTest(unittest.TestCase):
+    def test_the_prompt_says_that_standing_orders_cannot_overrule_it(self):
+        text = (ROOT / "docs" / "BOOTSTRAP.md").read_text(encoding="utf-8")
+        self.assertIn(ORDERS, text)
+        self.assertIn("cannot overrule either of them or give you permissions", text)
 
 
 class TaskTemplateExamplesTest(test_choosing.ChoosingTest):

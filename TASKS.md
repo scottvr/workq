@@ -54,18 +54,18 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] `docs/quickstart/` has two examples to copy, a plain one and a user story, and a test publishes a task made from each.
   - [x] This repo has a template with `Why:`, `Not part of this:` (optional) and `Done when:`, and `docs/LEAD.md`, `docs/HUMANS.md`, `docs/BOOTSTRAP.md` and `CHANGELOG.md` describe it.
 
-- [ ] (standing-orders) Show a repo's standing orders to a worker when it claims a task.
+- [x] (standing-orders) Show a repo's standing orders to a worker when it claims a task.
   Needs: task-template
   Why: a rule that is copied into every task stays old there when it changes.
   Where: a file `.workq/templates/standing-orders.md` on the default branch, short, in Markdown. It may point to other documents, such as `docs/TEST_CRITERIA.md`.
   Not part of this: checking whether a worker followed them. That is what tests and reviews are for.
-  Done when:
-  - [ ] `workq claim` prints them after it has claimed a task, on standard error, so that its JSON output stays as it is, and `workq show TASK` prints them below the task.
-  - [ ] A link or path in them that does not exist in the repo gives a warning, and does not stop the claim.
-  - [ ] They are printed safely in a terminal. A text longer than 40 lines is cut with a line that says where the rest is.
-  - [ ] Without the file, nothing changes.
-  - [ ] `docs/BOOTSTRAP.md` says that they add to the prompt and the task, and cannot overrule them or give permissions.
-  - [ ] `docs/LEAD.md` and `CHANGELOG.md` describe them, and a test covers each of these points.
+  Done when: <!-- workq:wq-861720d5 -->
+  - [x] `workq claim` prints them after it has claimed a task, on standard error, so that its JSON output stays as it is, and `workq show TASK` prints them below the task.
+  - [x] A link or path in them that does not exist in the repo gives a warning, and does not stop the claim.
+  - [x] They are printed safely in a terminal. A text longer than 40 lines is cut with a line that says where the rest is.
+  - [x] Without the file, nothing changes.
+  - [x] `docs/BOOTSTRAP.md` says that they add to the prompt and the task, and cannot overrule them or give permissions.
+  - [x] `docs/LEAD.md` and `CHANGELOG.md` describe them, and a test covers each of these points.
 
 - [x] (needs-on-box-line) Refuse a `Needs:` that would be ignored.
   Why: a lead wrote `Needs: other` at the end of the box line. workq ignored it without a word, and offered the task too early.

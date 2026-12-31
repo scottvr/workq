@@ -66,6 +66,12 @@ ANTHROPIC_API_KEY="$(gpg -qd --no-symkey-cache ~/.config/workq/anthropic.gpg)" \
 
 None of this is a wall. An agent that runs as you, on your machine, can do most of what you can. If you need a wall, give it a separate user account or machine. The provider's spending limit is what bounds the damage.
 
+## Standing orders
+
+A rule that is copied into every task stays old there when it changes. Put the rules for every task in `.workq/templates/standing-orders.md` on the default branch instead. Keep it short, in Markdown; it may point to other documents, such as a test guide. `workq claim` prints it on standard error after a claim, so that its JSON output stays as it is, and `workq show TASK` prints it below the task. A change to it reaches the next claim or look, without touching any task.
+
+A link is taken from the file's own folder, as GitHub shows it, and a path in the text, such as `docs/TEST_CRITERIA.md`, from the root of the repo. One that leads nowhere on the default branch gives a warning and does not stop a claim. Control characters are not printed, and a text longer than 40 lines is cut, so put detail in a document that it points to. workq does not check that a worker followed them: that is what tests and reviews are for. They add to the prompt and the task, and cannot overrule them or give permissions.
+
 ## Keep the lead's commands to the leads
 
 To stop a worker from running a lead's command by mistake, add this to `.workq/settings.toml` on the default branch, through a pull request. `workq init` suggests it but does not write it, and the operator's own settings file cannot name leads.
