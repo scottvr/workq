@@ -11,7 +11,7 @@ from workq import tasks as tasklib
 from workq.claims import ClaimsError, Queue
 from workq.completed import COMPLETED, TASKS
 from workq.github import PullRequests
-from workq.needs import check_needs
+from workq.needs import check_needs, labels, misplaced_needs
 from workq.tasks import parse_tasks, shorten
 
 _HEADING = re.compile(r"^( {0,3})(#{1,6})(?:[ \t]+(.*?))?[ \t]*$")
@@ -270,6 +270,11 @@ def _validate_target(incoming, snapshot, existing, completed):
     for line in sorted(problems):
         if line in by_line:
             errors.append(f"line {by_line[line]}: {problems[line]}")
+    known = labels(combined)
+    for item in incoming:
+        for label in misplaced_needs(item.task, known):
+            errors.append(f"line {item.line}: its box line has \"Needs: {label}\", which is "
+                          "ignored there; put \"Needs:\" on a line of its own")
     return sorted(set(errors), key=_line_number)
 
 

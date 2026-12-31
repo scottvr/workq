@@ -77,6 +77,8 @@ class Task:
     hidden: tuple[int, ...] = field(default=(), compare=False)  # lines that only look like boxes
     # What its "Needs:" lines list, as written, so an entry may be empty or not a possible name.
     needs: tuple[str, ...] = field(default=(), compare=False)
+    # The text on the box's own line, after the box, which `Needs:` must not be on.
+    box_line: str = field(default="", compare=False)
 
     @property
     def name(self):
@@ -137,6 +139,7 @@ class _Box:
     def finish(self):
         """Set `task`. The boxes nested in this one must be finished already."""
         parts, own, task_id = [], [], None
+        first = self.chunks[0][1][0] if self.chunks and self.chunks[0][0] == "text" else ""
         steps, nested, hidden = [], [], list(self.hidden)
         for kind, lines in reversed(self.chunks):
             if kind == "step":
@@ -165,7 +168,7 @@ class _Box:
         text, own_text = (_collapse("\n".join(reversed(some))) for some in (parts, own))
         self.task = Task(self.heading, text, self.checked, task_id, self.line,
                          tuple(reversed(steps)), own_text, tuple(sorted(nested)),
-                         tuple(sorted(hidden)), self._needs())
+                         tuple(sorted(hidden)), self._needs(), box_line=first)
 
     def _needs(self):
         """Return what its own lines and those of its steps say that the task needs."""

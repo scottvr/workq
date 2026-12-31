@@ -6,6 +6,7 @@ from unittest import mock
 from tests import test_choosing, test_status
 from workq import choosing
 from workq.choosing import claim_task
+from workq.needs import labels, misplaced_needs
 from workq.tasks import add_id, check_box, insert_follow_up, parse_tasks
 
 READER = "- [ ] (reader) Read the CSV format."
@@ -225,6 +226,46 @@ class NeedsTest(test_choosing.ChoosingTest):
             self.assertEqual(held.attempt, claim.attempt)
 
 
+class MisplacedNeedsTest(unittest.TestCase):
+    def misplaced(self, source):
+        tasks = parse_tasks(source)
+        known = labels(tasks)
+        return [misplaced_needs(task, known) for task in tasks]
+
+    def test_a_needs_on_the_box_line_names_a_known_task(self):
+        self.assertEqual(self.misplaced("- [ ] (reader) Read.\n\n- [ ] Add it. Needs: reader"),
+                         [[], ["reader"]])
+        self.assertEqual(self.misplaced(f"- [ ] (reader) Read.\n- [ ] Add it. Needs: reader, "
+                                        f"wq-0000000a <!-- workq:{ID} -->"),
+                         [[], ["reader", ID]])
+        self.assertEqual(self.misplaced(f"- [ ] Build it. <!-- workq:{ID} -->\n\n"
+                                        f"- [ ] Use it. Needs: {ID}"), [[], [ID]])
+
+    def test_a_needs_on_the_box_line_naming_nothing_known_is_not_refused(self):
+        self.assertEqual(self.misplaced("- [ ] Needs: nobody"), [[]])
+        self.assertEqual(self.misplaced("- [ ] (a) A. Needs: nobody"), [[]])
+
+    def test_a_needs_line_of_its_own_and_steps_are_not_refused(self):
+        self.assertEqual(self.misplaced("- [ ] (reader) Read.\n\n- [ ] Add.\n  Needs: reader"),
+                         [[], []])
+
+    def test_code_and_comments_do_not_count(self):
+        self.assertEqual(self.misplaced("- [ ] (reader) Read.\n\n- [ ] Says `Needs: reader`."),
+                         [[], []])
+        self.assertEqual(self.misplaced("- [ ] (reader) Read.\n\n- [ ] Says <!-- Needs: reader -->."),
+                         [[], []])
+
+    def test_the_box_that_describes_this_problem_is_accepted(self):
+        text = ("- [ ] (needs-on-box-line) Refuse a `Needs:` that would be ignored.\n"
+                "  Why: a lead wrote `Needs: other` at the end of the box line.")
+        self.assertEqual(self.misplaced(text), [[]])
+
+    def test_a_label_in_the_file_or_in_the_queue_counts(self):
+        self.assertEqual(misplaced_needs(parse_tasks("- [ ] Add. Needs: other")[0], {"other"}),
+                         ["other"])
+        self.assertEqual(misplaced_needs(parse_tasks("- [ ] Add. Needs: other")[0], set()), [])
+
+
 class WaitingStatusTest(test_status.StatusTest):
     def test_waiting_tasks_say_for_what(self):
         boxes = [f"- [ ] {name}.\n  Needs: a" for name in ("New", "Released", "Expired", "Running")]
@@ -244,6 +285,15 @@ class WaitingStatusTest(test_status.StatusTest):
         _, out, _ = self.workq("status", "--json")
         new = json.loads(out)["tasks"][1]
         self.assertEqual((new["state"], new["reason"]), ("waiting", "waits for a (line 3)"))
+
+    def test_a_needs_on_the_box_line_is_reported_in_status(self):
+        self.tasks("- [ ] (a) A.", "- [ ] B. Needs: a", "- [ ] C. Needs: nobody.")
+        status = self.status()
+        self.assertEqual(status.problems, [
+            'line 5: its box line has "Needs: a", which is ignored there; put "Needs:" on a line '
+            'of its own'])
+        self.assertEqual(self.states(status.tasks), {
+            "(a) A.": "available", "B. Needs: a": "available", "C. Needs: nobody.": "available"})
 
 
 if __name__ == "__main__":

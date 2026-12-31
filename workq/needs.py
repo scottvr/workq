@@ -3,9 +3,12 @@ import re
 from collections import defaultdict
 
 from workq.claims import NotAvailable
+from workq.tasks import _SPAN_OR_COMMENT
 
 _ENTRY = re.compile(r"[A-Za-z0-9-]+")
 _ID = re.compile(r"wq-[0-9a-f]{8}")
+_NEEDS_ON_LINE = re.compile(r"Needs:(.*)")
+_LABEL = re.compile(r"\s*([A-Za-z0-9-]+)")
 
 
 def check_needs(tasks, snapshot, read_completed):
@@ -68,6 +71,27 @@ def check_needs(tasks, snapshot, read_completed):
                                               for entry, task in pending)
                for line, pending in unfinished.items() if pending and line not in problems}
     return waiting, {line: "; ".join(found) for line, found in problems.items()}
+
+
+def labels(tasks):
+    """Return every name and ID that some task in `tasks` has."""
+    return {label for task in tasks for label in (task.name, task.id) if label}
+
+
+def misplaced_needs(task, known):
+    """Return the labels in `known` that `Needs:` on the task's own box line would name.
+
+    Only a `Needs:` line of its own counts, so one on the box line is ignored, and this says so.
+    Code spans and comments do not count, nor does a `Needs:` that names no known task.
+    """
+    line = _SPAN_OR_COMMENT.sub(" ", task.box_line)
+    found = []
+    for match in _NEEDS_ON_LINE.finditer(line):
+        for piece in match.group(1).split(","):
+            label = _LABEL.match(piece)
+            if label and label.group(1) in known and label.group(1) not in found:
+                found.append(label.group(1))
+    return found
 
 
 def _finished(task):
