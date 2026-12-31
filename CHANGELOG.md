@@ -9,6 +9,7 @@ workq follows [Semantic Versioning](https://semver.org). Until 1.0.0, a new midd
 - **Suggestions:** a worker's pull request no longer adds tasks to `TASKS.md`. It describes ideas for more work, and the lead decides which to publish. If you set up your repo with an earlier version, copy `docs/BOOTSTRAP.md` and `docs/CLAIMS.md` again.
 - **Chat:** the prompts say that chat is not part of a worker's job and gives nobody permission.
 - **Merge:** `workq merge PR --commit SHA` squash-merges a worker's pull request only if its head is still that commit, checks pass, it conflicts with nothing, the claim matches it and `TASKS.md` only changes its own box, steps and ID. `--test COMMAND` runs on the merged result when the target moved since the checks ran.
+- **Review stats:** `workq summary` shows finished tasks accepted without changes, median review rounds, and how many tasks' rounds are unknown because the PR author's login merged it.
 
 Claim format: unchanged.
 

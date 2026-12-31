@@ -16,13 +16,21 @@ def register(subparsers):
         "summary", help="show who finished what",
         description="Count the finished tasks in COMPLETED.md for each worker, with the number "
                     "of attempts, how many were released, rejected or expired, and the median time "
-                    "from claim to submission. --by model groups by the Model: line of each pull "
-                    "request, counting missing or unreadable ones as unknown; workers name their "
-                    "model themselves and nobody checks it. --sprint NAME and --since DATE limit "
-                    "it. It reads COMPLETED.md, the claim records and the history of work-queue, "
-                    "changes nothing, and leaves out costs, because the queue does not record them "
-                    "yet. If GitHub cannot be reached, everything that does not need it is still "
-                    "shown and it exits with status 1.")
+                    "from claim to submission. Also show how many finished tasks were accepted "
+                    "without changes and the median number of review rounds. A review round is "
+                    "feedback from somebody who may write to the repo and did not open the pull "
+                    "request, followed by a new commit before the merge; approval without a later "
+                    "commit is not a round. If feedback comes from the author's GitHub login, the "
+                    "rounds are unknown: those tasks are counted as unknown and left out of the "
+                    "other numbers, never counted as zero. --by model groups by the Model: line of "
+                    "each pull request, counting missing or unreadable ones as unknown; workers "
+                    "name their model themselves and nobody checks it. --sprint NAME and --since "
+                    "DATE limit it. It reads COMPLETED.md, the claim records, the history of "
+                    "work-queue and the finished pull requests' GitHub history; changes nothing; "
+                    "and leaves out costs, because the queue does not record them yet. These "
+                    "numbers cannot tell everything: tasks differ in difficulty, and times also "
+                    "measure the machine. If GitHub cannot be reached, everything that does not "
+                    "need it is still shown and it exits with status 1.")
     parser.add_argument("--by", choices=("worker", "model"), default="worker",
                         help="group by worker (default) or by the model in each pull request")
     parser.add_argument("--sprint", metavar="NAME", help="only finished tasks from this sprint")
@@ -53,9 +61,11 @@ def run(args):
 
 def _render(summary, *, table):
     key = "MODEL" if summary.by == "model" else "WORKER"
-    header = (key, "FINISHED", "ATTEMPTS", "RELEASED", "REJECTED", "EXPIRED", "MEDIAN")
+    header = (key, "FINISHED", "ATTEMPTS", "RELEASED", "REJECTED", "EXPIRED", "MEDIAN",
+              "NO CHANGES", "MEDIAN ROUNDS", "UNKNOWN ROUNDS")
     rows = [(row.name, str(row.finished), str(row.attempts), str(row.released),
-             str(row.rejected), str(row.expired), _duration(row.median_seconds()))
+             str(row.rejected), str(row.expired), _duration(row.median_seconds()),
+             str(row.accepted_without_changes), _rounds(row), str(row.unknown_review_rounds))
             for row in summary.rows]
     if not rows:
         print("no finished tasks")
@@ -67,6 +77,13 @@ def _render(summary, *, table):
             print("  ".join(cell.ljust(width) for cell, width in zip(line, widths)).rstrip())
     if summary.model_note:
         print(f"note: {summary.model_note}")
+
+
+def _rounds(row):
+    value = row.median_review_rounds()
+    if value is not None:
+        return f"{value:g}"
+    return "unknown" if row.unknown_review_rounds else "-"
 
 
 def _duration(seconds):
