@@ -32,6 +32,13 @@ def register(subparsers):
                     f"{NOTHING_ELIGIBLE}. With --wait, keep looking first. If the default branch "
                     f"has {standing.PATH}, print these standing orders on standard error after "
                     "a claim.")
+    add_arguments(parser)
+    parser.set_defaults(run=run)
+    parser.workq_mutates = True
+
+
+def add_arguments(parser):
+    """Add what says which task to claim, and how. `workq start` takes the same."""
     parser.add_argument("task", nargs="?", type=text, metavar="TASK",
                         help="the task ID, its name in parentheses, or the start of its text")
     parser.add_argument("--worker", required=True, type=text, metavar="ID",
@@ -43,16 +50,20 @@ def register(subparsers):
                 "cannot be reached, look again for this long")
     add_minutes(parser, "--every", None, "with --wait, how long from one look to the next (default "
                 f"{DEFAULT_EVERY})")
-    parser.set_defaults(run=run)
-    parser.workq_mutates = True
 
 
 @reporting_errors
 def run(args):
+    return take(args, _print, _after)
+
+
+def take(args, show, then):
+    """Claim a task as `args` say, write its record with `show(claim)`, and return what
+    `then(queue, claim)` returns."""
     if args.every and not args.wait:
         raise claims.ClaimsError("--every needs --wait")
     _notice_update()
-    look = _Look(args, versioning.current_version())
+    look = _Look(args, show, then, versioning.current_version())
     try:
         return _wait(args, look) if args.wait else look.report(look.take())
     except KeyboardInterrupt:
@@ -87,8 +98,10 @@ def _wait(args, look):
 class _Look:
     """Looks for a task to claim, and remembers what the last look came to."""
 
-    def __init__(self, args, worker_version=None):
+    def __init__(self, args, show, then, worker_version=None):
         self.args = args
+        self.show = show
+        self.then = then
         self.worker_version = worker_version
         # Shared with what comes after a claim, so that it need not fetch again.
         self.queue = claims.Queue(".")
@@ -118,10 +131,9 @@ class _Look:
             _note(message)
         if not self.claim:
             return NOTHING_ELIGIBLE
-        print(self.claim.to_json(), end="", flush=True)
+        self.show(self.claim)
         self.unsure = False
-        _show_orders(self.queue)
-        return 0
+        return self.then(self.queue, self.claim)
 
     def interrupted(self):
         """After Ctrl-C, print the claim if one was made, and return the exit status."""
@@ -135,13 +147,22 @@ class _Look:
             return INTERRUPTED
         for claim in held:
             _note(f"stopped, but {worker} holds {claim.task}: work on it, or release it")
-            print(claim.to_json(), end="", flush=True)
+            self.show(claim)
         if not held:
             _note("stopped; no task was claimed")
         return INTERRUPTED
 
 
-def _show_orders(queue):
+def _print(claim):
+    print(claim.to_json(), end="", flush=True)
+
+
+def _after(queue, claim):
+    show_orders(queue)
+    return 0
+
+
+def show_orders(queue):
     """Print the repo's standing orders. The claim is made, so nothing here may fail it."""
     try:
         orders = standing.load(queue)

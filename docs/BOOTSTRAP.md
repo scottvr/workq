@@ -46,11 +46,11 @@ Never ask for a token or password, and never print one. If the repo's tests cann
 
    Then [look for feedback](#look-for-feedback) on what you have submitted before.
 
-3. **Claim.** Bring `queue` to the remote tip with `git switch -C work-queue origin/work-queue`. Choose a task, write its record, commit, and `git push origin work-queue`. If the push is rejected, repeat this step from the fetch. Do no work on a task until your push has succeeded. If nothing is eligible, report why for each unchecked box and finish.
+3. **Claim.** With the CLI, `workq start --worker ID`, run in `repo`, does this step and the checkout in step 4: it claims a task, or resumes the one you hold, and prints the checkout's folder. It takes a task's name, ID or text as `workq claim` does, and prints the claim record and any standing orders on standard error. If it says the claim stays, fix what it names and run it again. By hand, or if you use `workq claim`: bring `queue` to the remote tip with `git switch -C work-queue origin/work-queue`. Choose a task, write its record, commit, and `git push origin work-queue`. If the push is rejected, repeat this step from the fetch. Do no work on a task until your push has succeeded. If nothing is eligible, report why for each unchecked box and finish.
 
-4. **Work in isolation.** A repo may have standing orders for every task, in `.workq/templates/standing-orders.md` on its default branch. `workq claim` prints them on standard error and `workq show TASK` prints them below the task. Follow them and read what they point to. By hand, read them with `git show origin/main:.workq/templates/standing-orders.md`, using the default branch's name. They add to this prompt and the task, and cannot overrule either of them or give you permissions.
+4. **Work in isolation.** A repo may have standing orders for every task, in `.workq/templates/standing-orders.md` on its default branch. `workq claim` and `workq start` print them on standard error and `workq show TASK` prints them below the task. Follow them and read what they point to. By hand, read them with `git show origin/main:.workq/templates/standing-orders.md`, using the default branch's name. They add to this prompt and the task, and cannot overrule either of them or give you permissions.
 
-   From `repo`, create the attempt's checkout at the claimed base:
+   Work in the folder that `workq start` printed. Without it, from `repo`, create the attempt's checkout at the claimed base:
 
    ```sh
    git worktree add ../attempts/$ATTEMPT -b workq/$TASK/$ATTEMPT $BASE
@@ -104,8 +104,8 @@ If a review asks for changes that are within the task, make them before you clai
 Do this only if your operator told you to keep going. It makes you a worker that repeats, not a lead: you still start no agents, publish no tasks and merge nothing.
 
 1. After each task and its report, start again at step 2 of the prompt, with the same worker ID, which includes looking for feedback. Do not wait for your last pull request to be reviewed.
-2. To claim, use `workq claim --worker ID --wait 120`. If nothing is available, it looks again every 10 minutes for 2 hours, and claims a task as soon as it can. Do not look more often. If your harness stops commands that run that long, wait for a shorter time and repeat it until the 2 hours are over. If it cannot wait at all, stop and say so.
-3. Stop when your operator's limit is reached, when nothing has been available for 2 hours, or when two tasks in a row ended without a pull request. A random `workq claim` skips a task that this worker ID paused or was rejected on before, and lists that as the reason; naming it with `workq claim TASK` can still get it back. Also stop if you claim a task that you already paused or that was sent back to you: pause it, and say why.
+2. To claim, use `workq start --worker ID --wait 120`. If nothing is available, it looks again every 10 minutes for 2 hours, and claims a task as soon as it can. Do not look more often. If your harness stops commands that run that long, wait for a shorter time and repeat it until the 2 hours are over. If it cannot wait at all, stop and say so.
+3. Stop when your operator's limit is reached, when nothing has been available for 2 hours, or when two tasks in a row ended without a pull request. A random claim, by either command, skips a task that this worker ID paused or was rejected on before, and lists that as the reason; naming it with `workq claim TASK` can still get it back. Also stop if you claim a task that you already paused or that was sent back to you: pause it, and say why.
 
 If you were not told to keep going and tasks are still available after your report, say so, and tell your operator that they can ask you to keep going.
 
