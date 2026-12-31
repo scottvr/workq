@@ -21,7 +21,7 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Done when:
   - [x] Steps 6 and 7 say what `workq submit` does by itself and what the worker still does first, such as checking the steps, and give the way without the CLI separately.
   - [x] They say whether to test the merge with the target when the target has not moved, and what to do if `workq submit` reports a conflict. Both steps say the same about when to merge the target into the branch.
-  - [ ] They say what to do with a step whose check cannot be run where the worker is: leave it unchecked or check it, and what to write in the pull request.
+  - [x] They say what to do with a step whose check cannot be run where the worker is: leave it unchecked or check it, and what to write in the pull request.
   - [ ] `docs/CLAIMS.md` shows with an example where the ID comment goes in a task with a `Needs:` line and steps, matching what `workq submit` writes.
   - [ ] Each statement about `workq submit` was checked against the code or a test repo, the prompt is not longer than before by more than a few lines, and `CHANGELOG.md` has a line about it.
 
