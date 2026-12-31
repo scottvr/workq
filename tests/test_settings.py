@@ -236,10 +236,10 @@ thing = 1
 
     def test_operator_errors_also_turn_chat_off(self):
         self.repo_settings("[chat]\nenabled = true\n")
-        self.operator_settings('[chat]\nenabled = "yes"\n')
+        path = self.operator_settings('[chat]\nenabled = "yes"\n')
         code, data, err = self.data()
         self.assertEqual(code, 1)
-        self.assertIn("workq/settings.toml", data["errors"][0])
+        self.assertIn(str(path), data["errors"][0])
         self.assertIn("chat.enabled", data["errors"][0])
         self.assertFalse(data["chat"]["allowed"])
         self.assertEqual(data["chat"]["missing_yes"], ["operator"])
