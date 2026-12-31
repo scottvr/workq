@@ -1,4 +1,4 @@
-[chat]
+[chat.main]
 enabled = true
 use = "announce"
 channel = "#agents"
