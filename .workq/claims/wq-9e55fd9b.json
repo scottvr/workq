@@ -1,0 +1,19 @@
+{
+  "task": "wq-9e55fd9b",
+  "state": "claimed",
+  "heading": [
+    "Settings"
+  ],
+  "text": "(chat-entries) Let the settings describe more than one chat. Each chat is a named table, `[chat.NAME]`, where NAME may be a word or a number, such as `[chat.main]` or `[chat.2]`. It replaces the plain `[chat]` with settings directly in it, which was never released: that is now an error that shows the new form. The repo's and the operator's entries belong together by name, never by position, and each needs its own two yeses. An operator's entry whose name the repo does not have gives a warning and allows nothing. Each entry can also have `tls` (default false, and with it the default port is 6697 instead of 6667). Passwords stay out of both files: the operator's entry may have `password_env`, the name of an environment variable from which a chat client can take the password. workq never reads that variable. The secret check allows this one key, only in the operator's file, and refuses a value that cannot be the name of an environment variable without printing it, in case somebody pasted the password itself. `workq settings` lists every entry, where each value comes from, and for each whether an agent started here may use it, or whose yes or which setting is missing. A wrong entry turns off only itself, while a file that is not valid TOML turns off all. `--json` has the same. This repo's file, the quick start and `CHANGELOG.md` use the new form. Tests cover two entries of which one is allowed, entries in a different order in the two files, one wrong entry beside a good one, and each refusal. Needs: settings",
+  "base": "fa3da2269f3bd900705ce07308885b498e4a82f5",
+  "worker": "scottvr-1",
+  "attempt": "at-a1c77eee",
+  "branch": "workq/wq-9e55fd9b/at-a1c77eee",
+  "expires_at": "2026-12-31T13:04:42Z",
+  "deadline": "2026-12-31T16:04:42Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/lead-and-save",
+  "worker_version": "0.2.0+3f8ef90",
+  "version_attempt": "at-a1c77eee"
+}
