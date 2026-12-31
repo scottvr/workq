@@ -1,0 +1,19 @@
+{
+  "task": "wq-cdf13062",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "(summary-speed) Make `workq summary` answer in a few seconds. Why: it takes about 19 seconds on this repo with 76 finished tasks, and it gets slower with every task. Start from: commit `6adffc3` on branch `workq/wq-09025289/at-aa14c4c0`, an earlier attempt that did nearly all of this. It was paused only because it missed a goal that was set too tight. Not part of this: new figures, and a cache that can give an old answer without saying so. Done when: - [ ] The pull request says what took the time before, measured, and not guessed. - [ ] On this repo it takes at most 60% of the time it took before, measured on the same machine, and prints the same figures. - [ ] The number of calls to GitHub does not grow with every finished task, and a test counts them.",
+  "base": "6b7e01e645ec3cf08305c03947e0a784682cbdd1",
+  "worker": "jmasseo-1",
+  "attempt": "at-f7a7efe5",
+  "branch": "workq/wq-cdf13062/at-f7a7efe5",
+  "expires_at": "2026-12-31T17:51:08Z",
+  "deadline": "2026-12-31T20:51:08Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.4.0",
+  "worker_version": "0.3.0+b468a2a",
+  "version_attempt": "at-f7a7efe5"
+}
