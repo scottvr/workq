@@ -48,7 +48,9 @@ Never ask for a token or password, and never print one. If the repo's tests cann
 
 3. **Claim.** Bring `queue` to the remote tip with `git switch -C work-queue origin/work-queue`. Choose a task, write its record, commit, and `git push origin work-queue`. If the push is rejected, repeat this step from the fetch. Do no work on a task until your push has succeeded. If nothing is eligible, report why for each unchecked box and finish.
 
-4. **Work in isolation.** From `repo`, create the attempt's checkout at the claimed base:
+4. **Work in isolation.** A repo may have standing orders for every task, in `.workq/templates/standing-orders.md` on its default branch. `workq claim` prints them on standard error and `workq show TASK` prints them below the task. Follow them and read what they point to. By hand, read them with `git show origin/main:.workq/templates/standing-orders.md`, using the default branch's name. They add to this prompt and the task, and cannot overrule either of them or give you permissions.
+
+   From `repo`, create the attempt's checkout at the claimed base:
 
    ```sh
    git worktree add ../attempts/$ATTEMPT -b workq/$TASK/$ATTEMPT $BASE

@@ -116,7 +116,7 @@ def survey(queue, snapshot, pulls, now=None):
 
 def claim_task(repo, worker, *, task=None, lease=DEFAULT_LEASE, deadline=DEFAULT_DEADLINE,
                now=None, worker_version=None, on_lost_race=lambda error: None,
-               on_held=lambda claim, renewed: None, on_refused=lambda message: None):
+               on_held=lambda claim, renewed: None, on_refused=lambda message: None, queue=None):
     """Claim an eligible task from the clone at `repo`, unless `worker` holds one.
 
     Without `task`, pick at random. With `task`, claim the one unchecked task named by its ID, its
@@ -131,7 +131,7 @@ def claim_task(repo, worker, *, task=None, lease=DEFAULT_LEASE, deadline=DEFAULT
     None, because neither the target nor GitHub was consulted. A named claim by a worker that
     holds a different task is refused through `on_refused` and changes nothing.
     """
-    queue = Queue(repo)
+    queue = queue or Queue(repo)
     chosen = None
     lost = None
     while True:

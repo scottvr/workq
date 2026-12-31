@@ -21,6 +21,8 @@ from datetime import datetime, timedelta, timezone
 
 from workq.access import push_error
 
+# A repo's standing orders, on its default branch. `workq/standing.py` says what they are.
+ORDERS = ".workq/templates/standing-orders.md"
 CLAIMS_DIR = ".workq/claims"
 CONFIG = ".workq/config.json"
 DEFAULT_LEASE = timedelta(minutes=60)
@@ -454,7 +456,9 @@ class Queue:
             if path == CONFIG or (path.startswith(CLAIMS_DIR + "/") and path.endswith(".json")):
                 entries.append((path, info.split()[2]))
         blobs = [blob for _, blob in entries]
-        prefetch_names = [f"{prefetch_sha}:TASKS.md", f"{prefetch_sha}:COMPLETED.md"] if prefetch else []
+        # What claiming reads from the default branch, so that one Git call reads it all.
+        wanted = ("TASKS.md", "COMPLETED.md", ORDERS) if prefetch else ()
+        prefetch_names = [f"{prefetch_sha}:{path}" for path in wanted]
         contents = self._blobs_optional(blobs + prefetch_names)
         config_text = None
         claims = {}
@@ -468,7 +472,7 @@ class Queue:
                 claims[claim.task] = claim
         self._file_cache[(tip, CONFIG)] = config_text
         if prefetch:
-            for path, content in zip(("TASKS.md", "COMPLETED.md"), contents[len(blobs):]):
+            for path, content in zip(wanted, contents[len(blobs):]):
                 self._file_cache[(prefetch_sha, path)] = content
         return Snapshot(tip, claims)
 
@@ -528,6 +532,10 @@ class Queue:
             self._file_cache[key] = value
         value = self._file_cache[key]
         return None if value is None else value.decode()
+
+    def has_path(self, commit, path):
+        """Whether `commit` has a file or folder at `path`."""
+        return self._run("cat-file", "-e", f"{commit}:{path}").returncode == 0
 
     def read_files(self, pairs):
         """Return the text at each (commit, path) pair, in one Git call, None if missing."""
