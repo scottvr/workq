@@ -82,6 +82,21 @@ class DeadlinePassed(ClaimsError):
 
 
 @dataclass(frozen=True)
+class Revision:
+    """A request for changes to a submitted attempt's pull request."""
+
+    id: str
+    reason: str
+    requested_at: datetime
+    answered: bool
+
+    def to_data(self):
+        return {"id": self.id, "reason": self.reason,
+                "requested_at": self.requested_at.strftime(TIME_FORMAT),
+                "answered": self.answered}
+
+
+@dataclass(frozen=True)
 class Claim:
     """One record, with its fields in the order they are written."""
 
@@ -100,6 +115,7 @@ class Claim:
     target: str | None = None  # None in records written before there were targets
     worker_version: str | None = None  # the workq version reported by the worker
     version_attempt: str | None = None  # the attempt that version belongs to
+    revise: Revision | None = None  # the latest request for changes, if any
     unknown: dict = field(default_factory=dict, hash=False)  # fields this version does not know
 
     def expired(self, now=None):
@@ -112,6 +128,8 @@ class Claim:
         data["expires_at"] = self.expires_at.strftime(TIME_FORMAT)
         if self.deadline is not None:
             data["deadline"] = self.deadline.strftime(TIME_FORMAT)
+        if self.revise is not None:
+            data["revise"] = self.revise.to_data()
         for name in _ADDED:
             if data[name] is None:
                 del data[name]
@@ -139,15 +157,35 @@ class Claim:
             if not isinstance(data[name], str):
                 raise ValueError(f"{name} must be a string")
         for name in _ADDED:
+            if name == "revise":
+                continue
             if not isinstance(data[name], str | None):
                 raise ValueError(f"{name} must be a string")
+        revision_data = data.pop("revise", None)
+        revise = None
+        if revision_data is not None:
+            if not isinstance(revision_data, dict):
+                raise ValueError("revise must be an object")
+            try:
+                revision_id = revision_data["id"]
+                reason = revision_data["reason"]
+                requested_at = revision_data["requested_at"]
+                answered = revision_data["answered"]
+                revise = Revision(
+                    revision_id, reason, _parse_time(requested_at), answered)
+            except (KeyError, TypeError, ValueError) as error:
+                raise ValueError(f"bad revise request: {error}") from error
+            if (not isinstance(revise.id, str) or not isinstance(revise.reason, str)
+                    or not isinstance(revise.answered, bool)):
+                raise ValueError("revise has fields of the wrong type")
         deadline = None if data["deadline"] is None else _parse_time(data["deadline"])
         return cls(**{**data, "heading": tuple(heading), "deadline": deadline,
-                      "expires_at": _parse_time(data["expires_at"]), "unknown": unknown})
+                      "revise": revise, "expires_at": _parse_time(data["expires_at"]),
+                      "unknown": unknown})
 
 
 _FIELDS = tuple(field.name for field in fields(Claim) if field.name != "unknown")
-_ADDED = ("deadline", "target", "worker_version", "version_attempt")  # fields older records lack
+_ADDED = ("deadline", "target", "worker_version", "version_attempt", "revise")  # older records lack
 
 
 @dataclass(frozen=True)
@@ -247,6 +285,40 @@ def submission(snapshot, task, attempt, pr, *, worker_version=None):
         raise ValueError(f"not a pull request number: {pr!r}")
     claim = snapshot.held(task, attempt)
     changes = {"state": "submitted", "pr": pr, "reason": None}
+    if worker_version is not None:
+        changes.update(worker_version=worker_version, version_attempt=claim.attempt)
+    return replace(claim, **changes)
+
+
+def revision_request(snapshot, pr, reason, *, now=None):
+    """Return the record after asking for changes to submitted PR `pr`, or raise why not."""
+    if not isinstance(reason, str) or not reason.strip():
+        raise ClaimsError("a reason is required")
+    matches = [claim for claim in snapshot.claims.values() if claim.pr == pr]
+    if not matches:
+        raise ClaimsError(f"no claim record names PR {pr}")
+    if len(matches) > 1:
+        tasks = ", ".join(sorted(claim.task for claim in matches))
+        raise ClaimsError(f"several claim records name PR {pr}: {tasks}")
+    claim = matches[0]
+    if claim.state != "submitted":
+        raise ClaimsError(f"PR {pr} belongs to {claim.task}, which is {claim.state}, not submitted")
+    if (claim.revise is not None and not claim.revise.answered
+            and claim.revise.reason == reason):
+        return claim
+    revision = Revision(_new_id("rv"), reason, _utc(now), False)
+    return replace(claim, revise=revision)
+
+
+def answering_revision(snapshot, task, attempt, pr, *, worker_version=None):
+    """Return the record after answering a revision request on submitted PR `pr`."""
+    claim = snapshot.claims.get(task)
+    if claim is None or (claim.attempt, claim.state, claim.pr) != (attempt, "submitted", pr):
+        raise NotOwner(f"{task} is no longer submitted as PR {pr} by {attempt}; "
+                       "its record was not changed")
+    if claim.revise is None or claim.revise.answered:
+        return claim
+    changes = {"revise": replace(claim.revise, answered=True)}
     if worker_version is not None:
         changes.update(worker_version=worker_version, version_attempt=claim.attempt)
     return replace(claim, **changes)
@@ -665,6 +737,19 @@ class Queue:
         snapshot = self.load()
         claim = submission(snapshot, task, attempt, pr, worker_version=worker_version)
         return self._publish(snapshot, claim, f"Submit {task} as PR {pr} ({claim.attempt})")
+
+    def revise(self, pr, reason, *, now=None):
+        """Record a request for changes on submitted PR `pr`."""
+        snapshot = self.load()
+        claim = revision_request(snapshot, pr, reason, now=now)
+        return self._publish(snapshot, claim, f"Request changes to PR {pr} ({claim.attempt})")
+
+    def answer_revision(self, task, attempt, pr, *, worker_version=None):
+        """Mark the current revision request of a submitted attempt answered."""
+        snapshot = self.load()
+        claim = answering_revision(snapshot, task, attempt, pr, worker_version=worker_version)
+        return self._publish(snapshot, claim,
+                             f"Answer changes requested for {task} ({attempt})")
 
     def pause(self, task, attempt, reason, *, worker_version=None):
         """Stop a task until the maintainer releases it. `attempt` may be MAINTAINER."""

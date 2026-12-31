@@ -37,6 +37,7 @@ Write it as JSON with two-space indentation, the fields in this order, and a fin
 - **reason**: why a task was paused or released.
 - **target**: the branch the task was read from, `base` belongs to, and the pull request goes to. Set once, when the task is claimed. Records written before this field existed lack it. Their target is the default branch, and none is added until the task is claimed again.
 - **worker_version**, **version_attempt**: the output of `workq --version` when a worker changes its own claim, and the attempt that version belongs to. A maintainer changing a record leaves them alone. Records written before these fields existed lack them; a version whose `version_attempt` is a different attempt counts as unknown, as does text that is not a version label. "Behind main" is only as fresh as the last `git fetch` or `git pull` in the clone, because workq's own fetches do not move `origin/main` (or `origin/HEAD`).
+- **revise**: the latest request for changes to a submitted attempt, if there is one. It is an object with `id` (`rv-` and 8 random hex digits), `reason`, `requested_at` in UTC, and `answered`, which becomes true when `workq submit` marks the request answered. Records without such a request lack this field. The claim format gained this optional field; records from earlier versions stay valid, and earlier versions keep the field when they change a record.
 
 A record may have fields that are not listed here, written by a newer version. Keep them, after the listed ones, whenever you change the record.
 
@@ -205,6 +206,8 @@ Merging the pull request checks the box and puts the ID in `TASKS.md`. The recor
 `workq reject PR --reason WHY` does this for the maintainer: it puts the reason on the pull request, closes it, and releases the task, or pauses it with `--pause`. If the pull request was never recorded, it is recorded first, so that nobody takes an expired claim halfway through. It can be run again after a failure.
 
 `workq submit`, run in the attempt's checkout, does everything from checking the box to recording the pull request. It can be run again after a failure.
+
+A maintainer asks a submitted attempt for changes with `workq revise PR --reason TEXT`. That writes the request into the record's `revise` field, leaves the state `submitted`, and comments on the pull request. It refuses, changing nothing, when no claim record names the pull request, or when the pull request is merged or closed. Running it again after a failure asks only once: a pending request with the same reason keeps its id and is not commented again, and an existing comment is recognized. The worker pushes to the same branch and answers with `workq submit`, which marks the current request `answered: true`. A second `workq revise` after an answer replaces the field with a new request. `workq watch --worker ID`, with or without `--once`, reports unanswered requests with their whole text until answered, and `workq status` shows that changes were requested.
 
 ## Finished tasks
 

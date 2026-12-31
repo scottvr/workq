@@ -27,8 +27,6 @@ def submit_task(repo, task, attempt, description, *, worker_version=None, note=l
     `description` is the text of the pull request, to which the task and attempt IDs are added. It
     is not used if the pull request is already open. `note` is told what was already done.
     """
-    if not description.strip():
-        raise NotReady("the pull request needs a description")
     queue = Queue(repo)
     pulls = PullRequests(repo)
     snapshot = queue.load()
@@ -36,8 +34,11 @@ def submit_task(repo, task, attempt, description, *, worker_version=None, note=l
     recorded = claim and claim.attempt == attempt and claim.state == "submitted"
     if not recorded:
         claim = snapshot.held(task, attempt)
+    pending = bool(recorded and claim.revise is not None and not claim.revise.answered)
+    if not description.strip() and not pending:
+        raise NotReady("the pull request needs a description")
     pull = _existing(pulls, claim)
-    if recorded:
+    if recorded and not pending:
         note(f"{task} was already submitted as PR {claim.pr}; nothing was changed")
         return claim
     target = claim.target or queue.default_branch()
@@ -45,6 +46,9 @@ def submit_task(repo, task, attempt, description, *, worker_version=None, note=l
         raise NotReady(f"PR {pull.number} goes to {pull.base}, but {task} was claimed from "
                        f"{target}: the base of the pull request must be changed")
     if pull and pull.state == "merged":
+        if pending:
+            raise NotReady(f"PR {pull.number} was already merged, so the requested changes "
+                           "cannot be answered with submit")
         note(f"PR {pull.number} was already merged; only the record was missing")
         return retrying(lambda: queue.submit(task, attempt, pull.number, worker_version=worker_version))
 
@@ -61,12 +65,16 @@ def submit_task(repo, task, attempt, description, *, worker_version=None, note=l
     checkout.finish_task(claim, edited)
     checkout.push(claim.branch)
     if pull:
-        note(f"PR {pull.number} was already open; its description was not changed")
+        if not recorded:
+            note(f"PR {pull.number} was already open; its description was not changed")
         number = pull.number
     else:
         queue.load().held(task, attempt)  # the push may have taken a while
         number = pulls.create(claim.branch, target, _title(claim.text),
                               _body(claim, description))
+    if pending:
+        return retrying(lambda: queue.answer_revision(task, attempt, number,
+                                                      worker_version=worker_version))
     return retrying(lambda: queue.submit(task, attempt, number, worker_version=worker_version))
 
 

@@ -155,7 +155,10 @@ def _why_free(claim):
 
 def _why_held(claim):
     if claim.state == "submitted":
-        return f"{claim.task} is submitted as PR {claim.pr}"
+        reason = f"{claim.task} is submitted as PR {claim.pr}"
+        if claim.revise is not None and not claim.revise.answered:
+            reason += f"; changes requested: {claim.revise.reason}"
+        return reason
     if claim.state == "paused":
         return f"{claim.task} is paused: {claim.reason}"
     return f"{claim.task} is claimed by {claim.worker}"
@@ -203,7 +206,10 @@ def _entry_data(entry):
             "branch_changed_at": _time(entry.branch_changed_at),
             "expires_at": _time(claim.expires_at), "deadline": _time(claim.deadline),
             "worker_version": claim.worker_version, "version_attempt": claim.version_attempt,
+            "revise": claim.revise.to_data() if claim.revise is not None else None,
             **versioning.version_data(label, claimed=claim.state == "claimed")}
+        data["changes_requested"] = (
+            claim.revise.reason if claim.revise is not None and not claim.revise.answered else None)
     return data
 
 
