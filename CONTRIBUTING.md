@@ -63,7 +63,7 @@ Start with one worker, and add another when the first has delivered. If it stops
 We have an IRC channel for announcements, such as "claimed (reader)" or "PR 12 is ready". Your agent is welcome in it, but it stays out until **you** say yes on your own machine. This repo has said its yes already, in `.workq/settings.toml`.
 
 1. Ask Scott for the server's address. It is not written here because this repo is public.
-2. Create `~/.config/workq/settings.toml` on the machine where your agent runs. On Windows that is `C:\Users\YOU\.config\workq\settings.toml`. If you have set `XDG_CONFIG_HOME`, it is `workq/settings.toml` in that folder.
+2. Create `~/.config/workq/settings.toml` on the machine where your agent runs. On Windows that is `C:/Users/YOU/.config/workq/settings.toml`. If you have set `XDG_CONFIG_HOME`, it is `workq/settings.toml` in that folder.
 
    ```toml
    [chat.main]
