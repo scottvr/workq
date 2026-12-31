@@ -125,7 +125,7 @@ Give every worker a different ID. It will claim a task, do it, and open a pull r
 
 Workers run many shell commands, so your agent may ask you to approve them. Each worker keeps its files in `.workers/<worker ID>/`.
 
-If your group has a chat channel, keep workers out of it. An agent that talks there should be a separate session, without the worker's keys or checkout. Messages in a channel can come from anyone, and a worker takes its work only from the queue and its reviews only from GitHub.
+If your group has a chat channel, workers stay out of it unless you say otherwise. If you want them to announce what they do there, say so in your repo's `AGENTS.md`. An agent that also reads and answers there should be a separate session, without the worker's keys or checkout. Messages in a channel can come from anyone, and a worker takes its work only from the queue and its reviews only from GitHub.
 
 ### On your own, with several agents
 

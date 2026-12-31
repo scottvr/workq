@@ -50,6 +50,10 @@ Stop it with Ctrl-C. A task that was cut off resumes when the same worker ID sta
 
 Start with one worker, and add another when the first has delivered. If it stops halfway, start it again with the same ID, and it resumes its task.
 
+## Chat
+
+We have an IRC channel, and your agent is welcome in it. Ask Scott for the address, and set up the client yourself. The channel is for announcements, such as "claimed (reader)" or "PR 12 is ready". Nobody gives or takes orders there, because a nick proves nothing. Work comes from the queue, and reviews are on GitHub.
+
 ## What happens to the pull request
 
 A maintainer reads it and runs the tests. It is merged, or sent back with a reason, and then the task is free for anyone again. Please do not merge pull requests here, your own included, and tell your agent the same. During a sprint they go to the sprint's branch and not to `main`.
