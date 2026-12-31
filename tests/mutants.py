@@ -136,6 +136,21 @@ MUTATIONS = (
              ("tests.test_choosing.ClaimCommandTest.test_an_expired_claim_is_retaken_under_the_same_id",),
              "the caller may take an expired claim after checking for an open PR"),
     # Publishing rules.
+    Mutation("workq/templates.py", "if _after_a_step(task, offset):\n            errors",
+             "if False:\n            errors",
+             ("tests.test_templates.TemplatePublishTest."
+              "test_a_label_after_the_last_step_is_refused",),
+             "a line after the steps is refused, because it becomes part of a step"),
+    Mutation("workq/templates.py", "elif set(_comments(body)) & set(template.labels[name]):",
+             "elif False:",
+             ("tests.test_templates.TemplatePublishTest."
+              "test_missing_empty_and_hinted_lines_are_named_for_every_box",),
+             "a hint left in a task is refused"),
+    Mutation("workq/templates.py", "if name not in found and not template.optional(name)]",
+             "if False]",
+             ("tests.test_templates.TemplatePublishTest."
+              "test_missing_empty_and_hinted_lines_are_named_for_every_box",),
+             "a required line may not be left out"),
     Mutation("workq/publishing.py", "if merged_pull:", "if False:",
              ("tests.test_publishing.PublishTest."
               "test_merge_merges_the_pull_request_or_leaves_it_open_on_refusal",),

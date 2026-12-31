@@ -121,6 +121,12 @@ How to divide the work is your choice:
 - **A sprint lets you review related work as a whole.** Its tasks are still done separately, by any number of workers, and reach your default branch as one pull request. Start one with `workq sprint open NAME`.
 - **Each contributor has their own caps.** A task that costs more than a contributor is willing to spend will not be finished by them, so think of the smallest budget among you.
 
+### A task template
+
+To say what a good task looks like in your repo, put a file at `.workq/templates/task.md` on the default branch. It is one unchecked box with labelled lines, such as `Why:` or `Done when:`. A comment after a label is a hint for the author. A label whose comment starts with `optional` may be left out. Copy [a plain one](task-template.md) or [a user story](task-template-story.md) and change it.
+
+While the file is there, `workq publish` and `workq propose` refuse a box that lacks a required label, has nothing after one, or still has its hint. Put the labelled lines before the steps: one written after a step would become part of it. `workq publish --form` prints an empty task to fill in. Add a heading above it, or publish it with `--section NAME`. Tasks that are already published are left as they are.
+
 ## 3. Start a worker
 
 A worker should not be able to start other agents. It reads your repo's documents, and one that mistakes setup instructions like these for its own could start more workers, each spending money to look for tasks.

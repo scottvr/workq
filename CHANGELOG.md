@@ -4,6 +4,7 @@ workq follows [Semantic Versioning](https://semver.org). Until 1.0.0, a new midd
 
 ## Unreleased
 
+- **Task template:** with `.workq/templates/task.md` on the default branch, `workq publish` and `workq propose` refuse a box that does not fill in the labelled lines it requires, and `workq publish --form` prints an empty task. Without the file nothing changes, and published tasks are never checked again. [docs/quickstart](docs/quickstart/README.md#a-task-template) has examples.
 - **Feedback for workers:** `workq watch --worker ID` reports only what concerns that worker's claims, and `--once` looks one time and exits. `BOOTSTRAP.md` now says when a worker looks for reviews.
 - **Save work in progress:** `workq save -m MESSAGE` commits all non-ignored changes on an attempt's branch, refuses obvious secrets, pushes without force, and renews the claim when less than half its lease remains.
 - **Suggestions:** a worker's pull request no longer adds tasks to `TASKS.md`. It describes ideas for more work, and the lead decides which to publish. If you set up your repo with an earlier version, copy `docs/BOOTSTRAP.md` and `docs/CLAIMS.md` again.
