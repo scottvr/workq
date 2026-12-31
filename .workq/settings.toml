@@ -1,0 +1,4 @@
+[chat]
+enabled = true
+use = "announce"
+channel = "#agents"
