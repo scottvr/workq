@@ -463,7 +463,6 @@ class Watcher:
         """Say when a submitted pull request conflicts, so GitHub runs no checks on it."""
         events = []
         owners = self._owners(snapshot, results)
-        conflicting = set()
         for pull in sorted(results, key=lambda item: item.number):
             if pull.state != "open" or str(
                     mergeable_by_pr.get(pull.number) or "").upper() != "CONFLICTING":
@@ -471,7 +470,6 @@ class Watcher:
             owner = owners.get(pull.number)
             if owner is None or owner[1].state != "submitted":
                 continue
-            conflicting.add(pull.number)
             if not self.once and pull.number in self.conflicts_seen:
                 continue
             if not self.once:
@@ -482,7 +480,11 @@ class Watcher:
                 "target": claim.target,
             }))
         if not self.once:
-            self.conflicts_seen &= conflicting
+            # GitHub says UNKNOWN for a while after each push to the target: that solves nothing.
+            still_open = {pull.number for pull in results if pull.state == "open"}
+            self.conflicts_seen = {
+                number for number in self.conflicts_seen & still_open
+                if str(mergeable_by_pr.get(number) or "").upper() != "MERGEABLE"}
         return events
 
     def _pull_events(self, results, checks_by_pr, snapshot, own, now):

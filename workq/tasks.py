@@ -361,14 +361,25 @@ def _line_spans(source):
 
 
 def ensure_end_marker(source):
-    """Return `source` ending with a blank line and END_OF_TASKS, keeping its line endings."""
+    """Return `source` ending with a blank line and END_OF_TASKS, keeping its line endings.
+
+    Earlier copies, left above a box that somebody typed below the line, are removed.
+    """
     breaks = _LINE_END.search(source or "")
     newline = breaks.group() if breaks else "\n"
-    lines = (source or "").splitlines(keepends=True)
-    while lines and not lines[-1].strip():
-        lines.pop()
-    if lines and lines[-1].strip() == END_OF_TASKS:
-        lines.pop()
+    lines, fence = [], None
+    for line in (source or "").splitlines(keepends=True):
+        text = line.strip()
+        if fence:
+            if re.fullmatch(re.escape(fence[0]) + "{%d,}" % len(fence), text):
+                fence = None
+        elif opened := _FENCE.match(text):
+            fence = opened.group(1) or opened.group(2)
+        elif text == END_OF_TASKS:
+            if lines and not lines[-1].strip():
+                lines.pop()  # the blank line that belongs to it
+            continue
+        lines.append(line)
     while lines and not lines[-1].strip():
         lines.pop()
     if lines and not lines[-1].endswith(("\n", "\r")):

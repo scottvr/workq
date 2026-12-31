@@ -258,6 +258,18 @@ class WatchTest(test_choosing.ChoosingTest):
         self.assertIn("conflicts with its target", out)
         self.assertIn("GitHub does not run checks on it until the conflict is solved", out)
 
+    def test_a_conflict_is_reported_again_only_after_it_was_solved(self):
+        self.tasks("- [ ] One.")
+        self.submitted(7, mergeable="CONFLICTING")
+        for between, times in (("UNKNOWN", 1), ("MERGEABLE", 2)):
+            with self.subTest(between):
+                self.set_pr(7, mergeable="CONFLICTING")
+                clock = Clock({1: lambda: self.set_pr(7, mergeable=between),
+                               2: lambda: self.set_pr(7, mergeable="CONFLICTING")}, interrupt=4)
+                code, out, err = self.watch(clock)
+                self.assertEqual((code, err), (130, ""))
+                self.assertEqual(out.count("conflicts with its target"), times)
+
     def test_a_pull_request_merged(self):
         self.tasks("- [ ] One.")
         self.prs({"number": 7, "headRefName": "workq/wq-00000007/at-00000007",

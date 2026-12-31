@@ -12,6 +12,7 @@ from tests import test_choosing
 from tests.repos import git, link_program
 from workq.github import PullRequests
 from workq.claims import Queue
+from workq.tasks import ensure_end_marker, parse_tasks
 
 FAKE_GH = f"""#!{sys.executable} -IS
 import json, pathlib, sys
@@ -251,6 +252,16 @@ class PublishTest(test_choosing.ChoosingTest):
         self.assertEqual((code, err), (0, ""))
         branch = self.github()["pulls"][0]["headRefName"]
         self.assertIn("- [ ] From stdin.", self.branch_tasks(branch).decode())
+
+    def test_an_end_marker_above_a_box_typed_below_it_is_removed(self):
+        marker = "<!-- end of tasks -->\n"
+        example = f"```markdown\n- [ ] Example.\n\n{marker}```\n"
+        source = f"## Work\n\n{example}\n- [ ] One.\n\n{marker}\n- [ ] Typed by hand.\n"
+        ended = ensure_end_marker(source)
+        self.assertEqual(ended, f"## Work\n\n{example}\n- [ ] One.\n\n- [ ] Typed by hand.\n\n"
+                                f"{marker}")
+        self.assertEqual(ensure_end_marker(ended), ended)
+        self.assertEqual([task.text for task in parse_tasks(ended)], ["One.", "Typed by hand."])
 
     def test_an_existing_end_marker_stays_at_the_end_once(self):
         self.push("trunk", "TASKS.md",
