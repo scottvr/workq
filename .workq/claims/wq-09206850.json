@@ -1,6 +1,6 @@
 {
   "task": "wq-09206850",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Commands"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-09206850/at-c98d3019",
   "expires_at": "2026-12-31T17:29:34Z",
   "deadline": "2026-12-31T20:29:34Z",
-  "pr": null,
+  "pr": 173,
   "reason": null,
   "target": "sprint/toward-0.4.0",
   "worker_version": "0.3.0+b468a2a",
