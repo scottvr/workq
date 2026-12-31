@@ -1,0 +1,19 @@
+{
+  "task": "wq-6253acb0",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "(revise) Ask a worker for changes through the queue. `workq revise PR --reason TEXT` writes the request into the claim record of the submitted attempt, and as a comment on the pull request, so that it reaches a worker who shares the reviewer's GitHub login. `workq watch --worker ID`, with and without `--once`, reports it with its whole text until it is answered, and `workq status` shows that changes were asked for. The attempt keeps the task and stays `submitted`. The worker pushes to the same branch and answers with `workq submit`, which marks the request as answered. It refuses, with the reason, if no claim record names the pull request, or if that is merged or closed, and running it again after a failure asks only once. Records from earlier versions stay valid, and earlier versions keep the new field. `docs/CLAIMS.md`, `docs/BOOTSTRAP.md`, `docs/LEAD.md`, `docs/HUMANS.md` and `CHANGELOG.md` describe it, and say that the claim format gained a field. Tests cover a shared login, a second request after the first was answered, and each refusal.",
+  "base": "4d8369957c040c51d2d22df1a10abcfdd371b420",
+  "worker": "pi-jmasseo-2",
+  "attempt": "at-0c753cd6",
+  "branch": "workq/wq-6253acb0/at-0c753cd6",
+  "expires_at": "2026-12-31T12:04:58Z",
+  "deadline": "2026-12-31T15:04:58Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/lead-and-save",
+  "worker_version": "0.2.0+3f8ef90",
+  "version_attempt": "at-0c753cd6"
+}
