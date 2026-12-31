@@ -1,0 +1,19 @@
+{
+  "task": "wq-e4b8d7b2",
+  "state": "claimed",
+  "heading": [
+    "Leading"
+  ],
+  "text": "(task-template) Let a repo say what a good task looks like. Why: the form of a good task is only in the head of whoever leads, and workers have to dig what counts as done out of long paragraphs. Where: a file `.workq/templates/task.md` on the default branch, read like `.workq/settings.toml`. It is one unchecked box with labelled lines, such as `Why:` or `Done when:`. A comment after a label is a hint for the author. A label whose comment starts with `optional` may be left out. Not part of this: more than one template, a fixed method such as user stories, and any change to tasks that are already published. Done when: - [ ] `workq publish` and `workq propose` refuse a box that lacks a required label, has nothing after it, or still has its hint, and name the line and the label. They check every box before they change anything. - [ ] `workq publish --form` prints an empty task to fill in, and changes nothing. - [ ] Without a template, both commands behave as before. A template that cannot be read as one box is an error that says why. - [ ] A labelled line after the last step is refused with the advice to put it before the steps, because it would become part of that step. - [ ] A test shows that adding or changing a template leaves published, claimed and submitted tasks alone. - [ ] `docs/quickstart/` has two examples to copy, a plain one and a user story, and a test publishes a task made from each. - [ ] This repo has a template with `Why:`, `Not part of this:` (optional) and `Done when:`, and `docs/LEAD.md`, `docs/HUMANS.md`, `docs/BOOTSTRAP.md` and `CHANGELOG.md` describe it.",
+  "base": "8410d6528caed385bb5231383ff47bacbc51cd30",
+  "worker": "jmasseo-1",
+  "attempt": "at-85fdd574",
+  "branch": "workq/wq-e4b8d7b2/at-85fdd574",
+  "expires_at": "2026-12-31T13:36:44Z",
+  "deadline": "2026-12-31T16:36:44Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/lead-and-save",
+  "worker_version": "0.2.0+3f8ef90",
+  "version_attempt": "at-85fdd574"
+}
