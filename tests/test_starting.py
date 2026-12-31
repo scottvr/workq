@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from tests import test_choosing
+from tests.repos import clone as make_clone
 from tests.repos import git
 
 
@@ -65,7 +66,8 @@ class StartTest(test_choosing.ChoosingTest):
     def test_from_the_workers_clone_nothing_is_nested_in_it(self):
         project = self.root / "project"
         clone = project / ".workers" / "alice" / "repo"
-        git(self.root, "clone", "--quiet", str(self.remote), str(clone))
+        clone.parent.mkdir(parents=True)
+        make_clone(self.remote, clone)  # with a Git identity, which GitHub's runners lack
         self.repo = clone
         folder, claim = self.started()
         expected = project / ".workers" / "alice" / "attempts" / claim.attempt
