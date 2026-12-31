@@ -1,0 +1,19 @@
+{
+  "task": "wq-ecafaa56",
+  "state": "claimed",
+  "heading": [
+    "Project"
+  ],
+  "text": "(changelog-parts) Let two pull requests describe their changes without a conflict. Why: every task adds a line at the same place in `CHANGELOG.md`, so two that are open at once almost always conflict there. On 2026-12-31 that happened to at least six pull requests, and somebody had to merge by hand each time. Not part of this: changes to workq itself, and entries of versions that are already released. Done when: - [ ] A pull request adds its entry as a small file of its own in `changelog/`, named after the task, and says in it whether readers have to do something and whether the claim format changed. - [ ] One command, standard library only and not part of `workq`, puts these files into `CHANGELOG.md` under a version's heading, in the form that 0.3.0 has, and removes them. It shows the result and changes nothing unless told to. - [ ] What is under Unreleased when this task starts is moved into such files, and none of it is lost. - [ ] A test fails with a clear message if a file cannot be read as an entry, and a test shows that two branches with one entry each merge without a conflict. - [ ] `AGENTS.md` and `CONTRIBUTING.md` describe it, and `CHANGELOG.md` says where unreleased changes are, because users read it too.",
+  "base": "087efbade7ba293c1df3ffa7ebaaa7cb0abf2c6a",
+  "worker": "jmasseo-1",
+  "attempt": "at-2512d38f",
+  "branch": "workq/wq-ecafaa56/at-2512d38f",
+  "expires_at": "2026-12-31T18:01:16Z",
+  "deadline": "2026-12-31T21:01:16Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.4.0",
+  "worker_version": "0.3.0+b468a2a",
+  "version_attempt": "at-2512d38f"
+}
