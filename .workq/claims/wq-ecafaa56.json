@@ -1,6 +1,6 @@
 {
   "task": "wq-ecafaa56",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Project"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-ecafaa56/at-2512d38f",
   "expires_at": "2026-12-31T18:01:16Z",
   "deadline": "2026-12-31T21:01:16Z",
-  "pr": null,
+  "pr": 177,
   "reason": null,
   "target": "sprint/toward-0.4.0",
   "worker_version": "0.3.0+b468a2a",
