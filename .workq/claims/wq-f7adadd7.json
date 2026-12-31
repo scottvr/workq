@@ -1,0 +1,19 @@
+{
+  "task": "wq-f7adadd7",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "(start-command) Let a worker claim or resume a task and get its checkout with one command. Why: after `workq claim`, a worker makes its checkout by hand from several steps in `docs/BOOTSTRAP.md`. In a trial, two workers put it one folder too high. Not part of this: starting an agent, and changes to what `workq claim` does. Done when: - [ ] `workq start --worker ID [TASK]` claims a task, or resumes the one that this worker holds, by the same rules as `workq claim`, and creates the checkout on the attempt's branch at the claimed base, or at the branch's saved work if it has any. - [ ] It prints the folder, and run again it finds the same checkout and changes nothing in it, whatever is uncommitted there. - [ ] If the checkout cannot be made, the claim stays, the message says so, and running the command again carries on. - [ ] It never writes outside `.workers/`, and refuses a folder there that belongs to another attempt. - [ ] `docs/BOOTSTRAP.md` uses it and keeps the way without the CLI. Tests cover each point, also on Windows, and `CHANGELOG.md` has a line about it.",
+  "base": "8867202a3ebdf39b523a1a04c723bbe3d6356402",
+  "worker": "jmasseo-1",
+  "attempt": "at-6b954dc7",
+  "branch": "workq/wq-f7adadd7/at-6b954dc7",
+  "expires_at": "2026-12-31T17:13:21Z",
+  "deadline": "2026-12-31T20:13:21Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.4.0",
+  "worker_version": "0.3.0+b468a2a",
+  "version_attempt": "at-6b954dc7"
+}
