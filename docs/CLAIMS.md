@@ -105,6 +105,15 @@ Different workers can do the first two at the same time, unlike steps, which one
 - **In a task with [steps](#tasks-and-steps)**, only the task itself can have a name. A `Needs:` line in a step counts for the whole task, because one claim covers all of it.
 - Both are part of the task's `text`, so changing either changes the task.
 
+`workq submit` puts the ID comment at the end of the last line of the task's own text, never in a step or in code. In a task with a `Needs:` line above its steps, that is the `Needs:` line. The names on it count as before, because the comment is not one of them:
+
+```markdown
+- [x] Add the import command.
+  Needs: reader, fixtures <!-- workq:wq-3f9a1c2e -->
+  - [x] Add the command, using the reader.
+  - [x] Document the command.
+```
+
 A needed task is **finished** when its box and those of all its steps are checked on the target branch, or it is in [`COMPLETED.md`](#finished-tasks) there. A pull request in review is not enough, because the new attempt starts from the target branch and must find the work in it. If the pull request is rejected, the task goes on waiting until another one is merged.
 
 A name means the task in `TASKS.md` that has it, finished or not. If none does, it means the latest entry in `COMPLETED.md` that has it. So a name can be used again once the earlier task has moved there.
