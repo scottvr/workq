@@ -1,0 +1,19 @@
+{
+  "task": "wq-88ab5f83",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "(merge) Merge a worker's pull request with one command. `workq merge PR --commit SHA` squash-merges only if SHA is still the head. It refuses, with the reason, if a check failed or is pending, the branch conflicts with its target, no claim record names this pull request, or `TASKS.md` changes anything but the task's own box, steps and ID. It also refuses if the target has moved since the checks ran, unless `--test COMMAND` passes on the merged result and the target has not moved again meanwhile. Skipped checks count as passed, and a repo without checks is told so, not refused. The help says that `--test` runs the pull request's code on this machine. `docs/LEAD.md` uses the command. Tests cover each refusal, and a head or target that moves during the run.",
+  "base": "16f07c0c4b41c68f23122ec59b72e09f7c66ffd3",
+  "worker": "pi-jmasseo",
+  "attempt": "at-8dbb068d",
+  "branch": "workq/wq-88ab5f83/at-8dbb068d",
+  "expires_at": "2026-12-31T10:06:20Z",
+  "deadline": "2026-12-31T13:06:20Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/lead-and-save",
+  "worker_version": "0.2.0+3f8ef90",
+  "version_attempt": "at-8dbb068d"
+}
