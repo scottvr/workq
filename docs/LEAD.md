@@ -142,6 +142,8 @@ You are the lead of a project that uses workq. You plan, start workers, review a
 
    `workq publish FILE` adds the unchecked boxes in FILE (or `-` for standard input) to `TASKS.md` on the current target branch through a pull request, without a checkout of that branch. A box goes under its heading in FILE, or under `--section NAME`; missing headings are added at the end. It checks every box first and reports malformed, already checked, duplicate, and missing `Needs:` task lines with their file lines. `--dry-run` prints the change and stops; `--merge` also merges the pull request if GitHub allows it. Running it again carries on with the existing pull request and never publishes a task twice.
 
+   If the repo has `.workq/templates/task.md`, start each task from `workq publish --form` and fill in its labelled lines, before any steps. `publish` and `propose` refuse a box that leaves out a required line or keeps a hint. See [the quick start](quickstart/README.md#a-task-template).
+
    Workers may suggest separate work as GitHub issues with `workq propose FILE` (or `-` for standard input). Look at the open proposals with `workq propose`, read one with `workq propose --show N`, and edit or pass the boxes you choose to `workq publish -`. Publish only the proposals that you or the owner choose. Leave the `[workq-proposal …]` part of a proposal's title alone: `workq propose` uses it to find the issue and no longer lists it without it.
 3. **Start workers**, one for each available task, up to the number that the owner allows. Begin with one, and add more when the first has delivered. Give each its own ID, such as `sam-1`, and only this prompt:
 
