@@ -133,10 +133,8 @@ Not published yet. For now an agent acting as lead starts the workers, as [docs/
 
 Ideas that are not published yet, roughly in order. The names are not final. They are here and not in `TASKS.md`, because workers would claim them there.
 
-- `revise PR --reason`: ask for changes through the queue. `workq watch --worker` leaves out what the pull request's own author wrote, so a lead who shares a worker's GitHub login cannot reach it with a comment.
 - `start`: claim a task or resume one, and create its checkout at the claimed base. It also removes the need to set `PYTHONSAFEPATH` and `PYTHONPATH` when working on workq itself.
 - `verify`: try the merge with the target and run the tests on it, and keep the results for the report.
-- `propose FILE`: send suggested tasks to the lead without touching `TASKS.md`.
 - `step done`: check a step's box, commit and push.
 - `next --worker ID`: print the one thing to do now. It comes last, because it needs the others.
 
