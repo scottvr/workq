@@ -1,0 +1,19 @@
+{
+  "task": "wq-fdf21aed",
+  "state": "claimed",
+  "heading": [
+    "Leading"
+  ],
+  "text": "(publish-spacing) Publish a task without a conflict for work in review. A task added after the last box at the end of `TASKS.md` conflicts with the pull request that checks that box, although a blank line is between them, because no unchanged line is. GitHub then runs no checks on that pull request and nothing says why. `TASKS.md` therefore ends with a fixed line, `<!-- end of tasks -->`, after a blank line. `workq publish` writes new boxes and new sections above it, and adds the line if it is missing. `workq init` creates the file with it, `workq tidy` and `workq sprint close` keep it, and it never counts as part of a task. `workq review` and `workq watch` say plainly when a submitted pull request conflicts with its target and that GitHub does not run checks on it until that is solved. This repo's `TASKS.md` gets the line too. Tests really merge, with `--no-ff`, a branch that checks the last box with a target to which a box, and in another test a section, was published meanwhile, and also cover a task with a `Needs:` line and a file without the fixed line.",
+  "base": "6832cc5e3b22b893f1245672de706ce7db184c80",
+  "worker": "pi-jmasseo-2",
+  "attempt": "at-b8a7f01a",
+  "branch": "workq/wq-fdf21aed/at-b8a7f01a",
+  "expires_at": "2026-12-31T12:25:44Z",
+  "deadline": "2026-12-31T15:25:44Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/lead-and-save",
+  "worker_version": "0.2.0+3f8ef90",
+  "version_attempt": "at-b8a7f01a"
+}
