@@ -1,0 +1,19 @@
+{
+  "task": "wq-81ff246d",
+  "state": "claimed",
+  "heading": [
+    "Settings"
+  ],
+  "text": "(settings) Let a repo say in one file how workq and its agents should behave there. `.workq/settings.toml` on the default branch holds the settings, and `workq settings` shows which ones apply and where each comes from, and changes nothing. `--json` prints the same. It reads the file from the default branch on the remote, never from the working copy or `work-queue`, because a change there needs no pull request. Without the file, every setting has its default. The first section is `[chat]`: `enabled` (default false), `use` (only `\"announce\"` for now), `protocol`, `server`, `port` and `channel`. Chat needs two yeses: the repo's, and the operator's in `workq/settings.toml` under `$XDG_CONFIG_HOME` or `~/.config`, which can also give the server and port if the repo leaves them out. The output says plainly whether an agent started here may use chat, and if not, whose yes is missing. An unknown section or key gives a warning, so that an older workq still works with a newer file. A value of the wrong type, or a file that is not valid TOML, is an error that names the file and the key, and chat then counts as off. Settings are not for secrets: a key whose name looks like a password or token is refused with an explanation, without printing its value. This task sends nothing to any chat. `docs/BOOTSTRAP.md` and `docs/LEAD.md` tell agents to follow what `workq settings` says about chat, this repo gets a settings file that allows announcements and leaves out the server, and the quick start describes the file. Tests cover each of these cases.",
+  "base": "74cb900aabf9a6e0f97649ebb53e1771a9c8ea23",
+  "worker": "pi-jmasseo",
+  "attempt": "at-ff18d5b5",
+  "branch": "workq/wq-81ff246d/at-ff18d5b5",
+  "expires_at": "2026-12-31T11:45:02Z",
+  "deadline": "2026-12-31T14:45:02Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/lead-and-save",
+  "worker_version": "0.2.0+3f8ef90",
+  "version_attempt": "at-ff18d5b5"
+}
