@@ -265,7 +265,8 @@ thing = 1
         self.assertEqual((code, err), (0, ""))
         self.assertFalse(data["chat"]["main"]["allowed"])
         self.assertEqual(data["chat"]["main"]["missing_yes"], [])
-        missing = {item["setting"]: item["files"] for item in data["chat"]["main"]["missing_settings"]}
+        missing = {item["setting"]: item["files"]
+                   for item in data["chat"]["main"]["missing_settings"]}
         self.assertEqual(set(missing), {"server", "channel"})
         repo_file = ".workq/settings.toml on trunk"
         self.assertEqual(missing["server"], [repo_file, str(path)])
