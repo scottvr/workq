@@ -29,7 +29,7 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] `workq start --worker ID [TASK]` claims a task, or resumes the one that this worker holds, by the same rules as `workq claim`, and creates the checkout on the attempt's branch at the claimed base, or at the branch's saved work if it has any.
   - [x] It prints the folder, and run again it finds the same checkout and changes nothing in it, whatever is uncommitted there.
   - [x] If the checkout cannot be made, the claim stays, the message says so, and running the command again carries on.
-  - [ ] It never writes outside `.workers/`, and refuses a folder there that belongs to another attempt.
+  - [x] It never writes outside `.workers/`, and refuses a folder there that belongs to another attempt.
   - [ ] `docs/BOOTSTRAP.md` uses it and keeps the way without the CLI. Tests cover each point, also on Windows, and `CHANGELOG.md` has a line about it.
 
 - [ ] (summary-speed) Make `workq summary` answer in a few seconds.
