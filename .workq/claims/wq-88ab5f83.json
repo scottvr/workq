@@ -1,6 +1,6 @@
 {
   "task": "wq-88ab5f83",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Commands"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-88ab5f83/at-8dbb068d",
   "expires_at": "2026-12-31T10:06:20Z",
   "deadline": "2026-12-31T13:06:20Z",
-  "pr": null,
+  "pr": 137,
   "reason": null,
   "target": "sprint/lead-and-save",
   "worker_version": "0.2.0+3f8ef90",
