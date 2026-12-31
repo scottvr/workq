@@ -1,0 +1,19 @@
+{
+  "task": "wq-09206850",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "(review-short) Let `workq review --test` show whether the tests passed before it shows their output. Why: it prints the whole test log in the middle of the facts, so a lead has to search for them. A lead in a trial reported this. Not part of this: which tests to run, and what `workq merge --test` does. Done when: - [ ] The review says on one line whether the command passed, with its exit status and how long it took. - [ ] If it passed, at most the last 5 lines of its output follow, and if it failed, the last 40. A line says how much was left out and in which file the whole output is. - [ ] That file is outside the checkout, and `--json` still has the whole output. - [ ] Output with control characters, very long lines or no line break at all is shown safely, and tests cover this, a pass and a failure. - [ ] The help and `CHANGELOG.md` describe it.",
+  "base": "21c00912845e92ae712c97f89aa6d2e9fcdcb202",
+  "worker": "jmasseo-1",
+  "attempt": "at-c98d3019",
+  "branch": "workq/wq-09206850/at-c98d3019",
+  "expires_at": "2026-12-31T17:29:34Z",
+  "deadline": "2026-12-31T20:29:34Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.4.0",
+  "worker_version": "0.3.0+b468a2a",
+  "version_attempt": "at-c98d3019"
+}
