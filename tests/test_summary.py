@@ -34,7 +34,8 @@ else:
     permissions = {{}}
 
 def connection(items):
-    return {{"nodes": items, "pageInfo": {{"hasNextPage": False}}}}
+    more = len(items) > 50
+    return {{"nodes": items[:50], "pageInfo": {{"hasNextPage": more}}}}
 
 def history(number):
     raw = pulls.get(str(number), {{}})
@@ -57,13 +58,17 @@ def history(number):
     commits = [{{"commit": {{"committedDate": item if isinstance(item, str)
                               else item["committedDate"]}}}}
                for item in raw.get("commits", [])]
+    merged_by = raw["mergedBy"] if "mergedBy" in raw else "merger"
     return {{"number": int(number), "author": {{"login": raw.get("author", "author")}},
             "body": raw.get("body", ""), "mergedAt": raw.get("mergedAt"),
+            "mergedBy": {{"login": merged_by}} if merged_by else None,
             "comments": connection(comments), "reviews": connection(reviews),
             "commits": connection(commits)}}
 
-if args[:2] == ["api", "graphql"] and "--input" in args:
-    query = json.load(sys.stdin)["query"]
+if args[:2] == ["api", "graphql"]:
+    query = next((arg[len("query="):] for arg in args if arg.startswith("query=")), None)
+    if query is None:
+        sys.exit("missing query")
     repository = {{}}
     for alias, number in re.findall(r"(pr_(\\d+)): pullRequest", query):
         repository[alias] = history(number)
@@ -72,6 +77,8 @@ elif (args[:1] == ["api"] and "/collaborators/" in args[1]
       and args[1].endswith("/permission")):
     login = args[1].split("/collaborators/")[1].split("/")[0]
     allowed = permissions.get(login, False)
+    if allowed == "not-a-user":
+        sys.exit(f"gh: {{login}} is not a user (HTTP 404)")
     print(json.dumps({{"permission": "write" if allowed else "read"}}))
 else:
     sys.exit("unexpected gh call: " + repr(args))
@@ -266,7 +273,8 @@ class SummaryTest(test_choosing.ChoosingTest):
         report = "Task: wq-0000000a\nAttempt: at-0000000a\nPR: https://example.test/pull/1"
         self.set_pulls({
             "1": {  # Approval without a later commit is not a round.
-                "author": "alice", "mergedAt": "2026-01-10T12:00:00Z",
+                "author": "alice", "mergedBy": "maintainer",
+                "mergedAt": "2026-01-10T12:00:00Z",
                 "commits": ["2026-01-10T09:00:00Z"],
                 "reviews": [{"author": "bob", "state": "APPROVED",
                              "submittedAt": "2026-01-10T11:00:00Z"}],
@@ -274,7 +282,8 @@ class SummaryTest(test_choosing.ChoosingTest):
                               "body": report}],
             },
             "2": {  # One round; a non-writer's feedback is ignored.
-                "author": "alice", "mergedAt": "2026-01-10T12:00:00Z",
+                "author": "alice", "mergedBy": "maintainer",
+                "mergedAt": "2026-01-10T12:00:00Z",
                 "commits": ["2026-01-10T09:00:00Z", "2026-01-10T10:30:00Z"],
                 "reviews": [{"author": "bob", "state": "CHANGES_REQUESTED",
                              "submittedAt": "2026-01-10T10:00:00Z"}],
@@ -282,7 +291,8 @@ class SummaryTest(test_choosing.ChoosingTest):
                               "body": "Just passing by."}],
             },
             "3": {  # Two rounds; inline comments belong to their review.
-                "author": "alice", "mergedAt": "2026-01-10T12:00:00Z",
+                "author": "alice", "mergedBy": "maintainer",
+                "mergedAt": "2026-01-10T12:00:00Z",
                 "commits": ["2026-01-10T09:00:00Z", "2026-01-10T10:00:00Z",
                             "2026-01-10T11:00:00Z"],
                 "comments": [{"author": "bob", "createdAt": "2026-01-10T09:30:00Z",
@@ -314,22 +324,22 @@ class SummaryTest(test_choosing.ChoosingTest):
             ("trunk", "wq-0000000b", 2, "2026-01-10", "alice", "Two."),
             ("trunk", "wq-0000000c", 3, "2026-01-10", "bob", "Three."))
         self.set_pulls({
-            "1": {  # Feedback from the author's login makes the rounds unknown.
-                "author": "alice", "mergedAt": "2026-01-10T12:00:00Z",
-                "commits": ["2026-01-10T10:30:00Z"],
-                "comments": [{"author": "alice", "createdAt": "2026-01-10T10:00:00Z",
-                              "body": "Please change this."}],
+            "1": {  # The author's login merged it, so the rounds are unknown.
+                "author": "alice", "mergedBy": "alice",
+                "mergedAt": "2026-01-10T12:00:00Z",
             },
-            "2": {  # Known one-round task; median uses this and leaves task 1 out.
-                "author": "alice", "mergedAt": "2026-01-10T12:00:00Z",
+            "2": {  # Known one-round task; author's own comments are ignored.
+                "author": "alice", "mergedBy": "maintainer",
+                "mergedAt": "2026-01-10T12:00:00Z",
                 "commits": ["2026-01-10T10:30:00Z"],
                 "reviews": [{"author": "bob", "state": "CHANGES_REQUESTED",
                              "submittedAt": "2026-01-10T10:00:00Z"}],
+                "comments": [{"author": "alice", "createdAt": "2026-01-10T10:05:00Z",
+                              "body": "Fixed shortly."}],
             },
-            "3": {  # Only unknown tasks: never counted as zero or part of median.
-                "author": "bob", "mergedAt": "2026-01-10T12:00:00Z",
-                "comments": [{"author": "bob", "createdAt": "2026-01-10T10:00:00Z",
-                              "body": "Self note after review."}],
+            "3": {  # Missing mergedBy is unknown, never counted as zero.
+                "author": "bob", "mergedBy": None,
+                "mergedAt": "2026-01-10T12:00:00Z",
             },
         }, permissions={"bob": True})
         code, out, err = self.summary("--json")
@@ -347,20 +357,104 @@ class SummaryTest(test_choosing.ChoosingTest):
         bob = next(line for line in out.splitlines() if line.startswith("bob"))
         self.assertIn("unknown", bob)
 
+    def test_several_comments_before_one_commit_are_one_round(self):
+        self.tasks("- [ ] One.")
+        self.completed(("trunk", "wq-0000000a", 1, "2026-01-10", "alice", "One."))
+        self.set_pulls({
+            "1": {
+                "author": "alice", "mergedBy": "maintainer",
+                "mergedAt": "2026-01-10T12:00:00Z",
+                "comments": [
+                    {"author": "bob", "createdAt": "2026-01-10T10:00:00Z", "body": "One."},
+                    {"author": "bob", "createdAt": "2026-01-10T10:01:00Z", "body": "Two."},
+                ],
+                "commits": ["2026-01-10T10:05:00Z"],
+            },
+        }, permissions={"bob": True})
+        code, out, err = self.summary("--json")
+        self.assertEqual((code, err), (0, ""))
+        row = json.loads(out)["groups"][0]
+        self.assertEqual(row["median_review_rounds"], 1)
+        self.assertEqual(row["accepted_without_changes"], 0)
+
+    def test_non_user_comment_is_ignored_not_an_error(self):
+        self.tasks("- [ ] One.", "- [ ] Two.")
+        self.completed(("trunk", "wq-0000000a", 1, "2026-01-10", "alice", "One."),
+                       ("trunk", "wq-0000000b", 2, "2026-01-10", "carol", "Two."))
+        self.set_pulls({
+            "1": {
+                "author": "alice", "mergedBy": "maintainer",
+                "mergedAt": "2026-01-10T12:00:00Z",
+                "comments": [{"author": "github-actions",
+                              "createdAt": "2026-01-10T10:00:00Z", "body": "Bot note."}],
+                "commits": ["2026-01-10T10:05:00Z"],
+            },
+            "2": {
+                "author": "carol", "mergedBy": "maintainer",
+                "mergedAt": "2026-01-10T12:00:00Z",
+                "reviews": [{"author": "dave", "state": "CHANGES_REQUESTED",
+                             "submittedAt": "2026-01-10T10:00:00Z"}],
+                "commits": ["2026-01-10T10:05:00Z"],
+            },
+        }, permissions={"github-actions": "not-a-user", "dave": True})
+        code, out, err = self.summary("--json")
+        self.assertEqual((code, err), (0, ""))
+        rows = {row["worker"]: row for row in json.loads(out)["groups"]}
+        self.assertEqual((rows["alice"]["accepted_without_changes"],
+                          rows["alice"]["median_review_rounds"],
+                          rows["alice"]["review_rounds_unknown"]), (1, 0, 0))
+        self.assertEqual((rows["carol"]["accepted_without_changes"],
+                          rows["carol"]["median_review_rounds"],
+                          rows["carol"]["review_rounds_unknown"]), (0, 1, 0))
+
+    def test_a_long_history_marks_only_that_pull_request_unknown(self):
+        self.tasks("- [ ] One.", "- [ ] Two.")
+        self.completed(("trunk", "wq-0000000a", 1, "2026-01-10", "alice", "One."),
+                       ("trunk", "wq-0000000b", 2, "2026-01-10", "bob", "Two."))
+        comments = [{"author": "bob", "createdAt": f"2026-01-10T10:{index:02d}:00Z",
+                     "body": f"Comment {index}."} for index in range(51)]
+        self.set_pulls({
+            "1": {
+                "author": "alice", "mergedBy": "maintainer",
+                "body": "Model: model-a\n",
+                "mergedAt": "2026-01-10T12:00:00Z",
+                "comments": comments,
+                "commits": ["2026-01-10T11:00:00Z"],
+            },
+            "2": {
+                "author": "bob", "mergedBy": "maintainer",
+                "body": "Model: model-b\n",
+                "mergedAt": "2026-01-10T12:00:00Z",
+                "reviews": [{"author": "dave", "state": "CHANGES_REQUESTED",
+                             "submittedAt": "2026-01-10T10:00:00Z"}],
+                "commits": ["2026-01-10T10:05:00Z"],
+            },
+        }, permissions={"dave": True})
+        code, out, err = self.summary("--by", "model", "--json")
+        self.assertEqual((code, err), (0, ""))
+        data = json.loads(out)
+        self.assertIsNone(data["github_error"])
+        rows = {row["model"]: row for row in data["groups"]}
+        self.assertEqual((rows["model-a"]["accepted_without_changes"],
+                          rows["model-a"]["median_review_rounds"],
+                          rows["model-a"]["review_rounds_unknown"]), (0, None, 1))
+        self.assertEqual((rows["model-b"]["accepted_without_changes"],
+                          rows["model-b"]["median_review_rounds"],
+                          rows["model-b"]["review_rounds_unknown"]), (0, 1, 0))
+
     def test_by_model_has_the_new_numbers(self):
         self.tasks("- [ ] One.", "- [ ] Two.")
         self.completed(("trunk", "wq-0000000a", 1, "2026-01-10", "alice", "One."),
                        ("trunk", "wq-0000000b", 2, "2026-01-10", "bob", "Two."))
         self.set_pulls({
-            "1": {"author": "alice", "body": "Model: model-a\n",
+            "1": {"author": "alice", "mergedBy": "maintainer",
+                  "body": "Model: model-a\n",
                   "mergedAt": "2026-01-10T12:00:00Z",
                   "commits": ["2026-01-10T10:30:00Z"],
                   "reviews": [{"author": "bob", "state": "CHANGES_REQUESTED",
                                "submittedAt": "2026-01-10T10:00:00Z"}]},
-            "2": {"author": "bob", "body": "Model: model-b\n",
-                  "mergedAt": "2026-01-10T12:00:00Z",
-                  "comments": [{"author": "bob", "createdAt": "2026-01-10T10:00:00Z",
-                                "body": "Self note."}]},
+            "2": {"author": "bob", "mergedBy": None, "body": "Model: model-b\n",
+                  "mergedAt": "2026-01-10T12:00:00Z"},
         }, permissions={"bob": True})
         code, out, err = self.summary("--by", "model", "--json")
         self.assertEqual((code, err), (0, ""))
@@ -386,8 +480,9 @@ class SummaryTest(test_choosing.ChoosingTest):
         self.assertEqual(row["review_rounds_unknown"], 0)
         calls = self.gh_calls()
         self.assertEqual(len(calls), 11)  # 201 pull requests in batches of 20
-        self.assertTrue(all(call[:2] == ["api", "graphql"] and "--input" in call
-                            for call in calls))
+        self.assertTrue(all(call[:2] == ["api", "graphql"] for call in calls))
+        self.assertIn("owner={owner}", calls[0])
+        self.assertIn("name={repo}", calls[0])
 
     def test_help_says_costs_are_left_out(self):
         out = io.StringIO()

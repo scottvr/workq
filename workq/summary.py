@@ -178,37 +178,36 @@ def _review_stats(completed, pulls, histories):
 
 
 def _round_count(history, pulls, allowed):
+    if (not history.complete or history.merged_by is None
+            or history.merged_by == history.author):
+        return None
     author = history.author
-    unknown = False
     feedback_times = []
     for item in history.feedback:
-        if item.author == author and item.kind == "comment" and _is_report(item.body):
-            continue
         if item.author == author:
-            unknown = True
             continue
         if item.author not in allowed:
             allowed[item.author] = pulls.may_write(item.author)
         if allowed[item.author]:
             feedback_times.append(item.time)
-    if unknown:
-        return None
     commits = list(history.commits)
     if history.merged_at is not None:
         commits = [commit for commit in commits if commit <= history.merged_at]
     elif feedback_times and commits:
         return None
+    feedback_times.sort()
+    commits.sort()
     rounds = 0
-    for when in feedback_times:
-        if any(when < commit for commit in commits):
+    index = 0
+    pending = False
+    for commit in commits:
+        while index < len(feedback_times) and feedback_times[index] < commit:
+            pending = True
+            index += 1
+        if pending:
             rounds += 1
+            pending = False
     return rounds
-
-
-def _is_report(body):
-    lines = {line.strip() for line in (body or "").splitlines()}
-    return (any(re.fullmatch(r"Task: wq-[0-9a-f]{8}", line) for line in lines)
-            and any(re.fullmatch(r"Attempt: at-[0-9a-f]{8}", line) for line in lines))
 
 
 def _add_rounds(row, rounds):

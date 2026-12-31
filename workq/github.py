@@ -86,6 +86,8 @@ class PullRequestHistory:
     merged_at: datetime | None
     feedback: tuple
     commits: tuple
+    merged_by: str | None = None
+    complete: bool = True
 
 
 @dataclass(frozen=True)
@@ -287,7 +289,12 @@ class PullRequests:
     def may_write(self, user):
         """Whether `user` may write to the repo. Raises GitHubError if GitHub does not say."""
         path = f"repos/{{owner}}/{{repo}}/collaborators/{quote(user, safe='')}/permission"
-        data = _api(path, env={**os.environ, "GH_REPO": self._url()})
+        try:
+            data = _api(path, env={**os.environ, "GH_REPO": self._url()})
+        except GitHubError as error:
+            if "not a user" in str(error).lower():
+                return False  # a bot or deleted account is not a reviewer
+            raise
         permission = data.get("permission")
         if not isinstance(permission, str):
             raise GitHubError(f"GitHub does not say what {user} may do")
@@ -348,14 +355,12 @@ class PullRequests:
         wanted = sorted(set(numbers))
         if not wanted:
             return {}
-        owner, name = _slug(self._url())
         found = {}
         for start in range(0, len(wanted), batch):
             chunk = wanted[start:start + batch]
             query = _history_query(chunk)
-            payload = {"query": query, "variables": {"owner": owner, "name": name}}
-            output = _run("gh", "api", "graphql", "--method", "POST", "--input", "-",
-                          input=json.dumps(payload))
+            output = _run("gh", "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
+                          "-f", f"query={query}")
             try:
                 data = json.loads(output)
             except ValueError as error:
@@ -623,11 +628,6 @@ def _time(text):
     return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
-def _slug(url):
-    match = re.search(r"github\.com[/:]([^/]+)/([^/]+?)(?:\.git)?/?$", url)
-    return (match.group(1), match.group(2)) if match else ("owner", "repo")
-
-
 def _history_query(numbers):
     parts = []
     for number in numbers:
@@ -636,6 +636,7 @@ def _history_query(numbers):
       author {{ login }}
       body
       mergedAt
+      mergedBy {{ login }}
       comments(first: 50) {{
         nodes {{ author {{ login }} createdAt body }}
         pageInfo {{ hasNextPage }}
@@ -669,42 +670,53 @@ def _history_query(numbers):
 def _nodes(connection, what):
     if not isinstance(connection, dict):
         raise TypeError(f"{what} is not a connection")
-    if (connection.get("pageInfo") or {}).get("hasNextPage"):
-        raise ValueError(f"{what} has more than we read")
+    complete = not bool((connection.get("pageInfo") or {}).get("hasNextPage"))
     nodes = connection.get("nodes")
     if not isinstance(nodes, list):
         raise TypeError(f"{what} is not a list")
-    return nodes
+    return nodes, complete
 
 
 def _history(number, node):
     comments = node.get("comments") or {}
     reviews = node.get("reviews") or {}
     commits = node.get("commits") or {}
+    complete = True
     feedback = []
-    for comment in _nodes(comments, "comments"):
+    comment_nodes, ok = _nodes(comments, "comments")
+    complete &= ok
+    for comment in comment_nodes:
         feedback.append(HistoryFeedback(
             "comment", _login(comment), _time(comment["createdAt"]),
             str(comment.get("body") or "")))
-    for review in _nodes(reviews, "reviews"):
+    review_nodes, ok = _nodes(reviews, "reviews")
+    complete &= ok
+    for review in review_nodes:
         submitted = review.get("submittedAt")
         if not submitted:
             continue
         times = [_time(submitted)]
-        for comment in _nodes(review.get("comments") or {}, "review comments"):
+        inline_nodes, ok = _nodes(review.get("comments") or {}, "review comments")
+        complete &= ok
+        for comment in inline_nodes:
             times.append(_time(comment["createdAt"]))
         feedback.append(HistoryFeedback(
             "review", _login(review), max(times), str(review.get("body") or "")))
+    commit_nodes, ok = _nodes(commits, "commits")
+    complete &= ok
     commit_times = []
-    for item in _nodes(commits, "commits"):
+    for item in commit_nodes:
         commit = item["commit"]
         commit_times.append(_time(commit["committedDate"]))
     merged = node.get("mergedAt")
+    merged_by = node.get("mergedBy")
+    merged_by_login = (merged_by or {}).get("login") if isinstance(merged_by, dict) else None
     body = node.get("body")
     return PullRequestHistory(
         number, _login(node), body if isinstance(body, str) else "",
         _time(merged) if isinstance(merged, str) and merged else None,
-        tuple(feedback), tuple(sorted(commit_times)))
+        tuple(feedback), tuple(sorted(commit_times)),
+        str(merged_by_login) if merged_by_login else None, complete)
 
 
 def _url(repo, remote):
