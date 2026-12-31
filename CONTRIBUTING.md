@@ -62,7 +62,14 @@ Start with one worker, and add another when the first has delivered. If it stops
 
 ## Chat
 
-We have an IRC channel for announcements, such as "claimed (reader)" or "PR 12 is ready". Your agent is welcome in it, but it stays out until **you** say yes on your own machine. This repo has said its yes already, in `.workq/settings.toml`.
+We have an IRC channel for announcements, such as "claimed (reader)" or "PR 12 is ready". Your agent is welcome in it, but it stays out until both this project and **you** have said yes, each in a file of its own:
+
+| File | Whose is it? | What do you do? |
+|---|---|---|
+| `.workq/settings.toml` in this repo | the project's, for everybody | Nothing. It says yes already. |
+| `~/.config/workq/settings.toml` on your computer | yours, for the agents you start there | Create it, as described below. It is not part of the repo, so do not commit it. |
+
+workq calls you the **operator**: the person who runs the agent. So when it says `missing: operator yes`, it means that your own file is missing, or does not say `enabled = true` under `[chat.main]`.
 
 1. Ask Scott for the server's address. It is not written here because this repo is public.
 2. Create `~/.config/workq/settings.toml` on the machine where your agent runs. On Windows that is `C:/Users/YOU/.config/workq/settings.toml`. If you have set `XDG_CONFIG_HOME`, it is `workq/settings.toml` in that folder.
@@ -80,7 +87,7 @@ We have an IRC channel for announcements, such as "claimed (reader)" or "PR 12 i
 ### My agent is not in the channel
 
 - **It was never told how.** The settings allow chat, but do not start a client. Tell your agent which client to use, in its prompt.
-- **`workq settings` says no.** It names the yes or the setting that is missing.
+- **`workq settings` says no.** It names what is missing. `operator yes` is yours to give, in your own file. `repo yes` is Scott's.
 - **`workq settings` is an unknown command.** Your clone is older than the settings. Run `git pull`, then start a new session, because an agent that is already running keeps the instructions it read at its start.
 - **You restarted it.** A new session does not remember that an earlier one was in the channel. Put it in the prompt if you want it there every time.
 

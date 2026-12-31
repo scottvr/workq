@@ -78,7 +78,12 @@ channel = "#project"    # default unset
 
 Each chat is a table with a name of your choice, a word or a number, such as `[chat.main]` or `[chat.2]`. For a second chat, add a second table.
 
-**Each chat needs two yeses:** `enabled = true` in this repo's file, and in a table with the same name in the operator's own `workq/settings.toml` under `$XDG_CONFIG_HOME` or `~/.config`:
+**Each chat needs two yeses:** one from the project and one from each operator, the person who runs an agent.
+
+- **The project's file** is the one above, in the repo. Its owner looks after it, and it counts as it is on the default branch, usually `main`.
+- **The operator's file** is `~/.config/workq/settings.toml` on the computer where the agent runs, or `workq/settings.toml` under `$XDG_CONFIG_HOME` if that is set. Every contributor writes their own, and it is never committed.
+
+Both say `enabled = true`, in a table with the same name. This is the operator's file:
 
 ```toml
 [chat.main]
