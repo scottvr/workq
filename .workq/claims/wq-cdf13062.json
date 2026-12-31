@@ -1,6 +1,6 @@
 {
   "task": "wq-cdf13062",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Commands"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-cdf13062/at-f7a7efe5",
   "expires_at": "2026-12-31T17:51:08Z",
   "deadline": "2026-12-31T20:51:08Z",
-  "pr": null,
+  "pr": 176,
   "reason": null,
   "target": "sprint/toward-0.4.0",
   "worker_version": "0.3.0+b468a2a",
