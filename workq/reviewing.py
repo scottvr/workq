@@ -1,8 +1,10 @@
 """Gather what a maintainer needs to judge a pull request, without changing anything."""
+import locale
 import os
 import re
 import subprocess
 import tempfile
+import time
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -12,6 +14,10 @@ from workq.github import CheckResult, GitHubError, PullRequests
 from workq.tasks import matching, parse_tasks
 
 _TASK_ID = re.compile(r"wq-[0-9a-f]{8}")
+# How much of a test's output the report shows: the last lines, each cut to a length.
+_PASSED_LINES = 5
+_FAILED_LINES = 40
+_LINE_CHARACTERS = 500
 
 
 class ReviewError(ClaimsError):
@@ -32,9 +38,12 @@ class TestRun:
     command: str
     exit_code: int | None
     output: str
+    seconds: float | None = None
+    log: str | None = None  # the file that has the whole output
 
     def to_data(self):
-        return {"command": self.command, "exit_code": self.exit_code, "output": self.output}
+        return {"command": self.command, "exit_code": self.exit_code, "output": self.output,
+                "seconds": self.seconds, "log": self.log}
 
 
 @dataclass
@@ -284,15 +293,24 @@ def _inspect_git(repo, result, claim, want_diff, test_command, fork=False):
 
         if test_command is not None:
             if info["merge"].clean:
-                run = subprocess.run(test_command, shell=True, cwd=directory,
-                                     stdin=subprocess.DEVNULL, capture_output=True,
-                                     text=True, errors="replace")
-                output = (run.stdout or "") + (run.stderr or "")
-                info["test"] = TestRun(test_command, run.returncode, output)
+                info["test"] = _run_test(test_command, directory)
             else:
                 info["test"] = TestRun(
                     test_command, None, "not run: the pull request does not merge cleanly")
     return info
+
+
+def _run_test(command, directory):
+    """Run `command` in `directory` and keep its whole output in a file outside the checkout."""
+    descriptor, log = tempfile.mkstemp(prefix="workq-review-test-", suffix=".log")
+    with os.fdopen(descriptor, "wb") as file:
+        started = time.monotonic()
+        code = subprocess.run(command, shell=True, cwd=directory, stdin=subprocess.DEVNULL,
+                              stdout=file, stderr=subprocess.STDOUT).returncode
+        seconds = round(time.monotonic() - started, 1)
+    with open(log, encoding=locale.getpreferredencoding(False), errors="replace") as file:
+        output = file.read()
+    return TestRun(command, code, output, seconds, log)
 
 
 def _fetch_review(directory, remote, branch, target, number, fork):
@@ -450,9 +468,7 @@ def format_review(result):
         if result.test.exit_code is None:
             lines.append(f"Test: {result.test.command} — {result.test.output}")
         else:
-            lines.append(f"Test: {result.test.command} — exit {result.test.exit_code}")
-            if result.test.output.strip():
-                lines += [f"  {line}" for line in result.test.output.splitlines()]
+            lines += _test_lines(result.test)
     if result.diff is not None:
         lines.append("Diff:")
         lines.append(result.diff.rstrip("\n"))
@@ -460,3 +476,32 @@ def format_review(result):
         lines.append("Could not read:")
         lines += [f"  {error}" for error in result.errors]
     return "\n".join(lines)
+
+
+def _test_lines(test):
+    """Return whether the test passed, on one line, and then the end of its output."""
+    verdict = "passed" if test.exit_code == 0 else "FAILED"
+    lines = [f"Test: {test.command} — {verdict}, exit {test.exit_code}, in {test.seconds}s"]
+    # Only "\n" ends a line here: any other break is a control character, and is shown as one.
+    output = test.output.removesuffix("\n").split("\n") if test.output else []
+    keep = _PASSED_LINES if test.exit_code == 0 else _FAILED_LINES
+    shown, cut = [], 0
+    for line in output[-keep:]:
+        cut += max(0, len(line) - _LINE_CHARACTERS)
+        end = " [cut]" if len(line) > _LINE_CHARACTERS else ""
+        shown.append(f"  {_visible(line[:_LINE_CHARACTERS])}{end}")
+    left_out = []
+    if len(output) > keep:
+        left_out.append(f"{len(output) - keep} earlier lines")
+    if cut:
+        left_out.append(f"{cut} characters of long lines")
+    what = f"left out {' and '.join(left_out)}" if left_out else "nothing left out"
+    if not output:
+        what = "no output"
+    return [*lines, f"  ({what}; the whole output is in {test.log})", *shown]
+
+
+def _visible(text):
+    """Return `text` with each control or invisible character written out, except tabs."""
+    return "".join(character if character.isprintable() or character == "\t"
+                   else character.encode("unicode_escape").decode("ascii") for character in text)
