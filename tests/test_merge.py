@@ -113,6 +113,9 @@ class MergeTest(test_submitting.SubmittingTest):
             before_submit()
         code, out, err = self.submit()
         self.assertEqual(code, 0, err)
+        return self.finish_pull(checks)
+
+    def finish_pull(self, checks=None):
         pulls = self.on_github()
         pull = pulls[0]
         pull["headRefOid"] = git(self.remote, "rev-parse", self.claim.branch)
@@ -122,6 +125,12 @@ class MergeTest(test_submitting.SubmittingTest):
             [PASSING_CHECK] if checks is None else checks)
         self.save_pulls(pulls)
         return pull
+
+    def push_head(self, pull):
+        git(self.repo, "push", "--quiet", "origin", f"HEAD:{self.claim.branch}")
+        pull["headRefOid"] = git(self.remote, "rev-parse", self.claim.branch)
+        self.save_pulls([pull])
+        return pull["headRefOid"]
 
     def merge(self, number, commit, *options):
         return self.workq("merge", str(number), "--commit", commit, *options)
@@ -243,6 +252,68 @@ class MergeTest(test_submitting.SubmittingTest):
         command = (f'"{sys.executable}" "{script}" "{self.remote}" '
                    f'"refs/heads/{self.claim.branch}" "{alt}"')
         self.assert_refused(1, commit, "head moved during the run", "--test", command)
+
+
+    def test_a_pull_request_branch_must_match_the_claim(self):
+        pull = self.ready()
+        self.save_pulls([{**pull, "headRefName": "another-branch"}])
+        self.assert_refused(1, pull["headRefOid"], "not the claim's branch")
+
+    def test_a_pull_request_target_must_match_the_claim(self):
+        pull = self.ready()
+        self.save_pulls([{**pull, "baseRefName": "another-target"}])
+        self.assert_refused(1, pull["headRefOid"], "not the claim's target")
+
+    def test_a_fork_pull_request_is_refused(self):
+        pull = self.ready()
+        self.save_pulls([{**pull, "isCrossRepository": True}])
+        self.assert_refused(1, pull["headRefOid"], "from a fork")
+
+    def test_unknown_target_movement_needs_a_test(self):
+        pull = self.ready(checks=[{
+            "__typename": "CheckRun", "name": "tests", "status": "COMPLETED",
+            "conclusion": "SUCCESS",
+        }])
+        commit = pull["headRefOid"]
+        self.assert_refused(1, commit, "cannot tell whether target")
+        code, _, err = self.merge(1, commit, "--test", "git grep -q work parser.py")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.on_github()[0]["state"], "MERGED")
+
+    def test_an_unchecked_task_box_is_refused(self):
+        pull = self.ready()
+        path = self.repo / "TASKS.md"
+        old = f"- [x] {test_submitting.TEXT} <!-- workq:{self.claim.task} -->"
+        new = f"- [ ] {test_submitting.TEXT} <!-- workq:{self.claim.task} -->"
+        text = path.read_text()
+        self.assertIn(old, text)
+        path.write_text(text.replace(old, new, 1), newline="\n")
+        git(self.repo, "add", "TASKS.md")
+        git(self.repo, "commit", "--quiet", "-m", "Leave the box open")
+        commit = self.push_head(pull)
+        err = self.assert_refused(1, commit, "unchecked")
+        self.assertIn("line 3", err)
+
+    def test_an_unchecked_step_is_refused(self):
+        self.claim = self.start(
+            text="Parse files. - [ ] Read it.",
+            box="- [ ] Parse files. <!-- workq:wq-0000000a -->\n  - [ ] Read it.")
+        path = self.repo / "TASKS.md"
+        path.write_text(path.read_text().replace("- [ ] Read it.", "- [x] Read it."),
+                        newline="\n")
+        git(self.repo, "add", "TASKS.md")
+        git(self.repo, "commit", "--quiet", "-m", "Check the step")
+        code, _, err = self.submit()
+        self.assertEqual(code, 0, err)
+        pull = self.finish_pull()
+        path.write_text(path.read_text().replace("- [x] Read it.", "- [ ] Read it."),
+                        newline="\n")
+        git(self.repo, "add", "TASKS.md")
+        git(self.repo, "commit", "--quiet", "-m", "Leave the step open")
+        commit = self.push_head(pull)
+        err = self.assert_refused(1, commit, "unchecked")
+        self.assertIn("line 4", err)
+        self.assertIn("Read it.", err)
 
     def test_help_says_that_test_runs_the_pull_request(self):
         result = subprocess.run(

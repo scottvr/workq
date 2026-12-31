@@ -7,11 +7,11 @@ from pathlib import Path
 from workq import reviewing
 from workq import tasks as tasklib
 from workq.claims import ClaimsError
-from workq.github import CheckResult, GitHubError
-from workq.tasks import matching
+from workq.github import GitHubError
+from workq.tasks import matching, shorten
+from workq.watching import _PENDING
 
 TASKS = "TASKS.md"
-_PENDING = {"", "PENDING", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED", "EXPECTED", "NEW"}
 _PASSED = {"SUCCESS", "SKIPPED", "NEUTRAL"}
 
 
@@ -39,6 +39,7 @@ def merge(queue, pulls, number, commit, *, test_command=None, note=lambda messag
         raise CannotMerge(f"PR {number} is already merged")
     if pull.state != "open":
         raise CannotMerge(f"PR {number} is {pull.state}, not open")
+    _check_claim_pull(claim, pull, queue)
 
     checks = list(pulls.checks(number))
     _check_checks(checks, number)
@@ -96,9 +97,13 @@ def merge(queue, pulls, number, commit, *, test_command=None, note=lambda messag
                               f"{reviewing._clean(err or out) or 'merge failed'}")
 
         moved = reviewing._target_moved(directory, checks)
-        if moved and test_command is None:
+        if checks and moved is not False and test_command is None:
+            if moved:
+                raise CannotMerge(
+                    f"target {pull.base} has moved since the checks ran; "
+                    "run `workq merge` with --test COMMAND to test the merged result")
             raise CannotMerge(
-                f"target {pull.base} has moved since the checks ran; "
+                f"cannot tell whether target {pull.base} has moved since the checks ran; "
                 "run `workq merge` with --test COMMAND to test the merged result")
 
         if test_command is not None:
@@ -118,6 +123,19 @@ def merge(queue, pulls, number, commit, *, test_command=None, note=lambda messag
     except GitHubError as error:
         raise CannotMerge(f"GitHub refused to merge PR {number}: {error}") from error
     return pull.base
+
+
+def _check_claim_pull(claim, pull, queue):
+    if pull.fork:
+        raise CannotMerge(f"PR {pull.number} is from a fork, not the claim's branch "
+                          f"{claim.branch}")
+    if pull.branch != claim.branch:
+        raise CannotMerge(f"PR {pull.number} is from branch {pull.branch}, not the claim's "
+                          f"branch {claim.branch}")
+    target = claim.target or queue.default_branch()
+    if pull.base != target:
+        raise CannotMerge(f"PR {pull.number} goes to {pull.base}, not the claim's target "
+                          f"{target}")
 
 
 def _check_checks(checks, number):
@@ -151,14 +169,15 @@ def _tasks_problem(base_text, head_text, claim):
     if problem:
         return problem
 
-    detail = _own_problem(base_task, head_task, claim)
-    if detail is None and base_text.startswith("\ufeff") != head_text.startswith("\ufeff"):
-        detail = "its byte order mark changed"
-    if detail is None:
-        if _outside(base_text, base_box) != _outside(head_text, head_box):
-            detail = "other boxes or text changed"
-    if detail:
-        return f"{TASKS} changes more than {claim.task}'s own box, steps and ID: {detail}"
+    problem = _own_problem(base_task, head_task, claim)
+    if problem:
+        return problem
+    if base_text.startswith("\ufeff") != head_text.startswith("\ufeff"):
+        return (f"{TASKS} changes more than {claim.task}'s own box, steps and ID: "
+                "its byte order mark changed")
+    if _outside(base_text, base_box) != _outside(head_text, head_box):
+        return (f"{TASKS} changes more than {claim.task}'s own box, steps and ID: "
+                "other boxes or text changed")
     return None
 
 
@@ -175,20 +194,22 @@ def _own(entries, claim, where):
 
 def _own_problem(base, head, claim):
     if list(base.heading) != list(claim.heading) or list(head.heading) != list(claim.heading):
-        return "the task's heading changed"
+        return f"{TASKS} changes more than {claim.task}'s own box, steps and ID: its heading changed"
     if base.text != claim.text or head.text != claim.text:
-        return "the task's text or steps changed"
+        return f"{TASKS} changes more than {claim.task}'s own box, steps and ID: its text or steps changed"
     if base.id not in (None, claim.task) or head.id not in (None, claim.task):
-        return "the task's ID changed"
-    if base.checked and not head.checked:
-        return "the task's box was unchecked"
+        return f"{TASKS} changes more than {claim.task}'s own box, steps and ID: its ID changed"
+    if not head.checked:
+        return f"{TASKS} leaves the box on line {head.line} unchecked"
     if len(base.steps) != len(head.steps):
-        return "the task's steps changed"
+        return f"{TASKS} changes more than {claim.task}'s own box, steps and ID: its steps changed"
     for before, after in zip(base.steps, head.steps):
         if before.text != after.text or before.id != after.id:
-            return "the task's steps changed"
-        if before.checked and not after.checked:
-            return "a step was unchecked"
+            return (f"{TASKS} changes more than {claim.task}'s own box, steps and ID: "
+                    "its steps changed")
+        if not after.checked:
+            return (f"{TASKS} leaves the step on line {after.line} unchecked: "
+                    f"{shorten(after.text)}")
     return None
 
 
