@@ -32,11 +32,11 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] It never writes outside `.workers/`, and refuses a folder there that belongs to another attempt.
   - [x] `docs/BOOTSTRAP.md` uses it and keeps the way without the CLI. Tests cover each point, also on Windows, and `CHANGELOG.md` has a line about it.
 
-- [ ] (summary-speed) Make `workq summary` answer in a few seconds.
+- [x] (summary-speed) Make `workq summary` answer in a few seconds.
   Why: it takes about 19 seconds on this repo with 76 finished tasks, and it gets slower with every task.
   Start from: commit `6adffc3` on branch `workq/wq-09025289/at-aa14c4c0`, an earlier attempt that did nearly all of this. It was paused only because it missed a goal that was set too tight.
   Not part of this: new figures, and a cache that can give an old answer without saying so.
-  Done when:
+  Done when: <!-- workq:wq-cdf13062 -->
   - [x] The pull request says what took the time before, measured, and not guessed.
   - [x] On this repo it takes at most 60% of the time it took before, measured on the same machine, and prints the same figures.
   - [x] The number of calls to GitHub does not grow with every finished task, and a test counts them.
