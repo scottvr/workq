@@ -89,11 +89,14 @@ class Revision:
     reason: str
     requested_at: datetime
     answered: bool
+    unknown: dict = field(default_factory=dict, hash=False)
 
     def to_data(self):
-        return {"id": self.id, "reason": self.reason,
+        data = {"id": self.id, "reason": self.reason,
                 "requested_at": self.requested_at.strftime(TIME_FORMAT),
                 "answered": self.answered}
+        data.update(self.unknown)
+        return data
 
 
 @dataclass(frozen=True)
@@ -171,8 +174,10 @@ class Claim:
                 reason = revision_data["reason"]
                 requested_at = revision_data["requested_at"]
                 answered = revision_data["answered"]
+                unknown_revision = {key: value for key, value in revision_data.items()
+                                    if key not in ("id", "reason", "requested_at", "answered")}
                 revise = Revision(
-                    revision_id, reason, _parse_time(requested_at), answered)
+                    revision_id, reason, _parse_time(requested_at), answered, unknown_revision)
             except (KeyError, TypeError, ValueError) as error:
                 raise ValueError(f"bad revise request: {error}") from error
             if (not isinstance(revise.id, str) or not isinstance(revise.reason, str)
@@ -303,21 +308,31 @@ def revision_request(snapshot, pr, reason, *, now=None):
     claim = matches[0]
     if claim.state != "submitted":
         raise ClaimsError(f"PR {pr} belongs to {claim.task}, which is {claim.state}, not submitted")
-    if (claim.revise is not None and not claim.revise.answered
-            and claim.revise.reason == reason):
-        return claim
+    current = claim.revise
+    if current is not None and not current.answered:
+        if _asked(current.reason, reason):
+            return claim
+        reason = f"{current.reason}\n\n{reason}"
     revision = Revision(_new_id("rv"), reason, _utc(now), False)
     return replace(claim, revise=revision)
 
 
-def answering_revision(snapshot, task, attempt, pr, *, worker_version=None):
-    """Return the record after answering a revision request on submitted PR `pr`."""
+def _asked(pending, reason):
+    """Whether `reason` is already one of the requests in `pending`."""
+    return (pending == reason or pending.endswith("\n\n" + reason)
+            or ("\n\n" + reason + "\n\n") in pending)
+
+
+def answering_revision(snapshot, task, attempt, pr, *, revision_id=None, worker_version=None):
+    """Return the record after answering the revision request on submitted PR `pr`."""
     claim = snapshot.claims.get(task)
     if claim is None or (claim.attempt, claim.state, claim.pr) != (attempt, "submitted", pr):
         raise NotOwner(f"{task} is no longer submitted as PR {pr} by {attempt}; "
                        "its record was not changed")
     if claim.revise is None or claim.revise.answered:
         return claim
+    if revision_id is not None and claim.revise.id != revision_id:
+        return claim  # a newer request replaced the one that submit started with
     changes = {"revise": replace(claim.revise, answered=True)}
     if worker_version is not None:
         changes.update(worker_version=worker_version, version_attempt=claim.attempt)
@@ -744,10 +759,11 @@ class Queue:
         claim = revision_request(snapshot, pr, reason, now=now)
         return self._publish(snapshot, claim, f"Request changes to PR {pr} ({claim.attempt})")
 
-    def answer_revision(self, task, attempt, pr, *, worker_version=None):
+    def answer_revision(self, task, attempt, pr, *, revision_id=None, worker_version=None):
         """Mark the current revision request of a submitted attempt answered."""
         snapshot = self.load()
-        claim = answering_revision(snapshot, task, attempt, pr, worker_version=worker_version)
+        claim = answering_revision(snapshot, task, attempt, pr, revision_id=revision_id,
+                                   worker_version=worker_version)
         return self._publish(snapshot, claim,
                              f"Answer changes requested for {task} ({attempt})")
 

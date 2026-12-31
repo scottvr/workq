@@ -34,9 +34,11 @@ def submit_task(repo, task, attempt, description, *, worker_version=None, note=l
     recorded = claim and claim.attempt == attempt and claim.state == "submitted"
     if not recorded:
         claim = snapshot.held(task, attempt)
+        description = description() if callable(description) else description
+        if not description.strip():
+            raise NotReady("the pull request needs a description")
     pending = bool(recorded and claim.revise is not None and not claim.revise.answered)
-    if not description.strip() and not pending:
-        raise NotReady("the pull request needs a description")
+    pending_revision = claim.revise.id if pending else None
     pull = _existing(pulls, claim)
     if recorded and not pending:
         note(f"{task} was already submitted as PR {claim.pr}; nothing was changed")
@@ -73,8 +75,12 @@ def submit_task(repo, task, attempt, description, *, worker_version=None, note=l
         number = pulls.create(claim.branch, target, _title(claim.text),
                               _body(claim, description))
     if pending:
-        return retrying(lambda: queue.answer_revision(task, attempt, number,
-                                                      worker_version=worker_version))
+        answered = retrying(lambda: queue.answer_revision(
+            task, attempt, number, revision_id=pending_revision,
+            worker_version=worker_version))
+        if answered.revise is not None and not answered.revise.answered:
+            note("a newer change request arrived while submit was running; it is still pending")
+        return answered
     return retrying(lambda: queue.submit(task, attempt, number, worker_version=worker_version))
 
 

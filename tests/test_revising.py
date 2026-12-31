@@ -8,7 +8,7 @@ from unittest import mock
 from tests import test_choosing, test_submitting
 from tests.repos import git, link_program
 from tests.test_watching import Clock
-from workq import watching
+from workq import submitting, watching
 from workq.claims import Claim
 from workq.github import GitHubError, PullRequests
 
@@ -251,6 +251,9 @@ class RevisingTest(test_submitting.SubmittingTest):
         self.assertIn("comment response lost", err)
         self.assertEqual(len(self.comments()), 1)
         revision_id = self.record().revise.id
+        [stored] = json.loads((self.bin / "gh.json").read_text())
+        stored["comments"] = [stored["comments"][0].replace("\n", "\r\n").rstrip("\r\n")]
+        self.pulls_state([stored])
 
         code, out, err = self.revise("Please fix the name.")
         self.assertEqual((code, err), (0, ""))
@@ -258,16 +261,20 @@ class RevisingTest(test_submitting.SubmittingTest):
         self.assertEqual((self.record().revise.id, self.record().revise.answered),
                          (revision_id, False))
 
-    def test_watch_repeats_until_answered_and_stops_after(self):
+    def test_watch_prints_once_per_id_and_once_mode_keeps_showing_until_answered(self):
         self.start_submitted()
         reason = "Please change this before I merge."
         self.assertEqual(self.revise(reason)[0], 0)
+        for _ in range(2):
+            code, watched, err = self.workq("watch", "--worker", "bob", "--once")
+            self.assertEqual((code, err), (0, ""))
+            self.assertIn(reason, watched)
         clock = Clock(interrupt=2)
         with (mock.patch.object(watching, "time", clock),
               mock.patch.object(watching, "_now", lambda: clock.now)):
             code, out, err = self.workq("watch", "--worker", "bob")
         self.assertEqual((code, err), (130, ""))
-        self.assertGreaterEqual(out.count(reason), 2)
+        self.assertEqual(out.count(reason), 1)
 
         clock = Clock(actions={1: lambda: self.queue.answer_revision(
             self.claim.task, self.claim.attempt, 12)}, interrupt=2)
@@ -276,6 +283,89 @@ class RevisingTest(test_submitting.SubmittingTest):
             code, out, err = self.workq("watch", "--worker", "bob")
         self.assertEqual((code, err), (130, ""))
         self.assertEqual(out.count(reason), 1)
+
+    def test_watch_prints_a_new_request_id_once_when_it_arrives(self):
+        self.start_submitted()
+        first, second = "First change.", "Second change."
+        self.assertEqual(self.revise(first)[0], 0)
+        clock = Clock(actions={1: lambda: self.revise(second)}, interrupt=2)
+        with (mock.patch.object(watching, "time", clock),
+              mock.patch.object(watching, "_now", lambda: clock.now)):
+            code, out, err = self.workq("watch", "--worker", "bob")
+        self.assertEqual((code, err), (130, ""))
+        lines = [line for line in out.splitlines() if second in line]
+        self.assertEqual(len(lines), 1)
+        self.assertIn(first, lines[0])
+
+    def test_a_second_request_before_an_answer_keeps_both_texts_with_a_new_id(self):
+        self.start_submitted()
+        first, second = "First change.", "Second change."
+        self.assertEqual(self.revise(first)[0], 0)
+        first_id = self.record().revise.id
+        self.assertEqual(self.revise(second)[0], 0)
+        record = self.record()
+        self.assertNotEqual(record.revise.id, first_id)
+        self.assertEqual(record.revise.reason, f"{first}\n\n{second}")
+        self.assertIn(first, self.workq("watch", "--worker", "bob", "--once")[1])
+        self.assertIn(second, self.workq("watch", "--worker", "bob", "--once")[1])
+        comments = len(self.comments())
+
+        self.assertEqual(self.revise(second)[0], 0)
+        self.assertEqual(self.record().revise.id, record.revise.id)
+        self.assertEqual(self.record().revise.reason, f"{first}\n\n{second}")
+        self.assertEqual(len(self.comments()), comments)
+
+    def test_a_new_request_during_submit_is_left_pending(self):
+        claim = self.start_submitted()
+        self.assertEqual(self.revise("First change.")[0], 0)
+        first_id = self.record().revise.id
+        self.work("next.py")
+        real_push = submitting._Checkout.push
+
+        def push_and_request(checkout, branch):
+            real_push(checkout, branch)
+            self.queue.revise(12, "Second change during push.")
+
+        with mock.patch.object(submitting._Checkout, "push", push_and_request):
+            code, out, err = self.submit("Addressed the first change.\n")
+        self.assertEqual(code, 0)
+        self.assertIn("still pending", err)
+        record = self.record()
+        self.assertEqual(record.state, "submitted")
+        self.assertFalse(record.revise.answered)
+        self.assertNotEqual(record.revise.id, first_id)
+        self.assertEqual(record.revise.reason, "First change.\n\nSecond change during push.")
+
+    def test_submit_pending_does_not_read_description_stdin(self):
+        self.start_submitted()
+        self.assertEqual(self.revise("Fix it.")[0], 0)
+        self.work("last.py")
+
+        class NoRead(io.StringIO):
+            def read(self, *args):
+                raise AssertionError("stdin should not be read")
+
+        with mock.patch("sys.stdin", NoRead()):
+            code, out, err = self.workq("submit", self.claim.task, "--attempt",
+                                        self.claim.attempt)
+        self.assertEqual((code, err), (0, ""))
+        self.assertTrue(self.record().revise.answered)
+
+    def test_unknown_fields_inside_revise_survive_an_answer(self):
+        claim = self.start_submitted()
+        self.assertEqual(self.revise("Fix it.")[0], 0)
+        record = self.record()
+        path = f".workq/claims/{claim.task}.json"
+        data = json.loads(record.to_json())
+        data["revise"]["future"] = {"kept": [1, 2]}
+        self.push("work-queue", path, json.dumps(data, indent=2) + "\n")
+        loaded = self.queue.load().claims[claim.task]
+        self.assertEqual(loaded.revise.unknown, {"future": {"kept": [1, 2]}})
+        self.work("after.py")
+        self.assertEqual(self.submit("")[0], 0)
+        saved = json.loads(git(self.remote, "show", f"work-queue:{path}"))
+        self.assertEqual(saved["revise"]["future"], {"kept": [1, 2]})
+        self.assertTrue(saved["revise"]["answered"])
 
     def test_old_records_load_and_new_field_round_trips(self):
         claim = self.start_submitted()

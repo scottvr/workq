@@ -33,7 +33,8 @@ def revise(repo, pr, reason):
         raise ReviseError(f"PR {pr} was closed without merging, so changes cannot be requested")
     claim = retrying(lambda: queue.revise(pr, reason))
     body = _comment(claim)
-    if body not in details.comments:
+    marker = f"<!-- workq-revise {claim.revise.id} -->"
+    if not any(marker in str(comment) for comment in details.comments):
         pulls.comment(pr, body)
     return claim
 

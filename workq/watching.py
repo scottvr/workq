@@ -69,6 +69,7 @@ class Watcher:
         self.cutoff = _EVER if once and since is None else since
         self.may_write = {}
         self.feedback_seen = set()
+        self.revision_seen = set()
         self.queue = Queue(repo)
         self.started = False
         self.github_ready = False
@@ -267,6 +268,10 @@ class Watcher:
             if (claim.state != "submitted" or revision is None or revision.answered
                     or not self._concerns(claim)):
                 continue
+            if not self.once:
+                if revision.id in self.revision_seen:
+                    continue
+                self.revision_seen.add(revision.id)
             events.append(Event(now, "revise", {
                 "task": task_id, "attempt": claim.attempt, "worker": claim.worker,
                 "pr": claim.pr, "reason": revision.reason, "id": revision.id,
