@@ -1,0 +1,19 @@
+{
+  "task": "wq-827766c7",
+  "state": "claimed",
+  "heading": [
+    "Settings"
+  ],
+  "text": "(settings-words) Make `workq settings` say in plain words whose yes is missing, and not tell a worker that it is the lead. Why: `missing: operator yes` means little to somebody new. And workers often share the lead's GitHub login, so `you are a lead: yes` told them something that is not true of them. Not part of this: who may run which command, and the names and values in `--json`. Done when: - [ ] A missing yes names whose it is, the file with its path, and the line to put in it, such as `enabled = true` under `[chat.main]`. The project's and the operator's are told apart, and both are named if both are missing. - [ ] The line about leads speaks of the login, for example that `alice` may run lead commands here, and adds that an agent started as a worker is still a worker. - [ ] `docs/BOOTSTRAP.md` and `CONTRIBUTING.md` no longer quote the old words, and a search of the repo finds them nowhere else but in finished tasks and older changelog entries. - [ ] Tests cover a missing yes on each side and on both, and a login on and off the list. `CHANGELOG.md` has a line about it.",
+  "base": "6ef69be34988065253bbca7a886deb9a7e4debda",
+  "worker": "jmasseo-1",
+  "attempt": "at-9116c22a",
+  "branch": "workq/wq-827766c7/at-9116c22a",
+  "expires_at": "2026-12-31T16:18:09Z",
+  "deadline": "2026-12-31T19:18:09Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.4.0",
+  "worker_version": "0.3.0+b468a2a",
+  "version_attempt": "at-9116c22a"
+}
