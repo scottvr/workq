@@ -10,9 +10,9 @@ from workq.claims import (ClaimsError, DEFAULT_LEASE, DeadlinePassed, GitError, 
 
 _ATTEMPT_BRANCH = re.compile(r"^workq/(wq-[0-9a-f]{8})/(at-[0-9a-f]{8})$")
 _SAFE_ENV_NAMES = {".env.example", ".env.sample", ".env.template"}
-_KEY_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".ppk", ".jks", ".keystore")
+_KEY_SUFFIXES = (".p12", ".pfx", ".ppk", ".jks", ".keystore")
 _SECRET_CONFIG_NAMES = {
-    ".git-credentials", ".netrc", ".npmrc", ".pypirc", "credentials.json", "secret.json",
+    ".git-credentials", ".netrc", ".pypirc", "credentials.json", "secret.json",
     "secrets.json",
 }
 _PRIVATE_KEY = re.compile(
@@ -20,7 +20,9 @@ _PRIVATE_KEY = re.compile(
 _TOKEN_PATTERNS = (
     re.compile(rb"\bAKIA[0-9A-Z]{16}\b"),
     re.compile(rb"\bgh[pousr]_[A-Za-z0-9]{36,}\b"),
-    re.compile(rb"\bsk-[A-Za-z0-9_-]{20,}\b"),
+    re.compile(rb"\bnpm_[A-Za-z0-9]{36}\b"),
+    re.compile(rb"(?i)_authToken\s*=\s*[A-Za-z0-9._~+/-]{8,}"),
+    re.compile(rb"\bsk-(?:ant|proj|svcacct|admin)-[A-Za-z0-9_-]{20,}\b"),
 )
 
 
@@ -36,8 +38,10 @@ def save_work(repo, message, *, now=None, worker_version=None, note=lambda messa
     queue = Queue(top)
     branch = _branch(top)
     _owned_claim(queue, branch)
+    _refuse_conflicts(top)
     paths = _changed_paths(top)
     _refuse_secrets(top, paths)
+    _refuse_committed_secrets(top, queue, branch, _owned_claim(queue, branch))
     if paths:
         _commit(top, message.strip())
     claim = _owned_claim(queue, branch)
@@ -84,6 +88,11 @@ def _owned_claim(queue, branch):
     if claim.attempt != attempt or claim.branch != branch:
         raise SaveError(f"{task} belongs to {claim.attempt} ({claim.worker}), so {attempt} "
                         "no longer owns it; nothing was pushed")
+    if claim.state == "submitted":
+        where = f" as PR {claim.pr}" if claim.pr else ""
+        raise SaveError(f"{task} is submitted{where}, so save changes nothing. Changes a "
+                        "review asks for are committed and pushed with Git, as "
+                        "docs/BOOTSTRAP.md describes.")
     if claim.state != "claimed":
         raise SaveError(f"{task} is {claim.state}, so {attempt} no longer owns it; "
                         "nothing was pushed")
@@ -96,6 +105,16 @@ def _changed_paths(top):
     return sorted({os.fsdecode(path) for path in (tracked + untracked).split(b"\0") if path})
 
 
+def _refuse_conflicts(top):
+    output = _git_bytes(top, "ls-files", "-u", "-z")
+    paths = sorted({os.fsdecode(entry.partition(b"\t")[2]) for entry in output.split(b"\0")
+                    if b"\t" in entry})
+    if paths:
+        raise SaveError(
+            "cannot save with unresolved merge conflicts in " + ", ".join(paths)
+            + "; resolve them first, then run save again")
+
+
 def _refuse_secrets(top, paths):
     found = []
     for relative in paths:
@@ -106,7 +125,14 @@ def _refuse_secrets(top, paths):
             found.append(relative)
             continue
         try:
-            content = path.read_bytes()
+            if _in_head(top, relative):
+                result = _run(top, "diff", "--unified=0", "--no-color", "--no-ext-diff",
+                              "HEAD", "--", relative)
+                if result.returncode != 0:
+                    raise GitError(f"git diff failed: {_error(result)}")
+                content = _added_lines(result.stdout)
+            else:
+                content = path.read_bytes()
         except OSError:
             continue
         if _secret_by_content(content):
@@ -117,6 +143,57 @@ def _refuse_secrets(top, paths):
             f"possible secret in {names}; nothing was committed or pushed. To fix, remove it "
             "from the changes or add it to .gitignore (keep a safe example such as "
             ".env.example), then run save again")
+
+
+def _in_head(top, relative):
+    result = _run(top, "ls-tree", "--name-only", "-z", "HEAD", "--", relative)
+    if result.returncode != 0:
+        raise GitError(f"git ls-tree failed: {_error(result)}")
+    return bool(result.stdout.strip(b"\0"))
+
+
+def _added_lines(patch):
+    lines = []
+    in_hunk = False
+    for line in patch.splitlines():
+        if line.startswith(b"@@"):
+            in_hunk = True
+        elif in_hunk and line.startswith(b"+"):
+            lines.append(line[1:])
+    return b"\n".join(lines)
+
+
+def _refuse_committed_secrets(top, queue, branch, claim):
+    if queue.has_branch(branch):
+        remote = queue.fetch_branch(branch, fresh=True)
+        revision_range = ["HEAD", f"^{remote}"]
+    else:
+        revision_range = [f"{claim.base}..HEAD"]
+    commits = _git_bytes(top, "rev-list", "--reverse", *revision_range).decode().split()
+    found = []
+    for commit in commits:
+        changed = _git_bytes(
+            top, "diff-tree", "--no-commit-id", "--root", "-r", "--name-only",
+            "--diff-filter=ACMR", "-z", commit)
+        for raw in changed.split(b"\0"):
+            if not raw:
+                continue
+            relative = os.fsdecode(raw)
+            if _secret_by_name(Path(relative).name):
+                found.append((commit, relative))
+                continue
+            result = _run(top, "show", "--format=", "--unified=0", "--no-color",
+                          "--no-ext-diff", commit, "--", relative)
+            if result.returncode != 0:
+                raise GitError(f"git show failed: {_error(result)}")
+            if _secret_by_content(_added_lines(result.stdout)):
+                found.append((commit, relative))
+    if found:
+        details = ", ".join(f"{relative} in commit {commit[:12]}" for commit, relative in found)
+        raise SaveError(
+            f"a secret is committed in {details}; nothing was pushed. It has to be taken out "
+            "of the commit before saving: amend or rewrite the commit, because a later commit "
+            "that deletes it would still publish it")
 
 
 def _secret_by_name(name):

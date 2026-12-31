@@ -77,8 +77,8 @@ class SavingTest(test_choosing.ChoosingTest):
         self.assertEqual(self.remote_tip(claim.branch), self.head())
         self.assertIn(".env.example", git(self.repo, "ls-tree", "-r", "--name-only", "HEAD"))
 
-        (self.repo / "notes.txt").write_text(
-            "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n", newline="\n")
+        marker = "-----BEGIN " + "OPENSSH PRIVATE KEY-----"
+        (self.repo / "notes.txt").write_text(marker + "\nabc\n", newline="\n")
         before = self.head()
         code, out, err = self.save()
         self.assertEqual((code, out), (1, ""))
@@ -88,10 +88,23 @@ class SavingTest(test_choosing.ChoosingTest):
     def test_a_secret_file_by_name_is_refused(self):
         self.start()
         (self.repo / "keys").mkdir()
-        (self.repo / "keys" / "server.key").write_text("not even a real key\n", newline="\n")
+        (self.repo / "keys" / "id_rsa").write_text("private key file\n", newline="\n")
         code, _, err = self.save()
         self.assertEqual(code, 1)
-        self.assertIn("keys/server.key", err)
+        self.assertIn("keys/id_rsa", err)
+
+    def test_harmless_pem_key_npmrc_and_css_are_allowed(self):
+        claim = self.start()
+        (self.repo / "cert.pem").write_text(
+            "-----BEGIN CERTIFICATE-----\nnot private\n-----END CERTIFICATE-----\n",
+            newline="\n")
+        (self.repo / "talk.key").write_bytes(b"\x00\x01Keynote binary\n")
+        (self.repo / ".npmrc").write_text("engine-strict=true\n", newline="\n")
+        (self.repo / "style.css").write_text(
+            ".sk-folding-cube-animation-delay { animation-delay: 0s; }\n", newline="\n")
+        code, _, err = self.save()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.remote_tip(claim.branch), self.head())
 
     def test_an_ignored_secret_is_neither_committed_nor_refused(self):
         claim = self.start()
@@ -167,6 +180,78 @@ class SavingTest(test_choosing.ChoosingTest):
         self.assertEqual(self.remote_tip(claim.branch), self.head())
         self.assertEqual(self.commits(claim), ["Earlier work"])
         self.assertGreater(self.record(claim).expires_at, old_expiry)
+
+
+    def test_unresolved_merge_conflicts_are_refused(self):
+        claim = self.start()
+        (self.repo / "a.txt").write_text("ours\n", newline="\n")
+        git(self.repo, "add", "a.txt")
+        git(self.repo, "commit", "--quiet", "-m", "Ours")
+        git(self.repo, "branch", "other", claim.base)
+        git(self.repo, "checkout", "--quiet", "other")
+        (self.repo / "a.txt").write_text("theirs\n", newline="\n")
+        git(self.repo, "add", "a.txt")
+        git(self.repo, "commit", "--quiet", "-m", "Theirs")
+        git(self.repo, "checkout", "--quiet", claim.branch)
+        merge = subprocess.run(
+            ["git", "-C", str(self.repo), "merge", "--no-ff", "other"],
+            capture_output=True, text=True)
+        self.assertNotEqual(merge.returncode, 0)
+        before = self.head()
+        code, out, err = self.save()
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("a.txt", err)
+        self.assertIn("resolve", err)
+        self.assertEqual(self.head(), before)
+        self.assertIsNone(self.remote_tip(claim.branch))
+        self.assertRegex(git(self.repo, "status", "--porcelain"), r"(?m)^(UU|AA) a\.txt$")
+
+    def test_a_tracked_file_with_existing_private_key_text_can_be_edited(self):
+        claim = self.start()
+        marker = "-----BEGIN " + "OPENSSH PRIVATE KEY-----"
+        path = self.repo / "notes.txt"
+        path.write_text(marker + "\n", newline="\n")
+        git(self.repo, "add", "notes.txt")
+        git(self.repo, "commit", "--quiet", "-m", "Existing key text")
+        git(self.repo, "push", "--quiet", "origin", f"HEAD:refs/heads/{claim.branch}")
+        path.write_text(marker + "\nsecond line\n", newline="\n")
+        code, _, err = self.save("Edit notes")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.remote_tip(claim.branch), self.head())
+        self.assertEqual(self.commits(claim), ["Edit notes", "Existing key text"])
+
+    def test_a_hand_committed_secret_is_not_pushed_even_if_deleted_later(self):
+        claim = self.start()
+        (self.repo / ".env").write_text("API_KEY=secret\n", newline="\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "--quiet", "-m", "Add secret")
+        (self.repo / ".env").unlink()
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "--quiet", "-m", "Remove secret")
+        before = self.head()
+        code, out, err = self.save()
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn(".env", err)
+        self.assertIn("taken out", err)
+        self.assertEqual(self.head(), before)
+        self.assertIsNone(self.remote_tip(claim.branch))
+        self.assertEqual(self.record(claim), claim)
+
+    def test_a_submitted_task_says_review_changes_use_git(self):
+        claim = self.start()
+        self.write(claim, state="submitted", pr=12)
+        (self.repo / "notes.txt").write_text("review change\n", newline="\n")
+        before = self.head()
+        before_record = self.record(claim)
+        code, out, err = self.save()
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("submitted", err)
+        self.assertIn("Git", err)
+        self.assertIn("BOOTSTRAP.md", err)
+        self.assertNotIn("no longer", err)
+        self.assertEqual(self.head(), before)
+        self.assertIsNone(self.remote_tip(claim.branch))
+        self.assertEqual(self.record(claim), before_record)
 
     def test_a_claim_with_more_than_half_its_lease_left_is_not_renewed(self):
         claim = self.start()
