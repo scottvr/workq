@@ -85,20 +85,35 @@ elif args[:2] == ["pr", "merge"]:
     pull = next((pull for pull in pulls if pull["number"] == number), None)
     if pull is None:
         sys.exit("Could not resolve to a PullRequest")
-    if "--squash" not in args:
-        sys.exit("not a squash merge")
+    if ("--squash" in args) == ("--merge" in args):
+        sys.exit("expected exactly one of --squash and --merge")
     if opts.get("--match-head-commit") != pull.get("headRefOid"):
         sys.exit("Head branch was modified. Review and try the merge again.")
     if pull["state"] != "OPEN":
         sys.exit("Pull request is not open")
+    if "--merge" in args:
+        def run(*command):
+            subprocess.run(["git", *command], check=True, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
+        work = str(here / "merge-clone")
+        run("clone", "--quiet", "--branch", pull["baseRefName"], opts["--repo"], work)
+        run("-C", work, "-c", "user.name=gh", "-c", "user.email=gh@example.invalid",
+            "-c", "commit.gpgsign=false", "merge", "--quiet", "--no-ff", "--no-edit",
+            pull["headRefOid"])
+        run("-C", work, "push", "--quiet", "origin", pull["baseRefName"])
     pull["state"] = "MERGED"
     save()
+elif args[:2] == ["repo", "view"]:
+    print(json.dumps({{"mergeCommitAllowed": not (here / "no-merge-commits").exists()}}))
 else:
     sys.exit("unexpected: " + repr(args))
 """
 
 
 class MergeTest(test_submitting.SubmittingTest):
+    OPTIONS = ()  # given to every `workq merge`
+    METHOD = "--squash"  # what `gh pr merge` must then be told
+
     def setUp(self):
         super().setUp()
         link_program(self.bin / "gh", MERGE_GH)
@@ -133,7 +148,7 @@ class MergeTest(test_submitting.SubmittingTest):
         return pull["headRefOid"]
 
     def merge(self, number, commit, *options):
-        return self.workq("merge", str(number), "--commit", commit, *options)
+        return self.workq("merge", str(number), "--commit", commit, *self.OPTIONS, *options)
 
     def assert_refused(self, number, commit, part, *options):
         before = self.on_github()
@@ -152,7 +167,7 @@ class MergeTest(test_submitting.SubmittingTest):
         self.assertIn("Merged PR 1 into trunk", out)
         self.assertEqual(self.on_github()[0]["state"], "MERGED")
         merge_call = next(call for call in self.gh_calls() if call[:2] == ["pr", "merge"])
-        self.assertIn("--squash", merge_call)
+        self.assertIn(self.METHOD, merge_call)
         self.assertEqual(merge_call[merge_call.index("--match-head-commit") + 1], commit)
 
     def test_a_wrong_commit_is_refused(self):
@@ -322,6 +337,31 @@ class MergeTest(test_submitting.SubmittingTest):
         self.assertEqual(result.returncode, 0)
         help_text = " ".join(result.stdout.split())
         self.assertIn("runs the pull request's code on this machine", help_text)
+
+
+class MergeCommitTest(MergeTest):
+    """Every test above again with --merge-commit, so that each refusal still applies with it."""
+
+    OPTIONS = ("--merge-commit",)
+    METHOD = "--merge"
+
+    def test_a_repo_without_merge_commits_is_refused(self):
+        pull = self.ready()
+        (self.bin / "no-merge-commits").touch()
+        self.assert_refused(1, pull["headRefOid"], "does not allow merge commits")
+
+    def test_a_task_merged_this_way_counts_as_finished(self):
+        pull = self.ready()
+        code, _, err = self.merge(1, pull["headRefOid"])
+        self.assertEqual((code, err), (0, ""))
+        parents = git(self.remote, "rev-list", "--parents", "-n", "1", "trunk").split()
+        self.assertIn(pull["headRefOid"], parents[2:])
+        code, out, err = self.workq("status")
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn(self.claim.task, out)
+        code, out, err = self.workq("show")
+        self.assertEqual(code, 0, err)
+        self.assertIn(self.claim.task, out)
 
 
 if __name__ == "__main__":
