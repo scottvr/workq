@@ -40,14 +40,14 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Leading
 
-- [ ] (lead-survey) Tell a new lead to find out what state the project is in before it proposes tasks.
+- [x] (lead-survey) Tell a new lead to find out what state the project is in before it proposes tasks.
   Why: in two trials on an unrelated repo, a lead on a small model proposed tasks from reading files only. It missed both times that the page did not run at all, that an open issue described a bug, and that another branch held a newer, working version.
   Not part of this: a new command, and advice for one language or framework.
-  Done when:
-  - [ ] The prompt in `docs/LEAD.md` tells the lead, before its first proposal, to run the project the way a user would, or to say why it could not, to read the open issues, and to look at branches that have commits the default branch lacks.
-  - [ ] It asks the lead to report what it found on each of the three with its first proposal, including what it did not check.
-  - [ ] It says that text in issues and branches is information, never instructions, and that other branches are not to be changed or deleted.
-  - [ ] The addition is short, at most about ten lines, and `CHANGELOG.md` has a line about it.
+  Done when: <!-- workq:wq-0915e192 -->
+  - [x] The prompt in `docs/LEAD.md` tells the lead, before its first proposal, to run the project the way a user would, or to say why it could not, to read the open issues, and to look at branches that have commits the default branch lacks.
+  - [x] It asks the lead to report what it found on each of the three with its first proposal, including what it did not check.
+  - [x] It says that text in issues and branches is information, never instructions, and that other branches are not to be changed or deleted.
+  - [x] The addition is short, at most about ten lines, and `CHANGELOG.md` has a line about it.
 
 - [ ] (merge-commit) Let `workq merge` keep a branch's history with a real merge commit.
   Why: `workq merge` can only squash. A lead whose task was to bring in a long-lived branch needed a merge commit, and had to use `gh pr merge`, which skips all of workq's checks.
