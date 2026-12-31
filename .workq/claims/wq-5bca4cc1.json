@@ -1,0 +1,19 @@
+{
+  "task": "wq-5bca4cc1",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "(save) Save work in progress with one command. `workq save -m MESSAGE`, on an attempt's own branch and no other, commits all changes that are not ignored, including new files, pushes the branch, and renews the claim if less than half the lease remains. Before committing, it looks for obvious secrets: files such as `.env` (but not `.env.example`) and private keys, by name or content. If it finds one, it commits and pushes nothing, names the file and says what to do. If the attempt no longer owns the task, it pushes nothing, leaves the record alone and says so. It never force-pushes, and running it again after a failure finishes the job. With nothing new to commit, it still pushes earlier commits and renews if due. `docs/BOOTSTRAP.md` and `docs/HUMANS.md` use it. Tests cover a secret, a lost claim, a failed push and a repeated run.",
+  "base": "16f07c0c4b41c68f23122ec59b72e09f7c66ffd3",
+  "worker": "pi-jmasseo-2",
+  "attempt": "at-4e2797c5",
+  "branch": "workq/wq-5bca4cc1/at-4e2797c5",
+  "expires_at": "2026-12-31T10:06:17Z",
+  "deadline": "2026-12-31T13:06:17Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/lead-and-save",
+  "worker_version": "0.2.0+3f8ef90",
+  "version_attempt": "at-4e2797c5"
+}
