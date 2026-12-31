@@ -12,8 +12,9 @@ workq follows [Semantic Versioning](https://semver.org). Until 1.0.0, a new midd
 - **Merge:** `workq merge PR --commit SHA` squash-merges a worker's pull request only if its head is still that commit, checks pass, it conflicts with nothing, the claim matches it and `TASKS.md` only changes its own box, steps and ID. `--test COMMAND` runs on the merged result when the target moved since the checks ran.
 - **Review stats:** `workq summary` shows finished tasks accepted without changes, median review rounds, and how many tasks' rounds are unknown because the PR author's login merged it.
 - **Proposals:** `workq propose FILE` (or `-` for standard input) checks boxes like `workq publish` and opens one GitHub issue holding them, without touching `TASKS.md`. `workq propose` lists open proposals and `--show N` prints one safely; repeated runs reuse the issue. `docs/BOOTSTRAP.md` and `docs/LEAD.md` describe proposing and choosing them.
+- **Request changes:** `workq revise PR --reason TEXT` records a request in the submitted claim and comments on the pull request. `workq watch --worker ID` reports its whole text until answered, `workq status` shows it, and `workq submit` marks it answered after the worker pushes to the same branch. A second request can follow an answered one, and repeated runs ask only once.
 
-Claim format: unchanged.
+Claim format: one new optional field, `revise`, described in [docs/CLAIMS.md](docs/CLAIMS.md). Records made by earlier copies stay valid, and earlier copies keep the new field.
 
 ## 0.2.0
 

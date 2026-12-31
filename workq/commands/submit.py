@@ -24,7 +24,8 @@ def register(subparsers):
 
 @reporting_errors
 def run(args):
-    claim = submit_task(".", args.task, args.attempt, _read(args.description),
+    claim = submit_task(".", args.task, args.attempt,
+                        lambda: _read(args.description),
                         worker_version=versioning.current_version(),
                         note=lambda message: print(f"workq: {message}", file=sys.stderr))
     print(claim.to_json(), end="")

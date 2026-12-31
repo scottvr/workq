@@ -437,7 +437,10 @@ def _identity(task):
 def _held(claim, pulls, now):
     """Say why a task whose record is not `released` cannot be taken, or return None."""
     if claim.state == "submitted":
-        return f"{claim.task} is submitted as PR {claim.pr}"
+        reason = f"{claim.task} is submitted as PR {claim.pr}"
+        if claim.revise is not None and not claim.revise.answered:
+            reason += f"; changes requested: {claim.revise.reason}"
+        return reason
     if claim.state == "paused":
         return f"{claim.task} is paused: {claim.reason}"
     if not claim.expired(now):
