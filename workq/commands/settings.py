@@ -5,6 +5,7 @@ import sys
 from workq import settings
 from workq.claims import Queue
 from workq.commands import reporting_errors
+from workq.github import GitHubError, login
 
 
 def register(subparsers):
@@ -23,7 +24,8 @@ def register(subparsers):
                     "A wrong value, or a key that looks like a password or token, is an error "
                     "that turns off only the chat it is in, while a file that is not valid TOML "
                     "turns off all. The exit status is 1 if there is any error, even if another "
-                    "chat is allowed. It changes nothing and sends nothing to chat.")
+                    "chat is allowed. If the repo's file has a [lead] table, it also shows the leads "
+                    "and whether the login of gh is one. It changes nothing and sends nothing to chat.")
     parser.add_argument("--json", action="store_true", help="print the same facts as JSON")
     parser.set_defaults(run=run)
     parser.workq_mutates = False
@@ -32,15 +34,45 @@ def register(subparsers):
 @reporting_errors
 def run(args):
     result = settings.build_settings(Queue("."))
+    lead = _lead(result.lead)
     if args.json:
-        print(json.dumps(result.to_data(), indent=2, ensure_ascii=False))
+        print(json.dumps({**result.to_data(), "lead": lead}, indent=2, ensure_ascii=False))
     else:
         _render(result)
+        if lead is not None:
+            _render_lead(lead)
     for warning in result.warnings:
         print(f"workq: warning: {warning}", file=sys.stderr)
     for error in result.errors:
         print(f"workq: error: {error}", file=sys.stderr)
     return 1 if result.errors else 0
+
+
+def _lead(lead):
+    """Return what to show about the leads, or None without a `[lead]` table."""
+    if lead is None:
+        return None
+    data = {"logins": list(lead.logins), "login": None, "you": None, "problem": None}
+    if lead.errors:
+        data["problem"] = "the list of leads is wrong"
+        return data
+    try:
+        data["login"] = login()
+    except GitHubError as error:
+        data["problem"] = str(error)
+    else:
+        data["you"] = lead.includes(data["login"])
+    return data
+
+
+def _render_lead(lead):
+    print()
+    print(f"leads: {', '.join(lead['logins']) or 'unknown'}")
+    if lead["you"] is None:
+        print(f"you are a lead: unknown ({lead['problem']})")
+    else:
+        answer = "yes" if lead["you"] else "no"
+        print(f"you are a lead: {answer} (gh is logged in as {lead['login']})")
 
 
 def _render(result):

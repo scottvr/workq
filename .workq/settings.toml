@@ -2,3 +2,6 @@
 enabled = true
 use = "announce"
 channel = "#agents"
+
+[lead]
+logins = ["scottvr"]

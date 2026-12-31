@@ -6,7 +6,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from workq.claims import Queue
+from workq.claims import ClaimsError, Queue
 
 REPO_PATH = ".workq/settings.toml"
 TLS_PORT = 6697
@@ -23,6 +23,8 @@ DEFAULTS = {
 }
 _REPO_KEYS = tuple(key for key in DEFAULTS if key != "password_env")
 _OPERATOR_KEYS = ("enabled", "server", "port", "tls", "password_env")
+# GitHub logins, including those of bots and of accounts that a company manages.
+_LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*(?:\[bot\])?")
 # A name that TOML allows without quotes, so that messages and `chat.NAME.key` stay unambiguous.
 _NAME = re.compile(r"[A-Za-z0-9_-]+")
 _VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -83,6 +85,16 @@ class Entry:
                 "missing_yes": self.missing_yes(), "missing_settings": self.missing_settings()}
 
 
+@dataclass(frozen=True)
+class Lead:
+    """The repo's `[lead]` table. With errors, nobody can tell who the leads are."""
+    logins: tuple = ()
+    errors: tuple = ()
+
+    def includes(self, login):
+        return login.casefold() in {name.casefold() for name in self.logins}
+
+
 @dataclass
 class Settings:
     default_branch: str
@@ -90,6 +102,7 @@ class Settings:
     operator_present: bool = False
     operator_path: str = ""
     chats: list = field(default_factory=list)
+    lead: Lead | None = None  # None if the repo's file has no [lead] table
     warnings: list = field(default_factory=list)
     errors: list = field(default_factory=list)
 
@@ -115,13 +128,45 @@ class _File:
     unreadable: bool = False
     warnings: list = field(default_factory=list)
     errors: list = field(default_factory=list)
+    lead: Lead | None = None
 
     @classmethod
     def broken(cls, error):
-        return cls(unreadable=True, errors=[error])
+        # A file that cannot be read may well hold a [lead] table.
+        return cls(unreadable=True, errors=[error], lead=Lead(errors=(error,)))
 
     def is_wrong(self, name):
         return self.unreadable or name in self.wrong
+
+
+def read_lead(queue):
+    """Return the default branch and the Lead in its settings, which is None without `[lead]`."""
+    try:
+        branch = queue.default_branch()
+    except ClaimsError:
+        if queue.has_head():
+            raise
+        return None, None  # the default branch has no commits, so it holds no settings
+    repo, _ = _read_repo(queue, branch)
+    return branch, repo.lead
+
+
+def lead_in(text):
+    """Return the Lead that a repo's settings file holds, or None if it has no `[lead]` table."""
+    return _parse_file(text, REPO_PATH, operator=False).lead
+
+
+def _read_repo(queue, branch):
+    """Return what the repo's settings file says, and whether there is one."""
+    label = f"{REPO_PATH} on {branch}"
+    try:
+        commit = queue.fetch_branch(branch)
+        text = queue.read_file(commit, REPO_PATH)
+    except (UnicodeDecodeError, ValueError) as error:
+        return _File.broken(f"{label}: not valid UTF-8: {error}"), True
+    if text is None:
+        return _File(), False
+    return _parse_file(text, label, operator=False), True
 
 
 def operator_path(env=None):
@@ -137,17 +182,7 @@ def build_settings(queue, *, env=None):
     """Read the repo default branch and operator settings and resolve the effective values."""
     branch = queue.default_branch()
     repo_label = f"{REPO_PATH} on {branch}"
-    repo, repo_present = _File(), True
-    try:
-        commit = queue.fetch_branch(branch)
-        text = queue.read_file(commit, REPO_PATH)
-    except (UnicodeDecodeError, ValueError) as error:
-        repo = _File.broken(f"{repo_label}: not valid UTF-8: {error}")
-    else:
-        if text is None:
-            repo_present = False
-        else:
-            repo = _parse_file(text, repo_label, operator=False)
+    repo, repo_present = _read_repo(queue, branch)
 
     path = operator_path(env)
     op_label = str(path)
@@ -170,6 +205,7 @@ def build_settings(queue, *, env=None):
     return Settings(
         default_branch=branch,
         repo_present=repo_present,
+        lead=repo.lead,
         operator_present=op_present,
         operator_path=op_label,
         chats=[_resolve(name, repo, operator, repo_label, op_label)
@@ -214,6 +250,9 @@ def _parse_file(text, display, *, operator):
     for key, value in data.items():
         if key == "chat":
             continue
+        if key == "lead" and not operator:
+            _parse_lead(result, value, display)
+            continue
         result.errors += _secret_errors({key: value}, "", display)
         if _looks_secret(key):
             continue
@@ -248,6 +287,29 @@ def _parse_file(text, display, *, operator):
             "name and put them in a table of its own, such as [chat.main]. The repo's and the "
             "operator's file must use the same name.")
     return result
+
+
+def _parse_lead(result, table, display):
+    example = 'logins = ["name"]'
+    errors = []
+    logins = table.get("logins") if isinstance(table, dict) else None
+    if not isinstance(table, dict):
+        errors.append(f"{display}: lead must be a table, [lead], with {example}")
+    else:
+        for key, value in table.items():
+            if key == "logins":
+                continue
+            errors += _secret_errors({key: value}, "lead", display)
+            if not _looks_secret(key):
+                result.warnings.append(f"{display}: unknown key lead.{key} ignored")
+        if not isinstance(logins, list) or not logins:
+            errors.append(f"{display}: lead.logins must be a list of GitHub logins that is not "
+                          f"empty, such as {example}")
+        elif not all(isinstance(name, str) and _LOGIN.fullmatch(name) for name in logins):
+            errors.append(f"{display}: lead.logins must hold only GitHub logins, without @ or "
+                          f"spaces, such as {example}")
+    result.errors += errors
+    result.lead = Lead(errors=tuple(errors)) if errors else Lead(logins=tuple(logins))
 
 
 def _name_error(name, display):

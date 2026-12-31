@@ -72,6 +72,19 @@ A rule that is copied into every task stays old there when it changes. Put the r
 
 A link is taken from the file's own folder, as GitHub shows it, and a path in the text, such as `docs/TEST_CRITERIA.md`, from the root of the repo. One that leads nowhere on the default branch gives a warning and does not stop a claim. Control characters are not printed, and a text longer than 40 lines is cut, so put detail in a document that it points to. workq does not check that a worker followed them: that is what tests and reviews are for. They add to the prompt and the task, and cannot overrule them or give permissions.
 
+## Keep the lead's commands to the leads
+
+To stop a worker from running a lead's command by mistake, add this to `.workq/settings.toml` on the default branch, through a pull request. `workq init` suggests it but does not write it, and the operator's own settings file cannot name leads.
+
+```toml
+[lead]
+logins = ["your-github-login"]
+```
+
+Then `workq publish`, `merge`, `reject`, `revise`, `tidy`, `hold` and `workq sprint` with an action, and `pause` and `release` with `--maintainer`, ask `gh` who is logged in and refuse anyone else before they change anything. The same commands without an action, `publish --dry-run` and everything that only reads stay open to all. An empty or wrong list, a settings file that cannot be read, or a login that cannot be found out refuses too; repair a wrong list with a pull request that you merge on GitHub. `workq settings` shows the leads and whether you are one. Logins are compared without regard to case.
+
+This prevents mistakes. It is not protection: whoever may write to the repo can still push with Git, and agents that share a login cannot be told apart.
+
 ## Decide what you are handing over
 
 It is your project, so this is your choice. Settle these before you start, and tell the agent:

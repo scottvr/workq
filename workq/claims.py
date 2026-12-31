@@ -512,6 +512,10 @@ class Queue:
                 return line.split("\t")[0].removeprefix("ref: refs/heads/")
         raise ClaimsError(f"{self.remote} does not say what its default branch is")
 
+    def has_head(self):
+        """Whether the remote's HEAD leads to a commit."""
+        return bool(self._git("ls-remote", self.remote, "HEAD").strip())
+
     def read_branch(self, branch, path="TASKS.md"):
         """Fetch `branch` and return its latest commit and the text of the file at `path`."""
         commit = self.fetch_branch(branch)

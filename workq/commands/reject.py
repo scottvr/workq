@@ -2,6 +2,7 @@
 import argparse
 import sys
 
+from workq import leads
 from workq.claims import Queue
 from workq.commands import reporting_errors, text
 from workq.github import PullRequests
@@ -25,6 +26,7 @@ def register(subparsers):
 
 @reporting_errors
 def run(args):
+    leads.require(Queue("."), "workq reject")
     claim = reject(Queue("."), PullRequests("."), args.pr, args.reason, pause=args.pause,
                    note=lambda message: print(f"workq: {message}", file=sys.stderr))
     print(claim.to_json(), end="")
