@@ -54,15 +54,15 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] `docs/CLAIMS.md` shows with an example where the ID comment goes in a task with a `Needs:` line and steps, matching what `workq submit` writes.
   - [x] Each statement about `workq submit` was checked against the code or a test repo, the prompt is not longer than before by more than a few lines, and `CHANGELOG.md` has a line about it.
 
-- [ ] (changelog-parts) Let two pull requests describe their changes without a conflict.
+- [x] (changelog-parts) Let two pull requests describe their changes without a conflict.
   Why: every task adds a line at the same place in `CHANGELOG.md`, so two that are open at once almost always conflict there. On 2026-12-31 that happened to at least six pull requests, and somebody had to merge by hand each time.
   Not part of this: changes to workq itself, and entries of versions that are already released.
-  Done when:
-  - [ ] A pull request adds its entry as a small file of its own in `changelog/`, named after the task, and says in it whether readers have to do something and whether the claim format changed.
-  - [ ] One command, standard library only and not part of `workq`, puts these files into `CHANGELOG.md` under a version's heading, in the form that 0.3.0 has, and removes them. It shows the result and changes nothing unless told to.
-  - [ ] What is under Unreleased when this task starts is moved into such files, and none of it is lost.
-  - [ ] A test fails with a clear message if a file cannot be read as an entry, and a test shows that two branches with one entry each merge without a conflict.
-  - [ ] `AGENTS.md` and `CONTRIBUTING.md` describe it, and `CHANGELOG.md` says where unreleased changes are, because users read it too.
+  Done when: <!-- workq:wq-ecafaa56 -->
+  - [x] A pull request adds its entry as a small file of its own in `changelog/`, named after the task, and says in it whether readers have to do something and whether the claim format changed.
+  - [x] One command, standard library only and not part of `workq`, puts these files into `CHANGELOG.md` under a version's heading, in the form that 0.3.0 has, and removes them. It shows the result and changes nothing unless told to.
+  - [x] What is under Unreleased when this task starts is moved into such files, and none of it is lost.
+  - [x] A test fails with a clear message if a file cannot be read as an entry, and a test shows that two branches with one entry each merge without a conflict.
+  - [x] `AGENTS.md` and `CONTRIBUTING.md` describe it, and `CHANGELOG.md` says where unreleased changes are, because users read it too.
 
 
 ## Settings

@@ -35,6 +35,7 @@
 - A command that lists things in time order says in its help which order it uses, and takes `--reverse`, as `git log` does.
 - The protocol is specified in `workq-v0.md`. If the code has to differ from it, change the brief in
   the same PR and say why.
-- If people who use workq will notice your change, add a line to `CHANGELOG.md` under Unreleased. If they have to
-  do something after updating, also say it there under "What you have to do".
+- If people who use workq will notice your change, add its entry as a file of its own in
+  `changelog/`, named after your task: [changelog/README.md](changelog/README.md) has the form. Do
+  not add it to `CHANGELOG.md`. A release does that, with `python3 scripts/changelog.py VERSION`.
 - In `TASKS.md`, leave a blank line between boxes. Two PRs that check touching lines conflict.
