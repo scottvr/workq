@@ -55,7 +55,7 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Done when:
   - [x] `workq merge PR --commit SHA --merge-commit` makes a merge commit after exactly the same checks as a squash, `--test` included.
   - [x] If the repo does not allow merge commits, it refuses, says so, and changes nothing. It never squashes instead.
-  - [ ] A task merged this way counts as finished in `workq status`, and a test shows it.
+  - [x] A task merged this way counts as finished in `workq status`, and a test shows it.
   - [ ] Tests cover the new option, each refusal still applies with it, and `python3 -m tests.mutants -j 2` passes.
   - [ ] `docs/LEAD.md`, the command's help and `CHANGELOG.md` say when to use it.
 
