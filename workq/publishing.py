@@ -8,11 +8,12 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from workq import tasks as tasklib
+from workq import templates
 from workq.claims import ClaimsError, Queue
 from workq.completed import COMPLETED, TASKS
 from workq.github import PullRequests
-from workq.needs import check_needs
-from workq.tasks import parse_tasks, shorten
+from workq.needs import check_needs, labels, misplaced_needs
+from workq.tasks import END_OF_TASKS, ensure_end_marker, parse_tasks, shorten
 
 _HEADING = re.compile(r"^( {0,3})(#{1,6})(?:[ \t]+(.*?))?[ \t]*$")
 _CLOSING = re.compile(r"(?:^|[ \t]+)#+[ \t]*$")
@@ -60,6 +61,7 @@ def publish(repo, source, *, section=None, dry_run=False, merge=False):
     incoming, local_errors = _incoming(text, section)
     if not incoming and not local_errors:
         raise PublishError(f"no unchecked boxes in {source}")
+    template = templates.load(queue)
 
     base_commit, target_text = queue.read_branch(target)
     completed_text = queue.read_file(base_commit, COMPLETED) or ""
@@ -67,7 +69,8 @@ def publish(repo, source, *, section=None, dry_run=False, merge=False):
     completed = parse_tasks(completed_text)
     if local_errors:
         target_errors = _validate_target(incoming, snapshot, existing, completed) if incoming else []
-        errors = sorted(set(local_errors + target_errors), key=_line_number)
+        errors = sorted(set(local_errors + target_errors + _form_errors(template, incoming)),
+                        key=_line_number)
         raise PublishError("\n".join(errors))
 
     identity = json.dumps({"target": target, "tasks": [
@@ -95,7 +98,8 @@ def publish(repo, source, *, section=None, dry_run=False, merge=False):
 
     exists = False if dry_run else queue.has_branch(branch)
     if dry_run or open_pull is None:
-        errors = _validate_target(incoming, snapshot, existing, completed)
+        errors = sorted(_validate_target(incoming, snapshot, existing, completed)
+                        + _form_errors(template, incoming), key=_line_number)
         if errors:
             raise PublishError("\n".join(errors))
 
@@ -128,6 +132,22 @@ def publish(repo, source, *, section=None, dry_run=False, merge=False):
         merged = True
     return Published(branch, number, merged=merged, already=bool(open_pull) and not merged,
                      count=len(incoming))
+
+
+def form(repo):
+    """Return an empty task to fill in, which is the repo's template."""
+    template = templates.load(Queue(repo))
+    if template is None:
+        raise PublishError(f"there is no {templates.TEMPLATE_PATH} on the default branch, so "
+                           "there is no form to fill in")
+    return template.text.rstrip("\r\n") + "\n"
+
+
+def _form_errors(template, incoming):
+    if template is None:
+        return []
+    return [f"line {item.line + offset}: {message}" for item in incoming
+            for offset, message in templates.check(template, item.task, item.raw)]
 
 
 def _read_source(source):
@@ -270,6 +290,11 @@ def _validate_target(incoming, snapshot, existing, completed):
     for line in sorted(problems):
         if line in by_line:
             errors.append(f"line {by_line[line]}: {problems[line]}")
+    known = labels(combined)
+    for item in incoming:
+        for label in misplaced_needs(item.task, known):
+            errors.append(f"line {item.line}: its box line has \"Needs: {label}\", which is "
+                          "ignored there; put \"Needs:\" on a line of its own")
     return sorted(set(errors), key=_line_number)
 
 
@@ -292,12 +317,18 @@ def _insert(source, incoming, newline):
     if lines and lines[0].startswith("\ufeff"):
         bom = "\ufeff"
         lines[0] = lines[0][1:]
+    while lines and not _plain(lines[-1]).strip():
+        lines.pop()
+    if lines and _plain(lines[-1]).strip() == END_OF_TASKS:
+        lines.pop()
+    while lines and not _plain(lines[-1]).strip():
+        lines.pop()
     for key in order:
         if key:
             lines = _insert_under(lines, list(key), groups[key], newline)
         else:
             lines = _append_blocks(lines, [], groups[key], newline)
-    return bom + "".join(lines)
+    return bom + ensure_end_marker("".join(lines))
 
 
 def _insert_under(lines, path, items, newline):

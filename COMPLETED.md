@@ -459,3 +459,113 @@ Section: Project
 
 - [x] (docs-only-runs) Run fewer tests for documentation. A pull request that changes only Markdown files starts the whole test suite three times on GitHub, which takes about eight minutes on Windows. For such a pull request, run only the tests that read those files, on Linux with one Python version, and nothing on Windows. Find out which tests read Markdown files of this repo, and say so in the pull request. If a pull request changes any other file, or if it cannot be told what changed, everything runs as now, and so does every push to `main` and to a sprint's branch. The checks still show a result that `workq review` and `workq watch` understand, never one that stays pending. Use no new third-party action, no more permissions, and never `pull_request_target`. The pull request explains how both cases were tried.
   Needs: windows-tests, check-docs <!-- workq:wq-f8642afb -->
+
+## sprint/lead-and-save
+
+### wq-5bca4cc1: PR 136, 2026-12-31, pi-jmasseo-2
+
+Section: Commands
+
+- [x] (save) Save work in progress with one command. `workq save -m MESSAGE`, on an attempt's own branch and no other, commits all changes that are not ignored, including new files, pushes the branch, and renews the claim if less than half the lease remains. Before committing, it looks for obvious secrets: files such as `.env` (but not `.env.example`) and private keys, by name or content. If it finds one, it commits and pushes nothing, names the file and says what to do. If the attempt no longer owns the task, it pushes nothing, leaves the record alone and says so. It never force-pushes, and running it again after a failure finishes the job. With nothing new to commit, it still pushes earlier commits and renews if due. `docs/BOOTSTRAP.md` and `docs/HUMANS.md` use it. Tests cover a secret, a lost claim, a failed push and a repeated run. <!-- workq:wq-5bca4cc1 -->
+
+### wq-88ab5f83: PR 137, 2026-12-31, pi-jmasseo
+
+Section: Commands
+
+- [x] (merge) Merge a worker's pull request with one command. `workq merge PR --commit SHA` squash-merges only if SHA is still the head. It refuses, with the reason, if a check failed or is pending, the branch conflicts with its target, no claim record names this pull request, or `TASKS.md` changes anything but the task's own box, steps and ID. It also refuses if the target has moved since the checks ran, unless `--test COMMAND` passes on the merged result and the target has not moved again meanwhile. Skipped checks count as passed, and a repo without checks is told so, not refused. The help says that `--test` runs the pull request's code on this machine. `docs/LEAD.md` uses the command. Tests cover each refusal, and a head or target that moves during the run. <!-- workq:wq-88ab5f83 -->
+
+### wq-f73c13f2: PR 147, 2026-12-31, pi-jmasseo-2
+
+Section: Commands
+
+- [x] (propose) Suggest tasks without publishing them. `workq propose FILE`, or `-` for standard input, checks the boxes in FILE as `workq publish` does and opens one GitHub issue that holds them word for word, with a label or title by which workq finds it again. It never touches `TASKS.md`, needs no more access than a worker has, and running it again after a failure does not open a second issue. `workq propose` without a file lists the open proposals, with who wrote each one and whether they may write to the repo, and `workq propose --show N` prints the boxes of one so that a lead can edit them or pass them to `workq publish -`. Text from an issue is shown safely in a terminal and is never published by itself. `docs/BOOTSTRAP.md` tells a worker to propose only separate work that it came across during its task, and `docs/LEAD.md` tells the lead to look at the proposals and to publish only what they or the owner choose. If the repo has issues turned off, it says so. Tests cover a malformed box, a repeated run, and an issue that somebody edited. <!-- workq:wq-f73c13f2 -->
+
+### wq-6253acb0: PR 151, 2026-12-31, pi-jmasseo-2
+
+Section: Commands
+
+- [x] (revise) Ask a worker for changes through the queue. `workq revise PR --reason TEXT` writes the request into the claim record of the submitted attempt, and as a comment on the pull request, so that it reaches a worker who shares the reviewer's GitHub login. `workq watch --worker ID`, with and without `--once`, reports it with its whole text until it is answered, and `workq status` shows that changes were asked for. The attempt keeps the task and stays `submitted`. The worker pushes to the same branch and answers with `workq submit`, which marks the request as answered. It refuses, with the reason, if no claim record names the pull request, or if that is merged or closed, and running it again after a failure asks only once. Records from earlier versions stay valid, and earlier versions keep the new field. `docs/CLAIMS.md`, `docs/BOOTSTRAP.md`, `docs/LEAD.md`, `docs/HUMANS.md` and `CHANGELOG.md` describe it, and say that the claim format gained a field. Tests cover a shared login, a second request after the first was answered, and each refusal. <!-- workq:wq-6253acb0 -->
+
+### wq-7beeed80: PR 144, 2026-12-31, pi-jmasseo
+
+Section: Commands
+
+- [x] (review-stats) Show how much review the work needed. `workq summary` adds, for each worker or model, how many finished tasks were accepted without changes, and the median number of review rounds. A round is feedback from somebody who may write to the repo and did not open the pull request, followed by a new commit on its branch before the merge. Approval without a later commit is not a round. If the reviewer and the author share a GitHub login, the rounds of that task are unknown: they are shown as unknown and left out of the numbers, never counted as zero. `--json` and `--table` have the new numbers too. It uses few enough GitHub requests for a repo with hundreds of finished tasks, and the help says what the numbers cannot tell: tasks differ in difficulty, and times also measure the machine. Tests cover each of these cases. <!-- workq:wq-7beeed80 -->
+
+### wq-551d402c: PR 143, 2026-12-31, pi-jmasseo-2
+
+Section: Project
+
+- [x] (carry-over) Keep spare tasks moving from sprint to sprint. A test shows that unchecked boxes nobody has claimed do not hold up `workq sprint close`, reach the default branch unchecked with the sprint's final pull request, and can be claimed from the next sprint when `workq sprint open` follows the merge directly, without `workq sprint end`. `docs/LEAD.md` tells the lead to keep unclaimed spare tasks in the open sprint, not to close it until whoever merges it is around, because nobody can claim anything between closing and the next opening, and to open the next sprint directly after the merge if there is to be one. `workq sprint end` is for going back to work without sprints. `docs/HUMANS.md` and `workq-v0.md` agree with that. <!-- workq:wq-551d402c -->
+
+### wq-81ff246d: PR 149, 2026-12-31, pi-jmasseo
+
+Section: Settings
+
+- [x] (settings) Let a repo say in one file how workq and its agents should behave there. `.workq/settings.toml` on the default branch holds the settings, and `workq settings` shows which ones apply and where each comes from, and changes nothing. `--json` prints the same. It reads the file from the default branch on the remote, never from the working copy or `work-queue`, because a change there needs no pull request. Without the file, every setting has its default. The first section is `[chat]`: `enabled` (default false), `use` (only `"announce"` for now), `protocol`, `server`, `port` and `channel`. Chat needs two yeses: the repo's, and the operator's in `workq/settings.toml` under `$XDG_CONFIG_HOME` or `~/.config`, which can also give the server and port if the repo leaves them out. The output says plainly whether an agent started here may use chat, and if not, whose yes is missing. An unknown section or key gives a warning, so that an older workq still works with a newer file. A value of the wrong type, or a file that is not valid TOML, is an error that names the file and the key, and chat then counts as off. Settings are not for secrets: a key whose name looks like a password or token is refused with an explanation, without printing its value. This task sends nothing to any chat. `docs/BOOTSTRAP.md` and `docs/LEAD.md` tell agents to follow what `workq settings` says about chat, this repo gets a settings file that allows announcements and leaves out the server, and the quick start describes the file. Tests cover each of these cases. <!-- workq:wq-81ff246d -->
+
+### wq-9e55fd9b: PR 155, 2026-12-31, scottvr-1
+
+Section: Settings
+
+- [x] (chat-entries) Let the settings describe more than one chat. Each chat is a named table, `[chat.NAME]`, where NAME may be a word or a number, such as `[chat.main]` or `[chat.2]`. It replaces the plain `[chat]` with settings directly in it, which was never released: that is now an error that shows the new form. The repo's and the operator's entries belong together by name, never by position, and each needs its own two yeses. An operator's entry whose name the repo does not have gives a warning and allows nothing. Each entry can also have `tls` (default false, and with it the default port is 6697 instead of 6667). Passwords stay out of both files: the operator's entry may have `password_env`, the name of an environment variable from which a chat client can take the password. workq never reads that variable. The secret check allows this one key, only in the operator's file, and refuses a value that cannot be the name of an environment variable without printing it, in case somebody pasted the password itself. `workq settings` lists every entry, where each value comes from, and for each whether an agent started here may use it, or whose yes or which setting is missing. A wrong entry turns off only itself, while a file that is not valid TOML turns off all. `--json` has the same. This repo's file, the quick start and `CHANGELOG.md` use the new form. Tests cover two entries of which one is allowed, entries in a different order in the two files, one wrong entry beside a good one, and each refusal.
+  Needs: settings <!-- workq:wq-9e55fd9b -->
+
+### wq-fdf21aed: PR 154, 2026-12-31, pi-jmasseo-2
+
+Section: Leading
+
+- [x] (publish-spacing) Publish a task without a conflict for work in review. A task added after the last box at the end of `TASKS.md` conflicts with the pull request that checks that box, although a blank line is between them, because no unchanged line is. GitHub then runs no checks on that pull request and nothing says why. `TASKS.md` therefore ends with a fixed line, `<!-- end of tasks -->`, after a blank line. `workq publish` writes new boxes and new sections above it, and adds the line if it is missing. `workq init` creates the file with it, `workq tidy` and `workq sprint close` keep it, and it never counts as part of a task. `workq review` and `workq watch` say plainly when a submitted pull request conflicts with its target and that GitHub does not run checks on it until that is solved. This repo's `TASKS.md` gets the line too. Tests really merge, with `--no-ff`, a branch that checks the last box with a target to which a box, and in another test a section, was published meanwhile, and also cover a task with a `Needs:` line and a file without the fixed line. <!-- workq:wq-fdf21aed -->
+
+### wq-dd42d27f: PR 159, 2026-12-31, jmasseo-1
+
+Section: Leading
+
+- [x] (lead-only) Keep a lead's commands to the leads. `.workq/settings.toml` may have a table `[lead]` with `logins`, a list of GitHub logins, read from the default branch like the rest of that file and never from the operator's. If it is there, `workq publish`, `merge`, `reject`, `revise`, `tidy`, `hold` and `workq sprint` with an action, and `pause` and `release` with `--maintainer`, first ask `gh` which login is in use and refuse anyone who is not on the list, before they change anything. The refusal names the leads and what a worker does instead, such as `workq propose` for new tasks. The same commands without an action, `--dry-run` and everything that only reads stay open to all. If the list is there but is empty or wrong, or the login cannot be found out, they refuse and say how to repair it. Without the table, everything works as before. Logins are compared without regard to case. `workq settings` shows the leads and whether you are one, `workq init` suggests the table but does not write it, and this repo's file lists `scottvr`. `docs/LEAD.md`, `docs/HUMANS.md`, `docs/BOOTSTRAP.md` and `CHANGELOG.md` describe it and say plainly that it prevents mistakes and is not protection: whoever may write to the repo can still push with Git, and agents that share a login cannot be told apart. `docs/BOOTSTRAP.md` tells a worker not to look for a way around a refusal. Tests cover a lead, somebody else, a shared repo without the table, an unknown login, and for each command that nothing was changed when it refused.
+  Needs: chat-entries, revise <!-- workq:wq-dd42d27f -->
+
+### wq-e4b8d7b2: PR 157, 2026-12-31, jmasseo-1
+
+Section: Leading
+
+- [x] (task-template) Let a repo say what a good task looks like.
+  Why: the form of a good task is only in the head of whoever leads, and workers have to dig what counts as done out of long paragraphs.
+  Where: a file `.workq/templates/task.md` on the default branch, read like `.workq/settings.toml`. It is one unchecked box with labelled lines, such as `Why:` or `Done when:`. A comment after a label is a hint for the author. A label whose comment starts with `optional` may be left out.
+  Not part of this: more than one template, a fixed method such as user stories, and any change to tasks that are already published.
+  Done when: <!-- workq:wq-e4b8d7b2 -->
+  - [x] `workq publish` and `workq propose` refuse a box that lacks a required label, has nothing after it, or still has its hint, and name the line and the label. They check every box before they change anything.
+  - [x] `workq publish --form` prints an empty task to fill in, and changes nothing.
+  - [x] Without a template, both commands behave as before. A template that cannot be read as one box is an error that says why.
+  - [x] A labelled line after the last step is refused with the advice to put it before the steps, because it would become part of that step.
+  - [x] A test shows that adding or changing a template leaves published, claimed and submitted tasks alone.
+  - [x] `docs/quickstart/` has two examples to copy, a plain one and a user story, and a test publishes a task made from each.
+  - [x] This repo has a template with `Why:`, `Not part of this:` (optional) and `Done when:`, and `docs/LEAD.md`, `docs/HUMANS.md`, `docs/BOOTSTRAP.md` and `CHANGELOG.md` describe it.
+
+### wq-861720d5: PR 160, 2026-12-31, jmasseo-1
+
+Section: Leading
+
+- [x] (standing-orders) Show a repo's standing orders to a worker when it claims a task.
+  Needs: task-template
+  Why: a rule that is copied into every task stays old there when it changes.
+  Where: a file `.workq/templates/standing-orders.md` on the default branch, short, in Markdown. It may point to other documents, such as `docs/TEST_CRITERIA.md`.
+  Not part of this: checking whether a worker followed them. That is what tests and reviews are for.
+  Done when: <!-- workq:wq-861720d5 -->
+  - [x] `workq claim` prints them after it has claimed a task, on standard error, so that its JSON output stays as it is, and `workq show TASK` prints them below the task.
+  - [x] A link or path in them that does not exist in the repo gives a warning, and does not stop the claim.
+  - [x] They are printed safely in a terminal. A text longer than 40 lines is cut with a line that says where the rest is.
+  - [x] Without the file, nothing changes.
+  - [x] `docs/BOOTSTRAP.md` says that they add to the prompt and the task, and cannot overrule them or give permissions.
+  - [x] `docs/LEAD.md` and `CHANGELOG.md` describe them, and a test covers each of these points.
+
+### wq-82ee8bb4: PR 158, 2026-12-31, scottvr-haiku-1
+
+Section: Leading
+
+- [x] (needs-on-box-line) Refuse a `Needs:` that would be ignored.
+  Why: a lead wrote `Needs: other` at the end of the box line. workq ignored it without a word, and offered the task too early.
+  Done when: <!-- workq:wq-82ee8bb4 -->
+  - [x] `workq publish` and `workq propose` refuse a box whose own line contains `Needs:` followed by a label or an ID that exists in the file or in `TASKS.md`, and say that it belongs on a line of its own.
+  - [x] `workq status` warns about such a box that is in `TASKS.md` already.
+  - [x] A box that only talks about `Needs:`, such as this one, is accepted.
+  - [x] A test covers each of these.

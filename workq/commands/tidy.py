@@ -1,6 +1,7 @@
 """`workq tidy`: move finished tasks out of TASKS.md in a repo without an open sprint."""
 import sys
 
+from workq import leads
 from workq.claims import Queue
 from workq.commands import reporting_errors
 from workq.completed import tidy
@@ -22,6 +23,7 @@ def register(subparsers):
 @reporting_errors
 def run(args):
     queue, pulls = Queue("."), PullRequests(".")
+    leads.require(queue, "workq tidy")
 
     def check(snapshot, default):
         check_no_sprint(queue, pulls, snapshot, default, _note)

@@ -1,0 +1,7 @@
+[chat.main]
+enabled = true
+use = "announce"
+channel = "#agents"
+
+[lead]
+logins = ["scottvr"]

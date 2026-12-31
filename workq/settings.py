@@ -1,0 +1,392 @@
+"""Read and resolve the repository and operator settings for workq."""
+import json
+import os
+import re
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from workq.claims import ClaimsError, Queue
+
+REPO_PATH = ".workq/settings.toml"
+TLS_PORT = 6697
+# With `tls` on, the default port is TLS_PORT.
+DEFAULTS = {
+    "enabled": False,
+    "use": "announce",
+    "protocol": "irc",
+    "server": "",
+    "port": 6667,
+    "tls": False,
+    "channel": "",
+    "password_env": "",
+}
+_REPO_KEYS = tuple(key for key in DEFAULTS if key != "password_env")
+_OPERATOR_KEYS = ("enabled", "server", "port", "tls", "password_env")
+# GitHub logins, including those of bots and of accounts that a company manages.
+_LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*(?:\[bot\])?")
+# A name that TOML allows without quotes, so that messages and `chat.NAME.key` stay unambiguous.
+_NAME = re.compile(r"[A-Za-z0-9_-]+")
+_VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_SECRET_WORDS = {"password", "passwd", "passphrase", "secret", "credential",
+                 "authorization", "bearer"}
+_SECRET_PAIRS = {("api", "key"), ("access", "key"), ("private", "key")}
+
+
+def _looks_secret(key):
+    words = [part for part in re.split(r"[._\-\s]+", key.lower()) if part]
+    if not words:
+        return False
+    if any(word in _SECRET_WORDS for word in words):
+        return True
+    if words[-1] == "token":
+        return True
+    return any(pair in _SECRET_PAIRS for pair in zip(words, words[1:]))
+
+
+@dataclass
+class Entry:
+    """One chat, `[chat.NAME]`, resolved from the repo's and the operator's tables of that name."""
+    name: str
+    values: dict
+    sources: dict
+    repo_yes: bool
+    operator_yes: bool
+    # Which sides, "repo" or "operator", are off because something in them is wrong.
+    wrong: list
+    repo_file: str
+    operator_file: str
+
+    @property
+    def allowed(self):
+        return not self.wrong and not self.missing_yes() and not self.missing_settings()
+
+    def missing_yes(self):
+        missing = []
+        if not self.repo_yes:
+            missing.append("repo")
+        if not self.operator_yes:
+            missing.append("operator")
+        return missing
+
+    def missing_settings(self):
+        if self.missing_yes():
+            return []
+        missing = []
+        if not self.values["server"].strip():
+            missing.append({"setting": "server", "files": [self.repo_file, self.operator_file]})
+        if not self.values["channel"].strip():
+            missing.append({"setting": "channel", "files": [self.repo_file]})
+        return missing
+
+    def to_data(self):
+        return {"allowed": self.allowed, "repo_yes": self.repo_yes,
+                "operator_yes": self.operator_yes, "wrong": list(self.wrong),
+                "missing_yes": self.missing_yes(), "missing_settings": self.missing_settings()}
+
+
+@dataclass(frozen=True)
+class Lead:
+    """The repo's `[lead]` table. With errors, nobody can tell who the leads are."""
+    logins: tuple = ()
+    errors: tuple = ()
+
+    def includes(self, login):
+        return login.casefold() in {name.casefold() for name in self.logins}
+
+
+@dataclass
+class Settings:
+    default_branch: str
+    repo_present: bool = False
+    operator_present: bool = False
+    operator_path: str = ""
+    chats: list = field(default_factory=list)
+    lead: Lead | None = None  # None if the repo's file has no [lead] table
+    warnings: list = field(default_factory=list)
+    errors: list = field(default_factory=list)
+
+    def to_data(self):
+        return {
+            "repo": {"branch": self.default_branch, "path": REPO_PATH,
+                     "present": self.repo_present},
+            "operator": {"path": self.operator_path, "present": self.operator_present},
+            "settings": {"chat": {chat.name: dict(chat.values) for chat in self.chats}},
+            "sources": {f"chat.{chat.name}.{key}": source
+                        for chat in self.chats for key, source in chat.sources.items()},
+            "chat": {chat.name: chat.to_data() for chat in self.chats},
+            "warnings": list(self.warnings),
+            "errors": list(self.errors),
+        }
+
+
+@dataclass
+class _File:
+    """What one settings file says. `chats` has an entry for every name, also for a wrong one."""
+    chats: dict = field(default_factory=dict)
+    wrong: set = field(default_factory=set)
+    unreadable: bool = False
+    warnings: list = field(default_factory=list)
+    errors: list = field(default_factory=list)
+    lead: Lead | None = None
+
+    @classmethod
+    def broken(cls, error):
+        # A file that cannot be read may well hold a [lead] table.
+        return cls(unreadable=True, errors=[error], lead=Lead(errors=(error,)))
+
+    def is_wrong(self, name):
+        return self.unreadable or name in self.wrong
+
+
+def read_lead(queue):
+    """Return the default branch and the Lead in its settings, which is None without `[lead]`."""
+    try:
+        branch = queue.default_branch()
+    except ClaimsError:
+        if queue.has_head():
+            raise
+        return None, None  # the default branch has no commits, so it holds no settings
+    repo, _ = _read_repo(queue, branch)
+    return branch, repo.lead
+
+
+def lead_in(text):
+    """Return the Lead that a repo's settings file holds, or None if it has no `[lead]` table."""
+    return _parse_file(text, REPO_PATH, operator=False).lead
+
+
+def _read_repo(queue, branch):
+    """Return what the repo's settings file says, and whether there is one."""
+    label = f"{REPO_PATH} on {branch}"
+    try:
+        commit = queue.fetch_branch(branch)
+        text = queue.read_file(commit, REPO_PATH)
+    except (UnicodeDecodeError, ValueError) as error:
+        return _File.broken(f"{label}: not valid UTF-8: {error}"), True
+    if text is None:
+        return _File(), False
+    return _parse_file(text, label, operator=False), True
+
+
+def operator_path(env=None):
+    """Return the operator's workq settings path under XDG_CONFIG_HOME or ~/.config."""
+    env = os.environ if env is None else env
+    base = env.get("XDG_CONFIG_HOME", "")
+    # The XDG specification says to ignore a relative path, which here could land inside a repo.
+    root = Path(base) if os.path.isabs(base) else Path.home() / ".config"
+    return root / "workq" / "settings.toml"
+
+
+def build_settings(queue, *, env=None):
+    """Read the repo default branch and operator settings and resolve the effective values."""
+    branch = queue.default_branch()
+    repo_label = f"{REPO_PATH} on {branch}"
+    repo, repo_present = _read_repo(queue, branch)
+
+    path = operator_path(env)
+    op_label = str(path)
+    operator, op_present = _File(), path.exists()
+    if op_present:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError as error:
+            operator = _File.broken(f"{op_label}: cannot read: {error}")
+        except UnicodeDecodeError as error:
+            operator = _File.broken(f"{op_label}: not valid UTF-8: {error}")
+        else:
+            operator = _parse_file(text, op_label, operator=True)
+
+    orphans = [name for name in operator.chats if name not in repo.chats]
+    # If the repo's file cannot be read, nobody knows which names it has.
+    unmatched = [] if repo.unreadable else [
+        f"{op_label}: [chat.{name}] allows nothing, because {repo_label} has no [chat.{name}]"
+        for name in orphans]
+    return Settings(
+        default_branch=branch,
+        repo_present=repo_present,
+        lead=repo.lead,
+        operator_present=op_present,
+        operator_path=op_label,
+        chats=[_resolve(name, repo, operator, repo_label, op_label)
+               for name in [*repo.chats, *orphans]],
+        warnings=repo.warnings + operator.warnings + unmatched,
+        errors=repo.errors + operator.errors,
+    )
+
+
+def _resolve(name, repo, operator, repo_label, op_label):
+    repo_values = repo.chats.get(name, {})
+    op_values = operator.chats.get(name, {})
+    values, sources = {}, {}
+    for key, default in DEFAULTS.items():
+        if key in repo_values:
+            values[key], sources[key] = repo_values[key], "repo"
+        elif key in op_values and key != "enabled":
+            values[key], sources[key] = op_values[key], "operator"
+        else:
+            values[key], sources[key] = default, "default"
+    if sources["port"] == "default" and values["tls"]:
+        values["port"] = TLS_PORT
+    return Entry(
+        name=name,
+        values=values,
+        sources=sources,
+        repo_yes=repo_values.get("enabled", False),
+        operator_yes=op_values.get("enabled", False),
+        wrong=[side for side, file in (("repo", repo), ("operator", operator))
+               if file.is_wrong(name)],
+        repo_file=repo_label,
+        operator_file=op_label,
+    )
+
+
+def _parse_file(text, display, *, operator):
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        return _File.broken(f"{display}: invalid TOML: {error}")
+    result = _File()
+    for key, value in data.items():
+        if key == "chat":
+            continue
+        if key == "lead" and not operator:
+            _parse_lead(result, value, display)
+            continue
+        result.errors += _secret_errors({key: value}, "", display)
+        if _looks_secret(key):
+            continue
+        kind = f"section [{key}]" if isinstance(value, dict) else f"key {key}"
+        result.warnings.append(f"{display}: unknown {kind} ignored")
+    chat = data.get("chat", {})
+    if not isinstance(chat, dict):
+        result.errors.append(f"{display}: chat must hold one table for each chat, such as "
+                             "[chat.main]")
+        return result
+    plain = []
+    for name, table in chat.items():
+        if isinstance(table, dict):
+            _parse_chat(result, name, table, display, operator)
+        elif name in DEFAULTS and (operator or name != "password_env"):
+            plain.append(name)
+        elif _looks_secret(name):
+            result.errors += _secret_errors({name: table}, "chat", display)
+        elif isinstance(table, list) and any(isinstance(item, dict) for item in table):
+            if not _NAME.fullmatch(name):
+                result.errors.append(_name_error(name, display))
+                continue
+            result.errors += [f"{display}: chat.{name} must be a table, [chat.{name}], not a list",
+                              *_secret_errors({name: table}, "chat", display)]
+            result.chats[name] = {}
+            result.wrong.add(name)
+        else:
+            result.warnings.append(f"{display}: unknown key chat.{name} ignored")
+    if plain:
+        result.errors.append(
+            f"{display}: [chat] has settings directly in it ({', '.join(plain)}). Give the chat a "
+            "name and put them in a table of its own, such as [chat.main]. The repo's and the "
+            "operator's file must use the same name.")
+    return result
+
+
+def _parse_lead(result, table, display):
+    example = 'logins = ["name"]'
+    errors = []
+    logins = table.get("logins") if isinstance(table, dict) else None
+    if not isinstance(table, dict):
+        errors.append(f"{display}: lead must be a table, [lead], with {example}")
+    else:
+        for key, value in table.items():
+            if key == "logins":
+                continue
+            errors += _secret_errors({key: value}, "lead", display)
+            if not _looks_secret(key):
+                result.warnings.append(f"{display}: unknown key lead.{key} ignored")
+        if not isinstance(logins, list) or not logins:
+            errors.append(f"{display}: lead.logins must be a list of GitHub logins that is not "
+                          f"empty, such as {example}")
+        elif not all(isinstance(name, str) and _LOGIN.fullmatch(name) for name in logins):
+            errors.append(f"{display}: lead.logins must hold only GitHub logins, without @ or "
+                          f"spaces, such as {example}")
+    result.errors += errors
+    result.lead = Lead(errors=tuple(errors)) if errors else Lead(logins=tuple(logins))
+
+
+def _name_error(name, display):
+    return (f"{display}: chat name {json.dumps(name)} must be made of the letters a to z, "
+            "digits, - and _, such as [chat.main] or [chat.2]")
+
+
+def _parse_chat(result, name, table, display, operator):
+    if not _NAME.fullmatch(name):
+        result.errors.append(_name_error(name, display))
+        return
+    allowed = _OPERATOR_KEYS if operator else _REPO_KEYS
+    values, errors = {}, []
+    for key, value in table.items():
+        field_name = f"chat.{name}.{key}"
+        if key == "password_env" and not operator:
+            errors.append(f"{display}: {field_name} belongs only in the operator's own file, "
+                          "because each operator has their own password")
+        elif key in allowed:
+            problem = _validate(key, value)
+            if problem:
+                errors.append(f"{display}: {field_name} {problem}")
+            else:
+                values[key] = value
+        else:
+            errors += _secret_errors({key: value}, f"chat.{name}", display)
+            if not _looks_secret(key):
+                result.warnings.append(f"{display}: unknown key {field_name} ignored")
+    result.errors += errors
+    if errors:
+        result.wrong.add(name)
+    result.chats[name] = {} if errors else values
+
+
+def _secret_errors(table, prefix, display):
+    return [f"{display}: {path} looks like a secret; settings files must not hold "
+            "passwords or tokens. Keep secrets in the environment or a keychain."
+            for path in _secret_paths(table, prefix)]
+
+
+def _secret_paths(table, prefix):
+    for key, value in table.items():
+        path = f"{prefix}.{key}" if prefix else key
+        if _looks_secret(key):
+            yield path
+        elif isinstance(value, dict):
+            yield from _secret_paths(value, path)
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                if isinstance(item, dict):
+                    yield from _secret_paths(item, f"{path}[{index}]")
+
+
+def _validate(key, value):
+    if key in ("enabled", "tls"):
+        if type(value) is not bool:
+            return f"must be a boolean, not {type(value).__name__}"
+    elif key == "use":
+        if not isinstance(value, str):
+            return f"must be a string, not {type(value).__name__}"
+        if value != "announce":
+            return 'must be "announce" for now'
+    elif key in ("protocol", "server", "channel"):
+        if not isinstance(value, str):
+            return f"must be a string, not {type(value).__name__}"
+        if key == "protocol" and not value:
+            return "must not be empty"
+    elif key == "port":
+        if type(value) is not int:
+            return f"must be an integer, not {type(value).__name__}"
+        if not 1 <= value <= 65535:
+            return "must be between 1 and 65535"
+    elif key == "password_env":
+        # Somebody may have pasted the password itself, so never repeat the value.
+        if not isinstance(value, str) or not _VARIABLE.fullmatch(value):
+            return ("must be the name of an environment variable, made of the letters a to z, "
+                    "digits and _, and not starting with a digit. Put the password in that "
+                    "variable, not in this file. The value is not shown here in case it is the "
+                    "password")
+    return None

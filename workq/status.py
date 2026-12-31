@@ -10,6 +10,7 @@ from workq.choosing import describe_lost, survey, without_box
 from workq.claims import TIME_FORMAT, Claim
 from workq.completed import TASKS
 from workq.github import GitHubError
+from workq.needs import labels, misplaced_needs
 from workq.tasks import Task, matching, parse_tasks
 
 AVAILABLE = "available"
@@ -96,6 +97,12 @@ def read_status(queue, pulls, now=None, snapshot=None, *, every_push=False):
                 _check_pulls(entry, pulls, status, now)
     except GitHubError as error:
         status.github_error = str(error)
+    for task in found.tasks:
+        if task.checked:
+            continue  # a finished box cannot be offered too early, and stays in the file a while
+        for label in misplaced_needs(task, labels(found.tasks)):
+            status.problems.append(f"line {task.line}: its box line has \"Needs: {label}\", which "
+                                   "is ignored there; put \"Needs:\" on a line of its own")
     # The survey may have reported some of these already, and twin boxes share a record.
     status.problems = list(dict.fromkeys(status.problems))
     running = [entry for entry in status.tasks + status.elsewhere
@@ -155,7 +162,10 @@ def _why_free(claim):
 
 def _why_held(claim):
     if claim.state == "submitted":
-        return f"{claim.task} is submitted as PR {claim.pr}"
+        reason = f"{claim.task} is submitted as PR {claim.pr}"
+        if claim.revise is not None and not claim.revise.answered:
+            reason += f"; changes requested: {claim.revise.reason}"
+        return reason
     if claim.state == "paused":
         return f"{claim.task} is paused: {claim.reason}"
     return f"{claim.task} is claimed by {claim.worker}"
@@ -203,7 +213,10 @@ def _entry_data(entry):
             "branch_changed_at": _time(entry.branch_changed_at),
             "expires_at": _time(claim.expires_at), "deadline": _time(claim.deadline),
             "worker_version": claim.worker_version, "version_attempt": claim.version_attempt,
+            "revise": claim.revise.to_data() if claim.revise is not None else None,
             **versioning.version_data(label, claimed=claim.state == "claimed")}
+        data["changes_requested"] = (
+            claim.revise.reason if claim.revise is not None and not claim.revise.answered else None)
     return data
 
 

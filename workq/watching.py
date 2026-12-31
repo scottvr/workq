@@ -69,6 +69,7 @@ class Watcher:
         self.cutoff = _EVER if once and since is None else since
         self.may_write = {}
         self.feedback_seen = set()
+        self.revision_seen = set()
         self.queue = Queue(repo)
         self.started = False
         self.github_ready = False
@@ -82,6 +83,7 @@ class Watcher:
         self.last_config_holds = set()
         self.pr_states = {}
         self.checks_state = {}
+        self.conflicts_seen = set()
 
     def look(self, now):
         now = now.astimezone(timezone.utc).replace(microsecond=0)
@@ -106,6 +108,7 @@ class Watcher:
         github_error = None
         results = None
         checks_by_pr = {}
+        mergeable_by_pr = {}
         new_feedback = []
         own = None  # the pull requests of the worker's claims, or None for everybody's
         try:
@@ -117,8 +120,9 @@ class Watcher:
             seen_feedback = {}
             authors = {}
             for number in open_numbers:
-                checks_by_pr[number], seen_feedback[number], authors[number] = (
+                checks_by_pr[number], seen_feedback[number], authors[number], mergeable = (
                     pulls.activity(number))
+                mergeable_by_pr[number] = mergeable
             new_feedback = self._new_feedback(
                 pulls, self._owners(snapshot, results), open_numbers, seen_feedback, authors)
         except GitHubError as error:
@@ -150,6 +154,9 @@ class Watcher:
             else:
                 events.append(Event(now, "summary", self._worker_summary(snapshot, results)))
             events += current
+            if github_error is None and results is not None:
+                events += self._conflict_events(snapshot, results, mergeable_by_pr, now)
+            events += self._revise_events(snapshot, now)
             if github_error is None:
                 events += self._feedback_events(new_feedback, pulls,
                                                 self._owners(snapshot, results), now)
@@ -169,6 +176,7 @@ class Watcher:
 
         events += self._queue_events(snapshot, status, config_versions, current_config,
                                      histories, now)
+        events += self._revise_events(snapshot, now)
         if github_error is None and results is not None:
             if not self.github_ready:
                 self._baseline_github(results, checks_by_pr)
@@ -176,6 +184,7 @@ class Watcher:
                     events += self._finished_checks(results, checks_by_pr, snapshot, own, now)
             else:
                 events += self._pull_events(results, checks_by_pr, snapshot, own, now)
+            events += self._conflict_events(snapshot, results, mergeable_by_pr, now)
             events += self._feedback_events(new_feedback, pulls,
                                             self._owners(snapshot, results), now)
         return events
@@ -255,6 +264,25 @@ class Watcher:
         if results is not None:
             events += self._finished_checks(results, checks_by_pr, snapshot,
                                             None if self.worker is None else own, now)
+        return events
+
+    def _revise_events(self, snapshot, now):
+        """Report unanswered change requests, with their whole text, until answered."""
+        events = []
+        for task_id, claim in sorted(snapshot.claims.items()):
+            revision = claim.revise
+            if (claim.state != "submitted" or revision is None or revision.answered
+                    or not self._concerns(claim)):
+                continue
+            if not self.once:
+                if revision.id in self.revision_seen:
+                    continue
+                self.revision_seen.add(revision.id)
+            events.append(Event(now, "revise", {
+                "task": task_id, "attempt": claim.attempt, "worker": claim.worker,
+                "pr": claim.pr, "reason": revision.reason, "id": revision.id,
+                "requested_at": _fmt(revision.requested_at),
+            }))
         return events
 
     def _finished_checks(self, results, checks_by_pr, snapshot, own, now):
@@ -431,6 +459,34 @@ class Watcher:
                 events.append(Event(now, "expired", _claim_data(task_id, claim)))
         return events
 
+    def _conflict_events(self, snapshot, results, mergeable_by_pr, now):
+        """Say when a submitted pull request conflicts, so GitHub runs no checks on it."""
+        events = []
+        owners = self._owners(snapshot, results)
+        for pull in sorted(results, key=lambda item: item.number):
+            if pull.state != "open" or str(
+                    mergeable_by_pr.get(pull.number) or "").upper() != "CONFLICTING":
+                continue
+            owner = owners.get(pull.number)
+            if owner is None or owner[1].state != "submitted":
+                continue
+            if not self.once and pull.number in self.conflicts_seen:
+                continue
+            if not self.once:
+                self.conflicts_seen.add(pull.number)
+            task_id, claim = owner
+            events.append(Event(now, "conflict", {
+                "pr": pull.number, "task": task_id, "branch": pull.branch,
+                "target": claim.target,
+            }))
+        if not self.once:
+            # GitHub says UNKNOWN for a while after each push to the target: that solves nothing.
+            still_open = {pull.number for pull in results if pull.state == "open"}
+            self.conflicts_seen = {
+                number for number in self.conflicts_seen & still_open
+                if str(mergeable_by_pr.get(number) or "").upper() != "MERGEABLE"}
+        return events
+
     def _pull_events(self, results, checks_by_pr, snapshot, own, now):
         events = []
         # Newly merged pull requests.
@@ -531,6 +587,7 @@ def _claim_data(task_id, claim):
         "attempt": claim.attempt, "state": claim.state, "branch": claim.branch,
         "target": claim.target, "pr": claim.pr, "reason": claim.reason,
         "expires_at": _fmt(claim.expires_at),
+        "revise": claim.revise.to_data() if claim.revise is not None else None,
     }
 
 
@@ -596,6 +653,13 @@ def _body(kind, data):
                 f"({shorten(data['text'], 80)})")
     if kind == "expired":
         return f"expired: claim on {_label(data)} by {data['worker']} ({data['attempt']})"
+    if kind == "conflict":
+        target = f" {data['target']}" if data.get("target") else ""
+        return (f"conflict: PR {data['pr']} for {_label(data)} conflicts with its target{target}; "
+                "GitHub does not run checks on it until the conflict is solved")
+    if kind == "revise":
+        return (f"changes requested: {_label(data)} ({data['attempt']}, {data['worker']}, "
+                f"PR {data['pr']}): {data['reason']}")
     if kind == "checks-finished":
         checks = ", ".join(f"{check['name']} {check['result']}" for check in data["checks"])
         task = f" for {data['task']}" if data.get("task") else ""

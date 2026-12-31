@@ -7,7 +7,7 @@ import argparse
 import functools
 import sys
 
-from workq import versioning
+from workq import leads, versioning
 from workq.claims import MAINTAINER, ClaimsError, LostRace, Queue, retrying
 from workq.github import GitHubError
 
@@ -49,6 +49,10 @@ def stop(args, change):
     """Pause or release a task with `change`, a method of Queue."""
     if args.maintainer:
         queue = Queue(".")
+        name = change.__name__
+        leads.require(queue, f"workq {name} --maintainer",
+                      f"A worker gives up its own task with `workq {name} TASK --attempt ID "
+                      "--reason WHY`")
         seen = queue.load().claims.get(args.task)
 
         def attempt():

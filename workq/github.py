@@ -67,6 +67,40 @@ class Feedback:
 
 
 @dataclass(frozen=True)
+class HistoryFeedback:
+    """One conversation comment or formal review in a pull request's history."""
+
+    kind: str  # "comment" or "review"
+    author: str
+    time: datetime
+    body: str
+
+
+@dataclass(frozen=True)
+class PullRequestHistory:
+    """What a finished pull request's history says about review rounds."""
+
+    number: int
+    author: str
+    body: str
+    merged_at: datetime | None
+    feedback: tuple
+    commits: tuple
+    merged_by: str | None = None
+    complete: bool = True
+
+
+@dataclass(frozen=True)
+class Issue:
+    """An issue opened on GitHub."""
+
+    number: int
+    title: str
+    body: str
+    author: str
+
+
+@dataclass(frozen=True)
 class Access:
     """A repo, and whether the login of `gh` may push to it."""
 
@@ -203,12 +237,11 @@ class PullRequests:
         return tuple(paths)
 
     def activity(self, number):
-        """Return the checks, the Feedback and the author of pull request `number`, from one `gh`
-        call.
+        """Return the checks, Feedback, author and mergeability of PR `number`, from one `gh` call.
 
         The reviews come without a numeric ID or link: `review_links` supplies them.
         """
-        data = self._view(number, "statusCheckRollup,comments,reviews,author")
+        data = self._view(number, "statusCheckRollup,comments,reviews,author,mergeable")
         checks = self._checks(data)
         try:
             feedback = []
@@ -227,10 +260,13 @@ class PullRequests:
                     _association(review), str(review.get("state") or "").upper() or None,
                     _time(review["submittedAt"]), None, review.get("body") or ""))
             author = _login(data)
+            mergeable = data.get("mergeable")
+            if mergeable is not None and not isinstance(mergeable, str):
+                raise TypeError("mergeable is not a string")
         except (KeyError, TypeError, ValueError, AttributeError) as error:
             raise GitHubError(f"cannot read the output of gh pr view for feedback: {error!r}"
                               ) from error
-        return checks, feedback, author
+        return checks, feedback, author, mergeable
 
     def inline_comments(self, since, number=None):
         """Return the Feedback of every inline review comment written since `since`, on pull request
@@ -265,7 +301,12 @@ class PullRequests:
     def may_write(self, user):
         """Whether `user` may write to the repo. Raises GitHubError if GitHub does not say."""
         path = f"repos/{{owner}}/{{repo}}/collaborators/{quote(user, safe='')}/permission"
-        data = _api(path, env={**os.environ, "GH_REPO": self._url()})
+        try:
+            data = _api(path, env={**os.environ, "GH_REPO": self._url()})
+        except GitHubError as error:
+            if "not a user" in str(error).lower():
+                return False  # a bot or deleted account is not a reviewer
+            raise
         permission = data.get("permission")
         if not isinstance(permission, str):
             raise GitHubError(f"GitHub does not say what {user} may do")
@@ -321,6 +362,42 @@ class PullRequests:
             raise GitHubError("unexpected output of gh pr view")
         return data
 
+    def histories(self, numbers, *, batch=20):
+        """Return {number: PullRequestHistory} for `numbers`, in batched GraphQL requests."""
+        wanted = sorted(set(numbers))
+        if not wanted:
+            return {}
+        found = {}
+        for start in range(0, len(wanted), batch):
+            chunk = wanted[start:start + batch]
+            query = _history_query(chunk)
+            output = _run("gh", "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
+                          "-f", f"query={query}",
+                          env={**os.environ, "GH_REPO": self._url()})
+            try:
+                data = json.loads(output)
+            except ValueError as error:
+                raise GitHubError(f"cannot read the output of gh api graphql: {error!r}") from error
+            if not isinstance(data, dict):
+                raise GitHubError("unexpected output of gh api graphql")
+            if data.get("errors"):
+                raise GitHubError(f"cannot read pull request history: {data['errors']}")
+            repository = (data.get("data") or {}).get("repository")
+            if not isinstance(repository, dict):
+                raise GitHubError("gh api graphql did not return the repository")
+            for number in chunk:
+                node = repository.get(f"pr_{number}")
+                if node is None:
+                    raise GitHubError(f"pull request {number} was not found on GitHub")
+                if not isinstance(node, dict):
+                    raise GitHubError(f"unexpected history for pull request {number}")
+                try:
+                    found[number] = _history(number, node)
+                except (KeyError, TypeError, ValueError) as error:
+                    raise GitHubError(f"cannot read the history of pull request {number}: "
+                                      f"{error!r}") from error
+        return found
+
     def body(self, number):
         """Return the body of pull request `number`."""
         output = _run("gh", "pr", "view", str(number), "--repo", self._url(), "--json", "body")
@@ -329,9 +406,15 @@ class PullRequests:
         except (ValueError, KeyError, TypeError) as error:
             raise GitHubError(f"cannot read the output of gh pr view: {error!r}") from error
 
-    def merge(self, number):
-        """Merge pull request `number` on GitHub, or raise GitHubError if it refuses."""
-        _run("gh", "pr", "merge", str(number), "--repo", self._url(), "--squash")
+    def merge(self, number, commit=None):
+        """Merge pull request `number` on GitHub, or raise GitHubError if it refuses.
+
+        With `commit`, GitHub must still see that commit as the pull request's head.
+        """
+        command = ["gh", "pr", "merge", str(number), "--repo", self._url(), "--squash"]
+        if commit is not None:
+            command += ["--match-head-commit", commit]
+        _run(*command)
 
     def comment(self, number, body):
         _run("gh", "pr", "comment", str(number), "--repo", self._url(), "--body-file", "-",
@@ -360,6 +443,124 @@ class PullRequests:
                 raise GitHubError(f"there are too many {state} pull requests to check them all")
             self._lists[state, more] = pulls
         return self._lists[state, more]
+
+
+class Issues:
+    """The issues of the GitHub repo that `remote` of the clone at `repo` points to."""
+
+    def __init__(self, repo, remote="origin"):
+        self.repo = repo
+        self.remote = remote
+        self._url_cache = None
+
+    def has_issues(self):
+        """Whether GitHub says this repo has issues enabled, or None if it does not say."""
+        data = _api("repos/{owner}/{repo}", env={**os.environ, "GH_REPO": self._url()})
+        value = data.get("has_issues")
+        if value is None:
+            return None
+        if not isinstance(value, bool):
+            raise GitHubError("GitHub does not say whether issues are enabled")
+        return value
+
+    def list_open(self):
+        """Return every open issue."""
+        output = _run("gh", "issue", "list", "--repo", self._url(), "--state", "open",
+                      "--limit", str(_LIMIT), "--json", "number,title,body,author")
+        try:
+            items = json.loads(output)
+            if not isinstance(items, list):
+                raise TypeError("issues is not a list")
+            if len(items) >= _LIMIT:
+                raise GitHubError("there are too many open issues to check them all")
+            return [_issue(item) for item in items]
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            raise GitHubError(f"cannot read the output of gh issue list: {error!r}") from error
+
+    def list_closed(self, search):
+        """Return closed issues matching the GitHub search `search`."""
+        output = _run("gh", "issue", "list", "--repo", self._url(), "--state", "closed",
+                      "--search", search, "--limit", str(_LIMIT), "--json", "number,title")
+        try:
+            items = json.loads(output)
+            if not isinstance(items, list):
+                raise TypeError("issues is not a list")
+            if len(items) >= _LIMIT:
+                raise GitHubError("there are too many closed issues to check them all")
+            found = []
+            for item in items:
+                if not isinstance(item, dict):
+                    raise TypeError("issue is not an object")
+                number, title = item["number"], item["title"]
+                if not isinstance(number, int) or not isinstance(title, str):
+                    raise TypeError("issue number or title is wrong")
+                found.append(Issue(number, title, "", ""))
+            return found
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            raise GitHubError(f"cannot read the output of gh issue list: {error!r}") from error
+
+    def get(self, number):
+        """Return issue `number`."""
+        output = _run("gh", "issue", "view", str(number), "--repo", self._url(), "--json",
+                      "number,title,body,author")
+        try:
+            return _issue(json.loads(output))
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            raise GitHubError(f"cannot read the output of gh issue view: {error!r}") from error
+
+    def create(self, title, body):
+        """Open a new issue and return its number. If this raises, the issue may exist."""
+        output = _run("gh", "issue", "create", "--repo", self._url(), "--title", title,
+                      "--body-file", "-", input=body)
+        url = re.search(r"/issues/(\d+)\s*$", output)
+        if not url:
+            url = re.search(r"#?(\d+)\s*$", output)
+        if not url:
+            raise GitHubError(f"gh issue create did not end with an issue URL: {output!r}")
+        return int(url.group(1))
+
+    def may_write(self, user):
+        """Whether `user` may write to the repo. Raises GitHubError if GitHub does not say."""
+        path = f"repos/{{owner}}/{{repo}}/collaborators/{quote(user, safe='')}/permission"
+        try:
+            data = _api(path, env={**os.environ, "GH_REPO": self._url()})
+        except GitHubError as error:
+            if "not a user" in str(error).lower():
+                return False
+            raise
+        permission = data.get("permission")
+        if not isinstance(permission, str):
+            raise GitHubError(f"GitHub does not say what {user} may do")
+        return permission in ("admin", "write")
+
+    def _url(self):
+        if self._url_cache is None:
+            self._url_cache = _url(self.repo, self.remote)
+        return self._url_cache
+
+
+def _issue(data):
+    if not isinstance(data, dict):
+        raise TypeError("issue is not an object")
+    number = data["number"]
+    title = data["title"]
+    body = data.get("body")
+    author = data.get("author")
+    if not isinstance(number, int) or not isinstance(title, str):
+        raise TypeError("issue number or title is wrong")
+    if body is None:
+        body = ""
+    if not isinstance(body, str):
+        raise TypeError("issue body is not a string")
+    if isinstance(author, dict):
+        login = author.get("login")
+    else:
+        login = author
+    if login is None:
+        login = "ghost"
+    if not isinstance(login, str):
+        raise TypeError("issue author is wrong")
+    return Issue(number, title, body, login)
 
 
 class Repo:
@@ -556,6 +757,97 @@ def _association(item):
 
 def _time(text):
     return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def _history_query(numbers):
+    parts = []
+    for number in numbers:
+        parts.append(f"""    pr_{number}: pullRequest(number: {number}) {{
+      number
+      author {{ login }}
+      body
+      mergedAt
+      mergedBy {{ login }}
+      comments(first: 50) {{
+        nodes {{ author {{ login }} createdAt body }}
+        pageInfo {{ hasNextPage }}
+      }}
+      reviews(first: 50) {{
+        nodes {{
+          author {{ login }}
+          state
+          submittedAt
+          body
+          comments(first: 50) {{
+            nodes {{ author {{ login }} createdAt body }}
+            pageInfo {{ hasNextPage }}
+          }}
+        }}
+        pageInfo {{ hasNextPage }}
+      }}
+      commits(first: 50) {{
+        nodes {{ commit {{ committedDate }} }}
+        pageInfo {{ hasNextPage }}
+      }}
+    }}""")
+    return ("""query History($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+""" + "\n".join(parts) + """
+  }
+}
+""")
+
+
+def _nodes(connection, what):
+    if not isinstance(connection, dict):
+        raise TypeError(f"{what} is not a connection")
+    complete = not bool((connection.get("pageInfo") or {}).get("hasNextPage"))
+    nodes = connection.get("nodes")
+    if not isinstance(nodes, list):
+        raise TypeError(f"{what} is not a list")
+    return nodes, complete
+
+
+def _history(number, node):
+    comments = node.get("comments") or {}
+    reviews = node.get("reviews") or {}
+    commits = node.get("commits") or {}
+    complete = True
+    feedback = []
+    comment_nodes, ok = _nodes(comments, "comments")
+    complete &= ok
+    for comment in comment_nodes:
+        feedback.append(HistoryFeedback(
+            "comment", _login(comment), _time(comment["createdAt"]),
+            str(comment.get("body") or "")))
+    review_nodes, ok = _nodes(reviews, "reviews")
+    complete &= ok
+    for review in review_nodes:
+        submitted = review.get("submittedAt")
+        if not submitted:
+            continue
+        times = [_time(submitted)]
+        inline_nodes, ok = _nodes(review.get("comments") or {}, "review comments")
+        complete &= ok
+        for comment in inline_nodes:
+            times.append(_time(comment["createdAt"]))
+        feedback.append(HistoryFeedback(
+            "review", _login(review), max(times), str(review.get("body") or "")))
+    commit_nodes, ok = _nodes(commits, "commits")
+    complete &= ok
+    commit_times = []
+    for item in commit_nodes:
+        commit = item["commit"]
+        commit_times.append(_time(commit["committedDate"]))
+    merged = node.get("mergedAt")
+    merged_by = node.get("mergedBy")
+    merged_by_login = (merged_by or {}).get("login") if isinstance(merged_by, dict) else None
+    body = node.get("body")
+    return PullRequestHistory(
+        number, _login(node), body if isinstance(body, str) else "",
+        _time(merged) if isinstance(merged, str) and merged else None,
+        tuple(feedback), tuple(sorted(commit_times)),
+        str(merged_by_login) if merged_by_login else None, complete)
 
 
 def _url(repo, remote):

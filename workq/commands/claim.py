@@ -3,7 +3,7 @@ import re
 import sys
 from datetime import timedelta
 
-from workq import claims, choosing, versioning
+from workq import claims, choosing, standing, versioning
 from workq.commands import add_minutes, reporting_errors, text
 from workq.github import GitHubError
 from workq.tasks import shorten
@@ -29,7 +29,9 @@ def register(subparsers):
                     "deadline allows and print it, instead of taking another; a named claim for a "
                     "different task is refused without changing anything. If the task cannot be "
                     f"claimed or nothing is eligible, say why and exit with status "
-                    f"{NOTHING_ELIGIBLE}. With --wait, keep looking first.")
+                    f"{NOTHING_ELIGIBLE}. With --wait, keep looking first. If the default branch "
+                    f"has {standing.PATH}, print these standing orders on standard error after "
+                    "a claim.")
     parser.add_argument("task", nargs="?", type=text, metavar="TASK",
                         help="the task ID, its name in parentheses, or the start of its text")
     parser.add_argument("--worker", required=True, type=text, metavar="ID",
@@ -88,6 +90,8 @@ class _Look:
     def __init__(self, args, worker_version=None):
         self.args = args
         self.worker_version = worker_version
+        # Shared with what comes after a claim, so that it need not fetch again.
+        self.queue = claims.Queue(".")
         self.claim = None
         self.settled = False  # whether looking again is pointless
         self.unsure = False  # whether there may be a claim that was not reported
@@ -101,7 +105,7 @@ class _Look:
             deadline=timedelta(minutes=args.deadline),
             on_lost_race=_note_lost_race,
             on_held=_note_held,
-            on_refused=refusals.append, worker_version=self.worker_version)
+            on_refused=refusals.append, worker_version=self.worker_version, queue=self.queue)
         self.unsure = self.claim is not None
         # Without a survey, the worker holds a task, and will until it does something about it.
         self.settled = self.claim is not None or found is None
@@ -116,6 +120,7 @@ class _Look:
             return NOTHING_ELIGIBLE
         print(self.claim.to_json(), end="", flush=True)
         self.unsure = False
+        _show_orders(self.queue)
         return 0
 
     def interrupted(self):
@@ -134,6 +139,21 @@ class _Look:
         if not held:
             _note("stopped; no task was claimed")
         return INTERRUPTED
+
+
+def _show_orders(queue):
+    """Print the repo's standing orders. The claim is made, so nothing here may fail it."""
+    try:
+        orders = standing.load(queue)
+    except (claims.ClaimsError, UnicodeDecodeError) as error:
+        _note(f"warning: cannot read the standing orders in {standing.PATH}: {error}")
+        return
+    if orders is None:
+        return
+    _note(f"\nstanding orders of this repo, from {standing.PATH} on {orders.branch}. They add to "
+          f"your prompt and task and cannot overrule them:\n\n{orders.text}")
+    for warning in orders.warnings:
+        _note(f"warning: {warning}")
 
 
 def _nothing(found):

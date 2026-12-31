@@ -49,20 +49,27 @@ class Row:
     rejected: int = 0
     expired: int = 0
     durations: list = field(default_factory=list)
+    accepted_without_changes: int = 0
+    unknown_review_rounds: int = 0
+    review_rounds: list = field(default_factory=list)
 
     def median_seconds(self):
         if not self.durations:
             return None
-        values = sorted(self.durations)
-        middle = len(values) // 2
-        if len(values) % 2:
-            return values[middle]
-        return (values[middle - 1] + values[middle]) / 2
+        return _median(self.durations)
+
+    def median_review_rounds(self):
+        if not self.review_rounds:
+            return None
+        return _median(self.review_rounds)
 
     def to_data(self, by):
         return {by: self.name, "finished": self.finished, "attempts": self.attempts,
                 "released": self.released, "rejected": self.rejected, "expired": self.expired,
-                "median_claim_to_submission_seconds": self.median_seconds()}
+                "median_claim_to_submission_seconds": self.median_seconds(),
+                "accepted_without_changes": self.accepted_without_changes,
+                "median_review_rounds": self.median_review_rounds(),
+                "review_rounds_unknown": self.unknown_review_rounds}
 
 
 @dataclass
@@ -97,29 +104,119 @@ def build_summary(queue, pulls, *, by="worker", sprint=None, since=None, now=Non
         tasks &= {entry.task for entry in completed}
     attempt_map = {task: _attempts(queue, snapshot, task, now) for task in tasks}
 
+    numbers = {entry.pr for entry in completed}
+    if by == "model":
+        numbers |= {attempt.pr for attempts in attempt_map.values() for attempt in attempts
+                    if attempt.pr is not None}
+    histories, github_error = _histories(pulls, numbers)
+    rounds, review_error = _review_stats(completed, pulls, histories)
+    github_error = github_error or review_error
+
     if by == "worker":
         groups = {}
         for entry in completed:
-            _group(groups, entry.worker).finished += 1
+            row = _group(groups, entry.worker)
+            row.finished += 1
+            _add_rounds(row, rounds.get(entry.task))
         for task in sorted(tasks):
             for attempt in attempt_map[task]:
                 row = _group(groups, attempt.worker)
                 _add_attempt(row, attempt)
         return Summary(by, [groups[name] for name in sorted(groups)], github_error, model_note)
 
-    numbers = {entry.pr for entry in completed}
-    numbers |= {attempt.pr for attempts in attempt_map.values() for attempt in attempts
-                if attempt.pr is not None}
-    models, github_error = _models(pulls, numbers)
+    models = _models_from_histories(numbers, histories)
     groups = {}
     for entry in completed:
         model = models.get(entry.pr, UNKNOWN)
-        _group(groups, model).finished += 1
+        row = _group(groups, model)
+        row.finished += 1
+        _add_rounds(row, rounds.get(entry.task))
     for task in sorted(tasks):
         for attempt in attempt_map[task]:
             model = models.get(attempt.pr, UNKNOWN) if attempt.pr is not None else UNKNOWN
             _add_attempt(_group(groups, model), attempt)
     return Summary(by, [groups[name] for name in sorted(groups)], github_error, model_note)
+
+
+def _median(values):
+    values = sorted(values)
+    middle = len(values) // 2
+    if len(values) % 2:
+        return values[middle]
+    return (values[middle - 1] + values[middle]) / 2
+
+
+def _histories(pulls, numbers):
+    if not numbers:
+        return {}, None
+    try:
+        return pulls.histories(sorted(numbers)), None
+    except GitHubError as error:
+        return {}, str(error)
+
+
+def _review_stats(completed, pulls, histories):
+    rounds = {}
+    allowed = {}
+    error = None
+    for entry in completed:
+        if entry.task in rounds:
+            continue
+        if error is not None:
+            rounds[entry.task] = None
+            continue
+        history = histories.get(entry.pr)
+        if history is None:
+            rounds[entry.task] = None
+            continue
+        try:
+            rounds[entry.task] = _round_count(history, pulls, allowed)
+        except GitHubError as failure:
+            error = str(failure)
+            rounds[entry.task] = None
+    return rounds, error
+
+
+def _round_count(history, pulls, allowed):
+    if (not history.complete or history.merged_by is None
+            or history.merged_by == history.author):
+        return None
+    author = history.author
+    feedback_times = []
+    for item in history.feedback:
+        if item.author == author:
+            continue
+        if item.author not in allowed:
+            allowed[item.author] = pulls.may_write(item.author)
+        if allowed[item.author]:
+            feedback_times.append(item.time)
+    commits = list(history.commits)
+    if history.merged_at is not None:
+        commits = [commit for commit in commits if commit <= history.merged_at]
+    elif feedback_times and commits:
+        return None
+    feedback_times.sort()
+    commits.sort()
+    rounds = 0
+    index = 0
+    pending = False
+    for commit in commits:
+        while index < len(feedback_times) and feedback_times[index] < commit:
+            pending = True
+            index += 1
+        if pending:
+            rounds += 1
+            pending = False
+    return rounds
+
+
+def _add_rounds(row, rounds):
+    if rounds is None:
+        row.unknown_review_rounds += 1
+    else:
+        row.review_rounds.append(rounds)
+        if rounds == 0:
+            row.accepted_without_changes += 1
 
 
 def _group(groups, name):
@@ -189,20 +286,12 @@ def _attempts(queue, snapshot, task_id, now):
     return order
 
 
-def _models(pulls, numbers):
-    models, error = {}, None
+def _models_from_histories(numbers, histories):
+    models = {}
     for number in sorted(numbers):
-        if error is not None:
-            models[number] = UNKNOWN
-            continue
-        try:
-            body = pulls.body(number)
-        except GitHubError as failure:
-            error, model = str(failure), UNKNOWN
-        else:
-            match = _MODEL.search(body or "")
-            model = match.group(1).strip() if match else UNKNOWN
-            if not model:
-                model = UNKNOWN
-        models[number] = model
-    return models, error
+        history = histories.get(number)
+        body = history.body if history is not None else ""
+        match = _MODEL.search(body or "")
+        model = match.group(1).strip() if match else UNKNOWN
+        models[number] = model or UNKNOWN
+    return models

@@ -5,8 +5,8 @@ import math
 import re
 import sys
 
-from workq import versioning
-from workq.claims import TIME_FORMAT, Queue
+from workq import standing, versioning
+from workq.claims import TIME_FORMAT, ClaimsError, Queue
 from workq.commands import reporting_errors
 from workq.github import PullRequests
 from workq.showing import list_finished, show_task
@@ -19,7 +19,8 @@ def register(subparsers):
         "show", help="list finished tasks, or show one task in full",
         description="List every finished task, latest first, with its ID, pull request, worker and "
                     "the UTC date it was merged. With an ID, show that task in full, finished or "
-                    "not, with every attempt at it, oldest first. Anything without a date is at "
+                    "not, with every attempt at it, oldest first, and then the repo's standing orders "
+                    "if it has any. Anything without a date is at "
                     "the end. Run it in a clone of the repo. It changes nothing. If pull requests "
                     "cannot be checked, it shows the rest and exits with status 1.")
     parser.add_argument("task", metavar="ID", nargs="?", type=_task_id,
@@ -48,6 +49,7 @@ def run(args):
         print(json.dumps(found.to_data(), indent=2, ensure_ascii=False))
     elif args.task:
         _show_task(found)
+        _show_orders(queue)
     elif args.table:
         _show_table(found)
     else:
@@ -103,6 +105,21 @@ def _show_task(task):
         _show_attempt(attempt)
     if task.unreadable:
         print(f"\nversions of its record that cannot be read: {task.unreadable}")
+
+
+def _show_orders(queue):
+    try:
+        orders = standing.load(queue)
+    except (ClaimsError, UnicodeDecodeError) as error:
+        print(f"workq: warning: cannot read the standing orders in {standing.PATH}: {error}",
+              file=sys.stderr)
+        return
+    if orders is None:
+        return
+    print(f"\nstanding orders, from {standing.PATH} on {orders.branch}:\n\n{orders.text}",
+          flush=True)
+    for warning in orders.warnings:
+        print(f"workq: warning: {warning}", file=sys.stderr)
 
 
 def _show_attempt(attempt):

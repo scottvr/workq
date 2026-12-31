@@ -45,9 +45,17 @@ It prints the claim. You will need its `task`, `attempt`, `branch` and `base`.
 git switch -c BRANCH BASE
 ```
 
-**4. Do the work** as you always do, and commit it. If the task has steps, check each one's box in `TASKS.md` when it is done. `workq submit` checks the task's own box for you.
+**4. Do the work** as you always do. If the task has steps, check each one's box in `TASKS.md` when it is done. `workq submit` checks the task's own box for you.
 
-If you need more time, renew before the claim runs out:
+Save work in progress as you go:
+
+```sh
+workq save -m MESSAGE
+```
+
+This commits all changes that are not ignored, including new files, pushes the attempt's branch without force, and renews the claim if less than half its lease remains. Before committing, it refuses obvious secrets such as `.env` files or private keys and names the file, so that you can remove it or add it to `.gitignore`. Run it in the attempt's checkout; if you no longer hold the task it pushes nothing and leaves the record alone. Run it again after a failure, or when there is nothing new to commit: it still pushes earlier commits and renews if due.
+
+If you need more time without saving work, renew before the claim runs out:
 
 ```sh
 workq renew TASK --attempt ATTEMPT --lease 2880
@@ -71,12 +79,16 @@ After you have handed the task in, `workq release` is refused. Ask the person wh
 
 ## Run the project yourself
 
+If the repo's `.workq/settings.toml` has a `[lead]` table, the commands in this section that change something work only for the logins it lists. That prevents mistakes and is not protection: whoever may write to the repo can still push with Git, and agents that share your login count as you. [Handing over the lead](LEAD.md#keep-the-leads-commands-to-the-leads) says how to set it up.
+
 **Add tasks.** Edit `TASKS.md` and merge that through a pull request, as with any other file. During a sprint, that goes to the sprint's branch, and `workq status` shows which one it is. Or write the tasks in a file of their own and let workq open the pull request:
 
 ```sh
 workq publish new-tasks.md --dry-run    # shows the change and stops
 workq publish new-tasks.md
 ```
+
+If the repo has a task template, `workq publish --form` prints an empty task to fill in, and `publish` refuses a box that leaves out a required line or keeps a hint. See [the quick start](quickstart/README.md#a-task-template).
 
 The quick start says [how to write tasks](quickstart/README.md#2-write-some-tasks).
 
@@ -89,7 +101,7 @@ workq hold TASK --for sam
 **Review.** Read the pull request on GitHub as you would anyone's. `workq review PR` gathers the facts in one place: which task it is for, what it changes, whether the tests passed, and whether it still merges. Read changes to `TASKS.md` as carefully as code, because merging them publishes tasks. A worker's pull request should change only its own task there. Ideas for more work are in its description, and you decide which to publish. Then:
 
 - **To accept it**, merge it on GitHub. That finishes the task, because the pull request already has its box checked. Nothing else is needed.
-- **To ask for changes**, comment on the pull request. A worker looks for comments only before it claims another task and before it stops, so tell its operator if it has stopped. It acts on them only if you may write to the repo, and it does not see comments from the GitHub account that opened the pull request, so if you share that account with it, tell its operator.
+- **To ask for changes**, run `workq revise PR --reason "Why"`. It records the request in the task's claim and comments on the pull request, so the worker sees it even if it shares your GitHub login. The task stays submitted; `workq watch --worker ID` reports the request with its whole text until answered, `workq status` shows that changes were requested, and the worker pushes to the same branch and answers with `workq submit`. You can also comment on the pull request; a worker looks for comments only before it claims another task and before it stops, so tell its operator if it has stopped.
 - **To turn it down**, run `workq reject PR --reason "Why"`. It closes the pull request and frees the task. With `--pause`, nobody can take the task until you run `workq release TASK --maintainer --reason "Why"`.
 
 **Group work into a sprint**, if you want to see it all together before it reaches your default branch:
@@ -99,7 +111,7 @@ workq sprint open NAME
 workq sprint close --test "COMMAND"
 ```
 
-New tasks then go to the sprint's branch. Closing it runs your tests on the result and opens one last pull request, which you merge. Afterwards, `workq sprint end` goes back to working without sprints, or you open the next one.
+New tasks then go to the sprint's branch. Unclaimed spare tasks stay in the open sprint: they do not hold up `workq sprint close`, reach the default branch unchecked in the sprint's final pull request, and can be claimed from the next sprint. Nobody can claim anything between closing a sprint and opening the next one, so keep spare tasks in the open sprint and do not close it until whoever merges its delivery pull request is around. Closing runs your tests on the result and opens one last pull request, which you merge. Afterwards, open the next sprint directly if there is to be one; `workq sprint end` is for going back to working without sprints.
 
 **Tidy up.** Without sprints, `workq tidy` opens a pull request that moves finished tasks to `COMPLETED.md`. Closing a sprint does that by itself.
 
