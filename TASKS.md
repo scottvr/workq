@@ -12,6 +12,34 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Commands
 
+- [ ] (review-short) Let `workq review --test` show whether the tests passed before it shows their output.
+  Why: it prints the whole test log in the middle of the facts, so a lead has to search for them. A lead in a trial reported this.
+  Not part of this: which tests to run, and what `workq merge --test` does.
+  Done when:
+  - [ ] The review says on one line whether the command passed, with its exit status and how long it took.
+  - [ ] If it passed, at most the last 5 lines of its output follow, and if it failed, the last 40. A line says how much was left out and in which file the whole output is.
+  - [ ] That file is outside the checkout, and `--json` still has the whole output.
+  - [ ] Output with control characters, very long lines or no line break at all is shown safely, and tests cover this, a pass and a failure.
+  - [ ] The help and `CHANGELOG.md` describe it.
+
+- [ ] (start-command) Let a worker claim or resume a task and get its checkout with one command.
+  Why: after `workq claim`, a worker makes its checkout by hand from several steps in `docs/BOOTSTRAP.md`. In a trial, two workers put it one folder too high.
+  Not part of this: starting an agent, and changes to what `workq claim` does.
+  Done when:
+  - [ ] `workq start --worker ID [TASK]` claims a task, or resumes the one that this worker holds, by the same rules as `workq claim`, and creates the checkout on the attempt's branch at the claimed base, or at the branch's saved work if it has any.
+  - [ ] It prints the folder, and run again it finds the same checkout and changes nothing in it, whatever is uncommitted there.
+  - [ ] If the checkout cannot be made, the claim stays, the message says so, and running the command again carries on.
+  - [ ] It never writes outside `.workers/`, and refuses a folder there that belongs to another attempt.
+  - [ ] `docs/BOOTSTRAP.md` uses it and keeps the way without the CLI. Tests cover each point, also on Windows, and `CHANGELOG.md` has a line about it.
+
+- [ ] (summary-speed) Make `workq summary` answer in a few seconds.
+  Why: it takes about 19 seconds on this repo with 76 finished tasks, and it gets slower with every task.
+  Not part of this: new figures, and a cache that can give an old answer without saying so.
+  Done when:
+  - [ ] The pull request says what took the time before, measured, and not guessed.
+  - [ ] On this repo it takes at most a third of the time it took before, measured on the same machine, and prints the same figures.
+  - [ ] The number of calls to GitHub does not grow with every finished task, and a test counts them.
+
 
 ## Project
 
@@ -24,6 +52,16 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] They say what to do with a step whose check cannot be run where the worker is: leave it unchecked or check it, and what to write in the pull request.
   - [x] `docs/CLAIMS.md` shows with an example where the ID comment goes in a task with a `Needs:` line and steps, matching what `workq submit` writes.
   - [x] Each statement about `workq submit` was checked against the code or a test repo, the prompt is not longer than before by more than a few lines, and `CHANGELOG.md` has a line about it.
+
+- [ ] (changelog-parts) Let two pull requests describe their changes without a conflict.
+  Why: every task adds a line at the same place in `CHANGELOG.md`, so two that are open at once almost always conflict there. On 2026-12-31 that happened to at least six pull requests, and somebody had to merge by hand each time.
+  Not part of this: changes to workq itself, and entries of versions that are already released.
+  Done when:
+  - [ ] A pull request adds its entry as a small file of its own in `changelog/`, named after the task, and says in it whether readers have to do something and whether the claim format changed.
+  - [ ] One command, standard library only and not part of `workq`, puts these files into `CHANGELOG.md` under a version's heading, in the form that 0.3.0 has, and removes them. It shows the result and changes nothing unless told to.
+  - [ ] What is under Unreleased when this task starts is moved into such files, and none of it is lost.
+  - [ ] A test fails with a clear message if a file cannot be read as an entry, and a test shows that two branches with one entry each merge without a conflict.
+  - [ ] `AGENTS.md` and `CONTRIBUTING.md` describe it, and `CHANGELOG.md` says where unreleased changes are, because users read it too.
 
 
 ## Settings
