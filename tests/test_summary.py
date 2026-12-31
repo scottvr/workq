@@ -19,7 +19,8 @@ import json, pathlib, re, sys
 here = pathlib.Path(__file__).parent
 args = sys.argv[1:]
 with open(here / "gh.log", "a") as log:
-    log.write(json.dumps(args) + "\\n")
+    log.write(json.dumps({{"args": args, "GH_REPO": __import__("os").environ.get("GH_REPO")}})
+              + "\\n")
 if not (here / "gh.json").exists():
     sys.exit("To get started with GitHub CLI, please run: gh auth login")
 state = json.loads((here / "gh.json").read_text())
@@ -120,6 +121,11 @@ class SummaryTest(test_choosing.ChoosingTest):
     def set_pulls(self, pulls, permissions=None):
         (self.bin / "gh.json").write_text(json.dumps(
             {"pulls": pulls, "permissions": permissions or {}}))
+
+    def gh_calls(self):
+        log = self.bin / "gh.log"
+        return ([json.loads(line) for line in log.read_text().splitlines()]
+                if log.exists() else [])
 
     def test_several_attempts_at_one_task_count_each_outcome_and_median(self):
         self.tasks("- [ ] One.")
@@ -466,6 +472,18 @@ class SummaryTest(test_choosing.ChoosingTest):
                           rows["model-b"]["median_review_rounds"],
                           rows["model-b"]["review_rounds_unknown"]), (0, None, 1))
 
+    def test_graphql_history_names_the_clones_remote(self):
+        self.tasks("- [ ] One.")
+        self.completed(("trunk", "wq-0000000a", 1, "2026-01-10", "alice", "One."))
+        self.set_pulls({})
+        git(self.repo, "remote", "add", "upstream", "https://example.invalid/other/repo.git")
+        code, _, err = self.summary("--json")
+        self.assertEqual((code, err), (0, ""))
+        history = [call for call in self.gh_calls()
+                   if call["args"][:2] == ["api", "graphql"]]
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]["GH_REPO"], self.remote.as_posix())
+
     def test_uses_few_github_requests_for_many_finished_tasks(self):
         self.tasks("- [ ] One.")
         entries = [("trunk", f"wq-{index:08x}", index, "2026-01-10", "alice", "One.")
@@ -480,9 +498,10 @@ class SummaryTest(test_choosing.ChoosingTest):
         self.assertEqual(row["review_rounds_unknown"], 0)
         calls = self.gh_calls()
         self.assertEqual(len(calls), 11)  # 201 pull requests in batches of 20
-        self.assertTrue(all(call[:2] == ["api", "graphql"] for call in calls))
-        self.assertIn("owner={owner}", calls[0])
-        self.assertIn("name={repo}", calls[0])
+        self.assertTrue(all(call["args"][:2] == ["api", "graphql"] for call in calls))
+        self.assertIn("owner={owner}", calls[0]["args"])
+        self.assertIn("name={repo}", calls[0]["args"])
+        self.assertEqual(calls[0]["GH_REPO"], self.remote.as_posix())
 
     def test_help_says_costs_are_left_out(self):
         out = io.StringIO()

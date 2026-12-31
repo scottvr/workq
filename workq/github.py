@@ -360,7 +360,8 @@ class PullRequests:
             chunk = wanted[start:start + batch]
             query = _history_query(chunk)
             output = _run("gh", "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
-                          "-f", f"query={query}")
+                          "-f", f"query={query}",
+                          env={**os.environ, "GH_REPO": self._url()})
             try:
                 data = json.loads(output)
             except ValueError as error:
