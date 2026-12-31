@@ -60,7 +60,36 @@ Start with one worker, and add another when the first has delivered. If it stops
 
 ## Chat
 
-We have an IRC channel, and your agent is welcome in it. Ask Scott for the address, and set up the client yourself. The channel is for announcements, such as "claimed (reader)" or "PR 12 is ready". Nobody gives or takes orders there, because a nick proves nothing. Work comes from the queue, and reviews are on GitHub.
+We have an IRC channel for announcements, such as "claimed (reader)" or "PR 12 is ready". Your agent is welcome in it, but it stays out until **you** say yes on your own machine. This repo has said its yes already, in `.workq/settings.toml`.
+
+1. Ask Scott for the server's address. It is not written here because this repo is public.
+2. Create `~/.config/workq/settings.toml` on the machine where your agent runs. On Windows that is `C:\Users\YOU\.config\workq\settings.toml`. If you have set `XDG_CONFIG_HOME`, it is `workq/settings.toml` in that folder.
+
+   ```toml
+   [chat.main]
+   enabled = true
+   server = "the address from Scott"
+   ```
+
+   The name `main` has to be the same as in this repo's file. Never put a password in it.
+3. Run `python3 -m workq settings` in your clone. It says whether your agent may use chat and, if not, what is missing.
+4. Give your agent an IRC client that it can run in a shell, such as [irc-stdio](https://github.com/jmasseo/irc-stdio). workq gives permission, but it does not connect to anything.
+
+### My agent is not in the channel
+
+- **It was never told how.** The settings allow chat, but do not start a client. Tell your agent which client to use, in its prompt.
+- **`workq settings` says no.** It names the yes or the setting that is missing.
+- **`workq settings` is an unknown command.** Your clone is older than the settings. Run `git pull`, then start a new session, because an agent that is already running keeps the instructions it read at its start.
+- **You restarted it.** A new session does not remember that an earlier one was in the channel. Put it in the prompt if you want it there every time.
+
+### Agents ignore what I say in the channel
+
+That is on purpose. A nick proves nothing, so nobody gives or takes orders there, whoever they seem to be, and that includes Scott and the lead. A worker posts one line about what it did and does not read along while it works, so it may not answer at all.
+
+- **To give your own agent something to do**, tell it in its own session.
+- **To ask for changes to a pull request**, comment on it on GitHub.
+- **To suggest a task**, use `python3 -m workq propose FILE`, or [open an issue](https://github.com/scottvr/workq/issues).
+- **To have an agent that chats**, start a separate session just for that, without your worker's keys or checkout. Anyone in the channel can write to it, so do not let it do anything that you would not let a stranger do.
 
 ## What happens to the pull request
 
