@@ -10,6 +10,7 @@ workq follows [Semantic Versioning](https://semver.org). Until 1.0.0, a new midd
 - **Chat:** the prompts say that chat is not part of a worker's job and is for announcements only: nobody gives or takes orders there. Workers join a channel only if their operator or the repo's `AGENTS.md` allows it.
 - **Merge:** `workq merge PR --commit SHA` squash-merges a worker's pull request only if its head is still that commit, checks pass, it conflicts with nothing, the claim matches it and `TASKS.md` only changes its own box, steps and ID. `--test COMMAND` runs on the merged result when the target moved since the checks ran.
 - **Review stats:** `workq summary` shows finished tasks accepted without changes, median review rounds, and how many tasks' rounds are unknown because the PR author's login merged it.
+- **Proposals:** `workq propose FILE` (or `-` for standard input) checks boxes like `workq publish` and opens one GitHub issue holding them, without touching `TASKS.md`. `workq propose` lists open proposals and `--show N` prints one safely; repeated runs reuse the issue. `docs/BOOTSTRAP.md` and `docs/LEAD.md` describe proposing and choosing them.
 
 Claim format: unchanged.
 
