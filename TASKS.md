@@ -26,7 +26,7 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Why: after `workq claim`, a worker makes its checkout by hand from several steps in `docs/BOOTSTRAP.md`. In a trial, two workers put it one folder too high.
   Not part of this: starting an agent, and changes to what `workq claim` does.
   Done when:
-  - [ ] `workq start --worker ID [TASK]` claims a task, or resumes the one that this worker holds, by the same rules as `workq claim`, and creates the checkout on the attempt's branch at the claimed base, or at the branch's saved work if it has any.
+  - [x] `workq start --worker ID [TASK]` claims a task, or resumes the one that this worker holds, by the same rules as `workq claim`, and creates the checkout on the attempt's branch at the claimed base, or at the branch's saved work if it has any.
   - [ ] It prints the folder, and run again it finds the same checkout and changes nothing in it, whatever is uncommitted there.
   - [ ] If the checkout cannot be made, the claim stays, the message says so, and running the command again carries on.
   - [ ] It never writes outside `.workers/`, and refuses a folder there that belongs to another attempt.
