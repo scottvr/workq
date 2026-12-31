@@ -17,14 +17,19 @@ from workq.claims import GitError, Queue
 
 ROOT = Path(__file__).resolve().parent.parent
 
+# How long to wait for a command. Only one that is stuck takes this long: on a busy Windows machine,
+# starting one has taken more than 30 seconds.
+PATIENCE = 120
+
 # Git runs this at each step of moving refs, with the step as its argument and a line for each ref:
-# the old commit, the new one and the name. It stops only the command that has HOLD set, once.
+# the old commit, the new one and the name. It stops only the command that has HOLD set, once, and
+# for longer than PATIENCE, so that it never lets go while the other command is still running.
 HOOK = """#!/bin/sh
 [ -n "$HOLD" ] && [ "$1" = "$HOLD_AT" ] && [ ! -e "$HOLD/held" ] || exit 0
 grep -q "$HOLD_REF" || exit 0
 : > "$HOLD/held"
 tries=0
-while [ ! -e "$HOLD/go" ] && [ $tries -lt 1200 ]; do
+while [ ! -e "$HOLD/go" ] && [ $tries -lt 4800 ]; do
     sleep 0.05
     tries=$((tries + 1))
 done
@@ -52,19 +57,19 @@ class SharedCloneTest(ChoosingTest):
         """
         first = self.start(*held, HOLD=str(self.hold_dir), HOLD_AT=at, HOLD_REF=ref)
         try:
-            deadline = time.monotonic() + 30
+            deadline = time.monotonic() + PATIENCE
             while not (self.hold_dir / "held").exists() and first.poll() is None:
                 self.assertLess(time.monotonic(), deadline, "the first command is stuck")
                 time.sleep(0.01)
             stopped = (self.hold_dir / "held").exists()
             second = self.start(*other)
-            err = second.communicate(timeout=30)[1]
+            err = second.communicate(timeout=PATIENCE)[1]
             if stopped:
                 self.assertIsNone(first.poll(), "the first command did not wait for the second")
             self.assertEqual(second.returncode, 0, err)
         finally:
             (self.hold_dir / "go").touch()
-            err = first.communicate(timeout=30)[1]
+            err = first.communicate(timeout=PATIENCE)[1]
         self.assertEqual(first.returncode, 0, err)
         self.assertEqual(git(self.repo, "for-each-ref", "refs/workq/fetch"), "")
         return stopped
