@@ -159,6 +159,18 @@ MUTATIONS = (
              ("tests.test_templates.TemplatePublishTest."
               "test_missing_empty_and_hinted_lines_are_named_for_every_box",),
              "a required line may not be left out"),
+    Mutation("workq/leads.py", "if not lead.includes(name):", "if False:",
+             ("tests.test_leads.LeadTest."
+              "test_somebody_else_is_refused_by_every_command_and_nothing_changes",),
+             "somebody who is not a lead is refused"),
+    Mutation("workq/leads.py", "if lead.errors:", "if False:",
+             ("tests.test_leads.LeadTest."
+              "test_a_wrong_list_refuses_even_a_lead_and_says_how_to_repair_it",),
+             "a wrong list of leads refuses"),
+    Mutation("workq/settings.py", "return login.casefold() in", "return login in",
+             ("tests.test_leads.LeadTest."
+              "test_a_lead_is_let_through_whatever_the_case",),
+             "logins are compared without regard to case"),
     Mutation("workq/publishing.py", "if merged_pull:", "if False:",
              ("tests.test_publishing.PublishTest."
               "test_merge_merges_the_pull_request_or_leaves_it_open_on_refusal",),

@@ -3,7 +3,7 @@ import argparse
 import re
 import sys
 
-from workq import merging
+from workq import leads, merging
 from workq.claims import Queue
 from workq.commands import reporting_errors
 from workq.github import PullRequests
@@ -47,6 +47,7 @@ def _commit(value):
 
 @reporting_errors
 def run(args):
+    leads.require(Queue("."), "workq merge")
     target = merging.merge(
         Queue("."), PullRequests("."), args.pull, args.commit, test_command=args.test,
         note=lambda message: print(f"workq: {message}", file=sys.stderr))

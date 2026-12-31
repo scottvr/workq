@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from workq import settings
 from workq.access import admin_needed
 from workq.claims import ClaimsError
 from workq.github import NotOffered, standard_protection
@@ -82,6 +83,7 @@ def plan_setup(queue, pulls, github):
         report, offered = None, False
     rules = _rules(github, default)
     _plan_files(plan, queue, pulls, base, direct=base is None or report is None and not rules)
+    _suggest_lead(plan, queue, base)
     queue_rules = _rules(github, queue.branch)
     _plan_queue(plan, queue, queue_rules)
     if not offered:
@@ -101,6 +103,14 @@ def plan_setup(queue, pulls, github):
                           "alone; change them on GitHub")
     _plan_queue_protection(plan, queue, github, queue_rules)
     return plan
+
+
+def _suggest_lead(plan, queue, base):
+    text = None if base is None else _read(queue, base, settings.REPO_PATH)
+    if text is None or settings.lead_in(text) is None:
+        plan.notes.append(f"to keep a lead's commands to the leads, add to {settings.REPO_PATH} "
+                          f"on {plan.default} a [lead] table with logins = [\"YOUR-LOGIN\"]. "
+                          "workq does not write it. It prevents mistakes and is not protection")
 
 
 def _plan_files(plan, queue, pulls, base, direct):

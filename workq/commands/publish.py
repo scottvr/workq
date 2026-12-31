@@ -1,7 +1,8 @@
 """`workq publish`: add unchecked boxes to TASKS.md on the target branch by pull request."""
 import sys
 
-from workq import publishing
+from workq import leads, publishing
+from workq.claims import Queue
 from workq.commands import reporting_errors, text
 
 
@@ -40,6 +41,9 @@ def run(args):
         return 0
     if args.file is None:
         args.usage_error("give FILE, or --form")
+    if not args.dry_run:
+        leads.require(Queue("."), "workq publish",
+                      "A worker suggests new tasks with `workq propose FILE`")
     result = publishing.publish(".", args.file, section=args.section, dry_run=args.dry_run,
                                 merge=args.merge)
     if args.dry_run:
