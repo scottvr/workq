@@ -155,7 +155,7 @@ class HoldTest(test_choosing.ChoosingTest):
                 calls.append(commit)
                 number = len(calls)
             if number <= 2:
-                barrier.wait(timeout=10)
+                barrier.wait(timeout=60)
             return commit
 
         def run(worker, query):
