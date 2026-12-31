@@ -2,7 +2,9 @@
 
 workq follows [Semantic Versioning](https://semver.org). Until 1.0.0, a new middle number, such as 0.3.0, may change commands and file formats, and a new last number, such as 0.2.1, only fixes things. Every entry says whether the claim format changed, and starts with what you have to do after updating, if anything.
 
-## Unreleased
+## 0.3.0
+
+Released on 2026-12-31. Leads and workers now have commands for the steps that they did by hand: saving work, asking for changes, merging and proposing tasks.
 
 **What you have to do:**
 
