@@ -102,13 +102,15 @@ def build_summary(queue, pulls, *, by="worker", sprint=None, since=None, now=Non
     tasks = set(snapshot.claims) | {entry.task for entry in completed}
     if filtered:
         tasks &= {entry.task for entry in completed}
-    attempt_map = {task: _attempts(queue, snapshot, task, now) for task in tasks}
+    # One read of work-queue for all the tasks, not one for each.
+    versions = queue.histories(snapshot, sorted(tasks))
+    attempt_map = {task: _attempts(versions.get(task, []), now) for task in tasks}
 
     numbers = {entry.pr for entry in completed}
     if by == "model":
         numbers |= {attempt.pr for attempts in attempt_map.values() for attempt in attempts
                     if attempt.pr is not None}
-    histories, github_error = _histories(pulls, numbers)
+    histories, github_error = _histories(pulls, numbers, bodies=by == "model")
     rounds, review_error = _review_stats(completed, pulls, histories)
     github_error = github_error or review_error
 
@@ -146,11 +148,11 @@ def _median(values):
     return (values[middle - 1] + values[middle]) / 2
 
 
-def _histories(pulls, numbers):
+def _histories(pulls, numbers, *, bodies):
     if not numbers:
         return {}, None
     try:
-        return pulls.histories(sorted(numbers)), None
+        return pulls.histories(sorted(numbers), bodies=bodies), None
     except GitHubError as error:
         return {}, str(error)
 
@@ -253,10 +255,10 @@ def _completed(queue, branch):
     return entries
 
 
-def _attempts(queue, snapshot, task_id, now):
+def _attempts(versions, now):
     order = []
     by_id = {}
-    for time, claim in queue.history(snapshot, task_id):
+    for time, claim in versions:
         if claim is None:
             continue
         attempt = by_id.get(claim.attempt)
