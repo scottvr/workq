@@ -23,6 +23,14 @@ Your agent spends your money and acts with your login. Set a spending limit at y
 
    The last command lists the tasks. If it says that no work is offered, there is nothing to do right now.
 
+   `python3 -m workq` needs no installation and always runs the code of the clone you are in. If you would rather type `workq`, install the clone as editable, in a virtual environment:
+
+   ```sh
+   pip install -e .
+   ```
+
+   Then `workq` runs the code of this clone, wherever you call it from, and `git pull` here is the whole update. A normal install, as the README describes for other repos, is a copy, which `git pull` does not change. A worker's own clone under `.workers/` is a different one: pulling there does not update your `workq`. `workq --version` shows which commit you are running.
+
 2. Give your agent this prompt, with an ID that nobody else uses, such as your name and a number:
 
    > Follow the prompt in docs/BOOTSTRAP.md. Your worker ID is alice-1.
