@@ -19,7 +19,7 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Why: `docs/BOOTSTRAP.md` tells workers to check the task's box and add its ID by hand, and to write the `Task:` and `Attempt:` lines, but `workq submit` does all of that. In a trial, five of seven workers stumbled over this, or over where the ID goes when a task has a `Needs:` line.
   Not part of this: changes to what `workq submit` does.
   Done when:
-  - [ ] Steps 6 and 7 say what `workq submit` does by itself and what the worker still does first, such as checking the steps, and give the way without the CLI separately.
+  - [x] Steps 6 and 7 say what `workq submit` does by itself and what the worker still does first, such as checking the steps, and give the way without the CLI separately.
   - [ ] They say whether to test the merge with the target when the target has not moved, and what to do if `workq submit` reports a conflict. Both steps say the same about when to merge the target into the branch.
   - [ ] They say what to do with a step whose check cannot be run where the worker is: leave it unchecked or check it, and what to write in the pull request.
   - [ ] `docs/CLAIMS.md` shows with an example where the ID comment goes in a task with a `Needs:` line and steps, matching what `workq submit` writes.
