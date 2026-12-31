@@ -233,6 +233,9 @@ def _parse_file(text, display, *, operator):
         elif _looks_secret(name):
             result.errors += _secret_errors({name: table}, "chat", display)
         elif isinstance(table, list) and any(isinstance(item, dict) for item in table):
+            if not _NAME.fullmatch(name):
+                result.errors.append(_name_error(name, display))
+                continue
             result.errors += [f"{display}: chat.{name} must be a table, [chat.{name}], not a list",
                               *_secret_errors({name: table}, "chat", display)]
             result.chats[name] = {}
@@ -247,10 +250,14 @@ def _parse_file(text, display, *, operator):
     return result
 
 
+def _name_error(name, display):
+    return (f"{display}: chat name {json.dumps(name)} must be made of the letters a to z, "
+            "digits, - and _, such as [chat.main] or [chat.2]")
+
+
 def _parse_chat(result, name, table, display, operator):
     if not _NAME.fullmatch(name):
-        result.errors.append(f"{display}: chat name {json.dumps(name)} must be made of the letters "
-                             "a to z, digits, - and _, such as [chat.main] or [chat.2]")
+        result.errors.append(_name_error(name, display))
         return
     allowed = _OPERATOR_KEYS if operator else _REPO_KEYS
     values, errors = {}, []

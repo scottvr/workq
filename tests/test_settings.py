@@ -231,7 +231,6 @@ thing = 1
         self.operator_settings("[chat.main]\nenabled = true\n")
         for text, key in (
             (f'[chat.main]\nenabled = true\ntoken = "{value}"\n', "chat.main.token"),
-            (f'[future]\npassword = "{value}"\n', "future.password"),
             (f'[chat.main]\nenabled = true\napi_key = "{value}"\n', "chat.main.api_key"),
         ):
             with self.subTest(key):
@@ -338,17 +337,20 @@ token_limit = 10
                 self.assertIn(key, data["errors"][0])
                 self.assertNotIn(value, json.dumps(data) + err)
 
-    def test_secret_in_a_list_of_tables_is_refused(self):
+    def test_a_secret_outside_a_chat_is_refused_but_turns_off_no_chat(self):
         value = "hidden-table-secret-77"
+        good = '[chat.main]\nenabled = true\nserver = "i.invalid"\nchannel = "#a"\n'
         self.operator_settings("[chat.main]\nenabled = true\n")
-        self.repo_settings(f'[[server]]\npassword = "{value}"\n')
-        code, data, err = self.data()
-        self.assertEqual(code, 1)
-        self.assertIn(".workq/settings.toml", err)
-        self.assertIn("server[0].password", err)
-        self.assertIn("secret", err.lower())
-        self.assertNotIn(value, json.dumps(data) + err)
-        self.assertFalse(data["chat"]["main"]["allowed"])
+        for section, key in (("[[server]]", "server[0].password"),
+                             ("[future]", "future.password")):
+            with self.subTest(key):
+                self.repo_settings(f'{good}{section}\npassword = "{value}"\n')
+                code, data, err = self.data()
+                self.assertEqual((code, len(data["errors"])), (1, 1))
+                self.assertIn(".workq/settings.toml", err)
+                self.assertIn(f"{key} looks like a secret", err)
+                self.assertNotIn(value, json.dumps(data) + err + self.settings()[1])
+                self.assertEqual(self.allowed(data), {"main": True})
 
     def allowed(self, data):
         return {name: chat["allowed"] for name, chat in data["chat"].items()}
@@ -472,6 +474,10 @@ server = "ignored.example.invalid"
                 code, data, err = self.data()
                 self.assertEqual((code, list(data["chat"])), (1, ["ok-1"]))
                 self.assertIn(f"chat name {name} must be made of", err)
+        self.repo_settings('[[chat."two words"]]\nenabled = true\n')
+        code, data, err = self.data()
+        self.assertEqual((code, data["chat"], len(data["errors"])), (1, {}, 1))
+        self.assertIn('chat name "two words" must be made of', err)
         # A name is not a key, so one that sounds like a secret is fine.
         self.repo_settings("[chat.secret]\nenabled = true\n")
         code, data, err = self.data()
