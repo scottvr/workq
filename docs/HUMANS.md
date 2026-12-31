@@ -45,9 +45,17 @@ It prints the claim. You will need its `task`, `attempt`, `branch` and `base`.
 git switch -c BRANCH BASE
 ```
 
-**4. Do the work** as you always do, and commit it. If the task has steps, check each one's box in `TASKS.md` when it is done. `workq submit` checks the task's own box for you.
+**4. Do the work** as you always do. If the task has steps, check each one's box in `TASKS.md` when it is done. `workq submit` checks the task's own box for you.
 
-If you need more time, renew before the claim runs out:
+Save work in progress as you go:
+
+```sh
+workq save -m MESSAGE
+```
+
+This commits all changes that are not ignored, including new files, pushes the attempt's branch without force, and renews the claim if less than half its lease remains. Before committing, it refuses obvious secrets such as `.env` files or private keys and names the file, so that you can remove it or add it to `.gitignore`. Run it in the attempt's checkout; if you no longer hold the task it pushes nothing and leaves the record alone. Run it again after a failure, or when there is nothing new to commit: it still pushes earlier commits and renews if due.
+
+If you need more time without saving work, renew before the claim runs out:
 
 ```sh
 workq renew TASK --attempt ATTEMPT --lease 2880
