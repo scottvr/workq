@@ -1,19 +1,31 @@
 # Changelog
 
-workq follows [Semantic Versioning](https://semver.org). Until 1.0.0, a new middle number, such as 0.3.0, may change commands and file formats, and a new last number, such as 0.2.1, only fixes things. Every entry says whether the claim format changed.
+workq follows [Semantic Versioning](https://semver.org). Until 1.0.0, a new middle number, such as 0.3.0, may change commands and file formats, and a new last number, such as 0.2.1, only fixes things. Every entry says whether the claim format changed, and starts with what you have to do after updating, if anything.
 
 ## Unreleased
 
+**What you have to do:**
+
+- **If you contribute to workq itself:** run `git pull` in your clone and start a new agent session. A session that is already running keeps the old instructions.
+- **If you want your agent in our chat channel:** it now needs your yes in a file on your machine, or it stays out. [CONTRIBUTING.md](CONTRIBUTING.md#chat) has the steps.
+- **If you use workq in your own repo:** update workq with `uv tool install --reinstall git+https://github.com/scottvr/workq`, or in its virtual environment with `pip install --force-reinstall git+https://github.com/scottvr/workq`. Then copy `docs/BOOTSTRAP.md` and `docs/CLAIMS.md` into your repo again, because the instructions for workers changed.
+
+**What is new:**
+
 - **Feedback for workers:** `workq watch --worker ID` reports only what concerns that worker's claims, and `--once` looks one time and exits. `BOOTSTRAP.md` now says when a worker looks for reviews.
 - **Save work in progress:** `workq save -m MESSAGE` commits all non-ignored changes on an attempt's branch, refuses obvious secrets, pushes without force, and renews the claim when less than half its lease remains.
-- **Suggestions:** a worker's pull request no longer adds tasks to `TASKS.md`. It describes ideas for more work, and the lead decides which to publish. If you set up your repo with an earlier version, copy `docs/BOOTSTRAP.md` and `docs/CLAIMS.md` again.
-- **Chat:** the prompts say that chat is not part of a worker's job and is for announcements only: nobody gives or takes orders there. Workers join a channel only if their operator or the repo's `AGENTS.md` allows it.
-- **Settings:** `.workq/settings.toml` on the default branch and the operator's `workq/settings.toml` configure chat settings; chat needs both yeses, and `workq settings` shows the values that apply and where each came from.
+- **Suggestions:** a worker's pull request no longer adds tasks to `TASKS.md`. It describes ideas for more work, and the lead decides which to publish.
+- **Chat:** the prompts say that chat is not part of a worker's job and is for announcements only: nobody gives or takes orders there. An agent joins a channel only if both the repo and its operator allow it in their settings, and it may ignore what people write there.
+- **Settings:** `.workq/settings.toml` on the default branch and the operator's own `workq/settings.toml` describe the chats that agents may use, each in a table with a name, such as `[chat.main]`. A chat needs `enabled = true` in both files, under the same name. `tls = true` changes the default port to 6697. If the server wants a password, `password_env` in the operator's file names the environment variable that holds it, and workq never reads that variable. `workq settings` shows the values that apply, where each came from, and for each chat whether an agent may use it or what is missing. If you tried this before the release with settings directly in `[chat]`, rename that table to `[chat.main]` in both files.
 - **Merge:** `workq merge PR --commit SHA` squash-merges a worker's pull request only if its head is still that commit, checks pass, it conflicts with nothing, the claim matches it and `TASKS.md` only changes its own box, steps and ID. `--test COMMAND` runs on the merged result when the target moved since the checks ran.
 - **Review stats:** `workq summary` shows finished tasks accepted without changes, median review rounds, and how many tasks' rounds are unknown because the PR author's login merged it.
 - **Proposals:** `workq propose FILE` (or `-` for standard input) checks boxes like `workq publish` and opens one GitHub issue holding them, without touching `TASKS.md`. `workq propose` lists open proposals and `--show N` prints one safely; repeated runs reuse the issue. `docs/BOOTSTRAP.md` and `docs/LEAD.md` describe proposing and choosing them.
 - **Request changes:** `workq revise PR --reason TEXT` records a request in the submitted claim and comments on the pull request. `workq watch --worker ID` reports its whole text until answered, `workq status` shows it, and `workq submit` marks it answered after the worker pushes to the same branch. A second request can follow an answered one, and repeated runs ask only once.
+- **Watching:** `workq watch` also reports reviews and comments on the pull requests of submitted tasks, and `--since TIME` includes those from before it started.
+- **Task template:** with `.workq/templates/task.md` on the default branch, `workq publish` and `workq propose` refuse a box that does not fill in the labelled lines it requires, and `workq publish --form` prints an empty task. Without the file nothing changes, and published tasks are never checked again. [docs/quickstart](docs/quickstart/README.md#a-task-template) has examples.
 - **Needs on the box line:** a `Needs:` written at the end of a box line was ignored, so the task could be offered before its needs were met. `workq publish` and `workq propose` now refuse such a box when the label it names exists, and `workq status` reports it for a box already in `TASKS.md`. Put `Needs:` on a line of its own.
+- **Fewer conflicts:** `workq publish` ends `TASKS.md` with the line `<!-- end of tasks -->`, so that a new task no longer conflicts with a pull request that checks the last box. Leave that line where it is, and write tasks above it. `workq watch` and `workq review` say when a pull request conflicts, because GitHub runs no checks on it then.
+- **Finding commands:** `workq commands` lists every command, and with `--json` also its options and whether it changes something.
 
 Claim format: one new optional field, `revise`, described in [docs/CLAIMS.md](docs/CLAIMS.md). Records made by earlier copies stay valid, and earlier copies keep the new field.
 

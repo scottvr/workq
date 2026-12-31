@@ -66,16 +66,31 @@ GitHub may not offer branch protection for a private repo on a free plan. `workq
 Settings for workq and agents in this repo live on the default branch in `.workq/settings.toml`. Run `workq settings` to see the values that apply and where each one comes from; `workq settings --json` prints the same facts. It reads the file from the default branch on the remote, changes nothing, and without the file every setting has its default.
 
 ```toml
-[chat]
+[chat.main]
 enabled = true          # default false
 use = "announce"        # the only value for now
 protocol = "irc"        # default "irc"
 server = "irc.example.org"  # default unset
-port = 6667             # default 6667
+tls = true              # default false
+port = 6697             # default 6667, or 6697 with tls = true
 channel = "#project"    # default unset
 ```
 
-Chat needs two yeses: `enabled = true` in this repo's file and in the operator's `workq/settings.toml` under `$XDG_CONFIG_HOME` or `~/.config`. The operator's file can also give `server` and `port` when the repo leaves them out. `workq settings` says whether an agent started here may use chat and, if not, whose yes is missing. Unknown sections and keys give warnings; invalid TOML, a wrong type, or a key that looks like a password or token is an error that makes chat count as off. Never put secrets in either settings file.
+Each chat is a table with a name of your choice, a word or a number, such as `[chat.main]` or `[chat.2]`. For a second chat, add a second table.
+
+**Each chat needs two yeses:** `enabled = true` in this repo's file, and in a table with the same name in the operator's own `workq/settings.toml` under `$XDG_CONFIG_HOME` or `~/.config`:
+
+```toml
+[chat.main]
+enabled = true
+password_env = "PROJECT_CHAT_PASSWORD"  # only if the server wants a password
+```
+
+The names must match, while the order of the tables does not matter. A name that the repo's file does not have gives a warning and allows nothing. The operator's table can also give `server`, `port` and `tls` when the repo leaves them out.
+
+**Never put a password or token in either file.** `password_env` is the name of an environment variable from which a chat client can take the password. workq never reads that variable, and accepts the key only in the operator's file.
+
+`workq settings` lists every chat and says whether an agent started here may use it. If an agent is not in a chat, look there first: it names whose yes or which setting is missing. A wrong value, or a key that looks like a password or token, turns off only the chat it is in, while a file that is not valid TOML turns off all. Unknown sections and keys only give warnings. Settings directly under a plain `[chat]` are an error, so give that chat a name.
 
 ## 2. Write some tasks
 
@@ -121,6 +136,12 @@ How to divide the work is your choice:
 - **A sprint lets you review related work as a whole.** Its tasks are still done separately, by any number of workers, and reach your default branch as one pull request. Start one with `workq sprint open NAME`.
 - **Each contributor has their own caps.** A task that costs more than a contributor is willing to spend will not be finished by them, so think of the smallest budget among you.
 
+### A task template
+
+To say what a good task looks like in your repo, put a file at `.workq/templates/task.md` on the default branch. It is one unchecked box with labelled lines, such as `Why:` or `Done when:`. A comment after a label is a hint for the author. A label whose comment starts with `optional` may be left out. Copy [a plain one](task-template.md) or [a user story](task-template-story.md) and change it.
+
+While the file is there, `workq publish` and `workq propose` refuse a box that lacks a required label, has nothing after one, or still has its hint. Put the labelled lines before the steps: one written after a step would become part of it. `workq publish --form` prints an empty task to fill in. Add a heading above it, or publish it with `--section NAME`. Tasks that are already published are left as they are.
+
 ## 3. Start a worker
 
 A worker should not be able to start other agents. It reads your repo's documents, and one that mistakes setup instructions like these for its own could start more workers, each spending money to look for tasks.
@@ -141,7 +162,7 @@ Give every worker a different ID. It will claim a task, do it, and open a pull r
 
 Workers run many shell commands, so your agent may ask you to approve them. Each worker keeps its files in `.workers/<worker ID>/`.
 
-If your group has a chat channel, configure it in `.workq/settings.toml` and the operator's `workq/settings.toml` as described under [Settings](#settings). Workers follow `workq settings`: they stay out of chat unless both yeses allow it, and then only announce what they did. An agent that also reads and answers there should be a separate session, without the worker's keys or checkout. Messages in a channel can come from anyone, and a worker takes its work only from the queue and its reviews only from GitHub.
+If your group has a chat channel, configure it in `.workq/settings.toml` and the operator's `workq/settings.toml` as described under [Settings](#settings). Workers follow `workq settings`: they stay out of chat unless both yeses allow it for that chat, and then only announce what they did. An agent that also reads and answers there should be a separate session, without the worker's keys or checkout. Messages in a channel can come from anyone, and a worker takes its work only from the queue and its reviews only from GitHub.
 
 ### On your own, with several agents
 

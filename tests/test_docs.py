@@ -6,7 +6,10 @@ import unittest
 from pathlib import Path
 from urllib.parse import unquote
 
-from workq import catalog
+from tests import test_choosing, test_publishing
+from tests.repos import link_program
+from workq import catalog, templates
+from workq.tasks import parse_tasks
 
 ROOT = Path(__file__).resolve().parent.parent
 DOC_FILES = [
@@ -581,6 +584,36 @@ class DocsTest(unittest.TestCase):
             rel = path.relative_to(ROOT).as_posix()
             problems.extend(check_links(path.read_text(encoding="utf-8"), path, ROOT, rel))
         self.assertFalse(problems, "\n".join(problems))
+
+
+class TaskTemplateExamplesTest(test_choosing.ChoosingTest):
+    """The templates that the docs offer to copy, and this repo's own."""
+
+    def setUp(self):
+        super().setUp()
+        link_program(self.bin / "gh", test_publishing.FAKE_GH)
+        (self.bin / "gh.json").write_text('{"pulls": []}')
+
+    def publish(self, task, *args):
+        path = self.root / "task.md"
+        path.write_text(task, encoding="utf-8", newline="\n")
+        return self.workq("publish", str(path), "--dry-run", *args)
+
+    def test_each_makes_a_task_once_its_hints_are_filled_in(self):
+        self.tasks("- [ ] Existing.")
+        for name in ("docs/quickstart/task-template.md",
+                     "docs/quickstart/task-template-story.md", templates.TEMPLATE_PATH):
+            with self.subTest(name=name):
+                text = (ROOT / name).read_text(encoding="utf-8")
+                self.push("trunk", templates.TEMPLATE_PATH, text)
+                task = re.sub(r"<!--.*?-->", "Something.", text)
+                self.assertEqual(len(parse_tasks(task)), 1)
+                code, _, err = self.publish(task, "--section", "Work")
+                self.assertEqual((code, err), (0, ""))
+                code, _, err = self.publish(text.replace("<!-- the", "Do <!-- the"),
+                                            "--section", "Work")
+                self.assertEqual(code, 1)
+                self.assertIn("still has the template's hint", err)
 
 
 if __name__ == "__main__":

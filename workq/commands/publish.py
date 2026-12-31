@@ -12,22 +12,34 @@ def register(subparsers):
                     "TASKS.md on the current target branch through a pull request. Each box goes "
                     "under the heading above it in FILE, or under --section NAME; missing headings "
                     "are added at the end. Everything is checked first and any refusal is reported "
-                    "with its line. --dry-run prints the change and stops. --merge also merges the "
+                    "with its line. If the default branch has .workq/templates/task.md, every box must "
+                    "fill in the labelled lines it requires, and --form prints an empty task to "
+                    "fill in. --dry-run prints the change and stops. --merge also merges the "
                     "pull request if GitHub allows it. Running it again carries on with an existing "
                     "pull request and never publishes a task twice.")
-    parser.add_argument("file", metavar="FILE", help="a Markdown file of tasks, or - for stdin")
+    parser.add_argument("file", nargs="?", metavar="FILE",
+                        help="a Markdown file of tasks, or - for stdin")
+    parser.add_argument("--form", action="store_true",
+                        help="print an empty task from the template and change nothing")
     parser.add_argument("--section", metavar="NAME", type=text,
                         help="put every box under this heading instead of its heading in FILE")
     parser.add_argument("--dry-run", action="store_true",
                         help="print the change and stop without publishing anything")
     parser.add_argument("--merge", action="store_true",
                         help="also merge the pull request if GitHub allows it")
-    parser.set_defaults(run=run)
+    parser.set_defaults(run=run, usage_error=parser.error)
     parser.workq_mutates = True
 
 
 @reporting_errors
 def run(args):
+    if args.form:
+        if args.file is not None or args.section is not None or args.dry_run or args.merge:
+            args.usage_error("--form takes no FILE or other options")
+        sys.stdout.write(publishing.form("."))
+        return 0
+    if args.file is None:
+        args.usage_error("give FILE, or --form")
     result = publishing.publish(".", args.file, section=args.section, dry_run=args.dry_run,
                                 merge=args.merge)
     if args.dry_run:
