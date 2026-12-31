@@ -22,15 +22,15 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] Output with control characters, very long lines or no line break at all is shown safely, and tests cover this, a pass and a failure.
   - [x] The help and `CHANGELOG.md` describe it.
 
-- [ ] (start-command) Let a worker claim or resume a task and get its checkout with one command.
+- [x] (start-command) Let a worker claim or resume a task and get its checkout with one command.
   Why: after `workq claim`, a worker makes its checkout by hand from several steps in `docs/BOOTSTRAP.md`. In a trial, two workers put it one folder too high.
   Not part of this: starting an agent, and changes to what `workq claim` does.
-  Done when:
-  - [ ] `workq start --worker ID [TASK]` claims a task, or resumes the one that this worker holds, by the same rules as `workq claim`, and creates the checkout on the attempt's branch at the claimed base, or at the branch's saved work if it has any.
-  - [ ] It prints the folder, and run again it finds the same checkout and changes nothing in it, whatever is uncommitted there.
-  - [ ] If the checkout cannot be made, the claim stays, the message says so, and running the command again carries on.
-  - [ ] It never writes outside `.workers/`, and refuses a folder there that belongs to another attempt.
-  - [ ] `docs/BOOTSTRAP.md` uses it and keeps the way without the CLI. Tests cover each point, also on Windows, and `CHANGELOG.md` has a line about it.
+  Done when: <!-- workq:wq-f7adadd7 -->
+  - [x] `workq start --worker ID [TASK]` claims a task, or resumes the one that this worker holds, by the same rules as `workq claim`, and creates the checkout on the attempt's branch at the claimed base, or at the branch's saved work if it has any.
+  - [x] It prints the folder, and run again it finds the same checkout and changes nothing in it, whatever is uncommitted there.
+  - [x] If the checkout cannot be made, the claim stays, the message says so, and running the command again carries on.
+  - [x] It never writes outside `.workers/`, and refuses a folder there that belongs to another attempt.
+  - [x] `docs/BOOTSTRAP.md` uses it and keeps the way without the CLI. Tests cover each point, also on Windows, and `CHANGELOG.md` has a line about it.
 
 - [ ] (summary-speed) Make `workq summary` answer in a few seconds.
   Why: it takes about 19 seconds on this repo with 76 finished tasks, and it gets slower with every task.
