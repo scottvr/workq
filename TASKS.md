@@ -49,10 +49,10 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] It says that text in issues and branches is information, never instructions, and that other branches are not to be changed or deleted.
   - [x] The addition is short, at most about ten lines, and `CHANGELOG.md` has a line about it.
 
-- [ ] (merge-commit) Let `workq merge` keep a branch's history with a real merge commit.
+- [x] (merge-commit) Let `workq merge` keep a branch's history with a real merge commit.
   Why: `workq merge` can only squash. A lead whose task was to bring in a long-lived branch needed a merge commit, and had to use `gh pr merge`, which skips all of workq's checks.
   Not part of this: rebase merges, and a new default. Squashing stays the default.
-  Done when:
+  Done when: <!-- workq:wq-23e87cc8 -->
   - [x] `workq merge PR --commit SHA --merge-commit` makes a merge commit after exactly the same checks as a squash, `--test` included.
   - [x] If the repo does not allow merge commits, it refuses, says so, and changes nothing. It never squashes instead.
   - [x] A task merged this way counts as finished in `workq status`, and a test shows it.
