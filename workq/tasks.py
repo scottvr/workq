@@ -23,6 +23,7 @@ import re
 from dataclasses import dataclass, field, replace
 
 _LINE_END = re.compile(r"\r\n|\n|\r")
+END_OF_TASKS = "<!-- end of tasks -->"
 _HEADING = re.compile(r"(#{1,6})(?:[ \t]+(.*))?$")
 _CLOSING_HASHES = re.compile(r"(^|[ \t]+)#+[ \t]*$")
 _UNDERLINE = re.compile(r"(=+|-+)[ \t]*$")
@@ -360,6 +361,36 @@ def _line_spans(source):
     breaks = [match.span() for match in _LINE_END.finditer(source)]
     return list(zip([0] + [end for _, end in breaks],
                     [start for start, _ in breaks] + [len(source)]))
+
+
+def ensure_end_marker(source):
+    """Return `source` ending with a blank line and END_OF_TASKS, keeping its line endings.
+
+    Earlier copies, left above a box that somebody typed below the line, are removed.
+    """
+    breaks = _LINE_END.search(source or "")
+    newline = breaks.group() if breaks else "\n"
+    lines, fence = [], None
+    for line in (source or "").splitlines(keepends=True):
+        text = line.strip()
+        if fence:
+            if re.fullmatch(re.escape(fence[0]) + "{%d,}" % len(fence), text):
+                fence = None
+        elif opened := _FENCE.match(text):
+            fence = opened.group(1) or opened.group(2)
+        elif text == END_OF_TASKS:
+            if lines and not lines[-1].strip():
+                lines.pop()  # the blank line that belongs to it
+            continue
+        lines.append(line)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    if lines and not lines[-1].endswith(("\n", "\r")):
+        lines[-1] += newline
+    if lines:
+        lines.append(newline)
+    lines.append(END_OF_TASKS + newline)
+    return "".join(lines)
 
 
 def _read(source):

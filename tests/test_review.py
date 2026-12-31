@@ -134,9 +134,13 @@ class ReviewTest(test_submitting.SubmittingTest):
         self.assertEqual((code, err), (0, ""))
         self.assertIn("Merge: conflict", out)
         self.assertIn("parser.py", out)
+        self.assertIn("GitHub does not run checks", out)
+        self.assertIn("conflict", out.lower())
         code, out, err = self.review("5", "--json")
         data = json.loads(out)
         self.assertEqual(data["merge"], {"clean": False, "conflicts": ["parser.py"]})
+        self.assertTrue(any("GitHub does not run checks" in warning
+                            for warning in data["warnings"]))
 
     def test_a_failed_check_is_reported(self):
         self.claim = self.start()

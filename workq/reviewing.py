@@ -156,6 +156,10 @@ def review(repo, pull, *, diff=False, test_command=None):
         fork = bool(core and core.fork)
         git = _inspect_git(repo, result, claim, diff, test_command, fork)
         result.merge = git["merge"]
+        if result.merge.clean is False:
+            result.warnings.append(
+                "this pull request conflicts with its target; GitHub does not run checks on it "
+                "until the conflict is solved")
         result.target_moved = git["target_moved"]
         result.diff = git["diff"]
         result.test = git["test"]
@@ -434,6 +438,8 @@ def format_review(result):
         lines.append("Merge: conflict")
         if result.merge.conflicts:
             lines += [f"  {path}" for path in result.merge.conflicts]
+        lines.append("GitHub does not run checks on a pull request that conflicts with its "
+                     "target until the conflict is solved.")
     if result.target_moved is None:
         lines.append("Target moved since checks ran: unknown")
     else:

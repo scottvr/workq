@@ -286,6 +286,15 @@ class TidyTest(MovingTest):
         self.assertEqual([step.text for step in task.steps], ["In.", "Last."])
         self.assertIn(f"- {ID}: Out.\n", pull["body"])
 
+    def test_tidy_keeps_the_end_of_tasks_line(self):
+        self.push("trunk", "TASKS.md",
+                  f"## Work\n\n- [x] One. {TAG}\n\n- [ ] Two.\n\n<!-- end of tasks -->\n")
+        self.finish(ID, "One.", 12)
+        self.assertEqual(self.tidy()[0], 0)
+        [pull] = self.pulls_from("workq-tidy/")
+        self.assertEqual(self.raw(pull["headRefName"], "TASKS.md"),
+                         "## Work\n\n\n- [ ] Two.\n\n<!-- end of tasks -->\n")
+
     def test_a_task_with_an_unchecked_step_stays(self):
         self.tasks(f"- [x] Out. {TAG}\n  - [ ] In.")
         self.finish(ID, "Out. - [ ] In.", 12)

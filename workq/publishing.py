@@ -12,7 +12,7 @@ from workq.claims import ClaimsError, Queue
 from workq.completed import COMPLETED, TASKS
 from workq.github import PullRequests
 from workq.needs import check_needs, labels, misplaced_needs
-from workq.tasks import parse_tasks, shorten
+from workq.tasks import END_OF_TASKS, ensure_end_marker, parse_tasks, shorten
 
 _HEADING = re.compile(r"^( {0,3})(#{1,6})(?:[ \t]+(.*?))?[ \t]*$")
 _CLOSING = re.compile(r"(?:^|[ \t]+)#+[ \t]*$")
@@ -297,12 +297,18 @@ def _insert(source, incoming, newline):
     if lines and lines[0].startswith("\ufeff"):
         bom = "\ufeff"
         lines[0] = lines[0][1:]
+    while lines and not _plain(lines[-1]).strip():
+        lines.pop()
+    if lines and _plain(lines[-1]).strip() == END_OF_TASKS:
+        lines.pop()
+    while lines and not _plain(lines[-1]).strip():
+        lines.pop()
     for key in order:
         if key:
             lines = _insert_under(lines, list(key), groups[key], newline)
         else:
             lines = _append_blocks(lines, [], groups[key], newline)
-    return bom + "".join(lines)
+    return bom + ensure_end_marker("".join(lines))
 
 
 def _insert_under(lines, path, items, newline):
