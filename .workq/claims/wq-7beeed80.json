@@ -1,0 +1,19 @@
+{
+  "task": "wq-7beeed80",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "(review-stats) Show how much review the work needed. `workq summary` adds, for each worker or model, how many finished tasks were accepted without changes, and the median number of review rounds. A round is feedback from somebody who may write to the repo and did not open the pull request, followed by a new commit on its branch before the merge. Approval without a later commit is not a round. If the reviewer and the author share a GitHub login, the rounds of that task are unknown: they are shown as unknown and left out of the numbers, never counted as zero. `--json` and `--table` have the new numbers too. It uses few enough GitHub requests for a repo with hundreds of finished tasks, and the help says what the numbers cannot tell: tasks differ in difficulty, and times also measure the machine. Tests cover each of these cases.",
+  "base": "fa8c51007a17c28aefb00d1f6a78dab7ff442227",
+  "worker": "pi-jmasseo",
+  "attempt": "at-b3caa137",
+  "branch": "workq/wq-7beeed80/at-b3caa137",
+  "expires_at": "2026-12-31T10:41:01Z",
+  "deadline": "2026-12-31T13:41:01Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/lead-and-save",
+  "worker_version": "0.2.0+3f8ef90",
+  "version_attempt": "at-b3caa137"
+}
