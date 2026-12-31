@@ -26,7 +26,7 @@ This is where v0 is heading. Today you start each agent yourself, and `workq wor
 
 A contributor allows their worker to spend up to $3 today and up to $0.75 on any one task. It polls the repo, wins the claim, and starts work from the recorded commit. A second worker sees the claim and moves on. Both contributors can close their terminals later and still find out what happened.
 
-The reviewer gets the parser change, the fixture, the check results, and the edit from [ ] to [x] in one PR. The checkbox on the default branch changes when that PR lands. A benchmark or report can satisfy a task just as well as a patch. If the agent also discovers a problem with mixed line endings, it can propose a new unchecked box alongside the evidence. Merging the PR makes that follow-up available to the group.
+The reviewer gets the parser change, the fixture, the check results, and the edit from [ ] to [x] in one PR. The checkbox on the default branch changes when that PR lands. A benchmark or report can satisfy a task just as well as a patch. If the agent also discovers a problem with mixed line endings, it says so in the PR, and the maintainer decides whether to publish that as a new task.
 
 ## entirely within the github repo itself, at least for v0
 

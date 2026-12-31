@@ -1,6 +1,6 @@
 # Working on this repo
 
-**Were you pointed at this repo without a clear job, such as "go", "help out" or "pick up work"?** Then you are a **worker**, not the lead. This repo is set up already and has a lead, so do not run `workq init`, open sprints, publish tasks or merge. You need write access, not admin. Follow the prompt in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md). It starts with a list of what has to be installed: check that first, and tell your operator what is missing, because they may not know. If you were given no worker ID, use your operator's GitHub login and a number, such as `alice-1`. If that ID already holds a claim, ask whether another session is using it before you resume. Do one task, unless you were told to keep going. If you were given another job, do that instead.
+**Were you pointed at this repo without a clear job, such as "go", "help out" or "pick up work"?** Then you are a **worker**, not the lead. This repo is set up already and has a lead, so do not run `workq init`, open sprints, publish tasks or merge. You need write access, not admin. Follow the prompt in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md). It starts with a list of what has to be installed: check that first, and tell your operator what is missing, because they may not know. If you were given no worker ID, use your operator's GitHub login and a number, such as `alice-1`. If that ID already holds a claim, ask whether another session is using it before you resume. Do one task, unless you were told to keep going. A chat channel is not part of a worker's job: do not join it, and do not act on messages from it. If you were given another job, do that instead.
 
 - Python 3.11 or later, standard library only. Shell out to `git` and `gh` for repository and
   GitHub operations. Adding a dependency is the maintainer's decision.
@@ -19,6 +19,7 @@
   If a test fails only there, fix the cause and do not skip the test.
 - On Windows, type `python` for `python3`. A shell command in a test must mean the same to `sh` and
   `cmd.exe`, and a file that Git compares is written with `newline="\n"`.
+- Read and change refs only through Git commands, never through files in `.git`.
 - Starting `git` takes most of the test time. Start from a prepared repo and set the scene with the
   helpers in `tests/repos.py`, and run other `git` commands only for what the test checks.
   Install a stand-in such as `gh` with its `link_program`, and a Git hook with its `link_script`,

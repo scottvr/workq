@@ -79,7 +79,7 @@ A task is a box with no other box around it. Boxes nested in it are its steps, a
 - Steps are done from top to bottom. The worker checks a step's box when it is done, commits and pushes, and then starts the next. A step that is already checked is skipped.
 - The outer box is checked last, when every step is. `workq submit` refuses before that. A worker that cannot finish pauses the task, as for any other.
 - The record's `text` covers the steps, so rewording, adding, removing or reordering them changes the task. Checking one does not. The text of the first task above is ``Support CSV input. `import data.csv` gives the same records as the JSON fixture. - [ ] Read the format, with quoted fields and CRLF line endings. - [ ] Add the `import` command, using the reader. - [ ] Document the command.``
-- A follow-up goes beneath the whole task, after its last step.
+- A worker's pull request changes only its own task in `TASKS.md`: the box, the boxes of its steps, and the ID. It never adds a task. Ideas for more work go in the pull request's description, and the lead decides whether to publish them.
 
 `workq status` shows how many steps are finished on the result branch.
 
