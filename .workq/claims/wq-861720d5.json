@@ -1,6 +1,6 @@
 {
   "task": "wq-861720d5",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Leading"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-861720d5/at-c8043080",
   "expires_at": "2026-12-31T14:04:15Z",
   "deadline": "2026-12-31T17:04:15Z",
-  "pr": null,
+  "pr": 160,
   "reason": null,
   "target": "sprint/lead-and-save",
   "worker_version": "0.2.0+3f8ef90",
