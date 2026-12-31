@@ -1,6 +1,6 @@
 {
   "task": "wq-827766c7",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Settings"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-827766c7/at-9116c22a",
   "expires_at": "2026-12-31T16:19:22Z",
   "deadline": "2026-12-31T19:18:09Z",
-  "pr": null,
+  "pr": 168,
   "reason": null,
   "target": "sprint/toward-0.4.0",
   "worker_version": "0.3.0+b468a2a",
