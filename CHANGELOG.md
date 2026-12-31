@@ -5,6 +5,7 @@ workq follows [Semantic Versioning](https://semver.org). Until 1.0.0, a new midd
 ## Unreleased
 
 - **Leading:** the prompt in `docs/LEAD.md` tells a new lead to find out what state the project is in before it proposes tasks: run it the way a user would, read the open issues, and look at branches with commits the default branch lacks. It reports what it found and what it did not check, and only reads other branches.
+- **Settings in plain words:** `workq settings` says whether the project's yes or the operator's is missing, or both, with the file and the line to put in it. About leads it now says whether your `gh` login may run lead commands here, and that an agent started as a worker is still a worker. `--json` is unchanged.
 
 Claim format: unchanged.
 
