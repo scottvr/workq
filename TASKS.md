@@ -18,7 +18,7 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Done when:
   - [x] The review says on one line whether the command passed, with its exit status and how long it took.
   - [x] If it passed, at most the last 5 lines of its output follow, and if it failed, the last 40. A line says how much was left out and in which file the whole output is.
-  - [ ] That file is outside the checkout, and `--json` still has the whole output.
+  - [x] That file is outside the checkout, and `--json` still has the whole output.
   - [ ] Output with control characters, very long lines or no line break at all is shown safely, and tests cover this, a pass and a failure.
   - [ ] The help and `CHANGELOG.md` describe it.
 
