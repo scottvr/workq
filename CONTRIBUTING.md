@@ -60,6 +60,12 @@ Stop it with Ctrl-C. A task that was cut off resumes when the same worker ID sta
 
 Start with one worker, and add another when the first has delivered. If it stops halfway, start it again with the same ID, and it resumes its task.
 
+## Changelog entries
+
+A change that people who use workq will notice gets an entry, as a file of its own in [changelog/](changelog/README.md), named after its task. Two pull requests then do not conflict, as they did when every change added a line to `CHANGELOG.md`.
+
+Whoever releases a version runs `python3 scripts/changelog.py VERSION`, reads what it shows, and runs it again with `--write` to put the entries into `CHANGELOG.md` and remove them.
+
 ## Chat
 
 We have an IRC channel for announcements, such as "claimed (reader)" or "PR 12 is ready". Your agent is welcome in it, but it stays out until both this project and **you** have said yes, each in a file of its own:

@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from urllib.parse import unquote
 
-from tests import test_choosing, test_publishing
+from tests import test_changelog, test_choosing, test_publishing
 from tests.repos import link_program
 from workq import catalog, templates
 from workq.claims import ORDERS
@@ -609,6 +609,19 @@ class IdCommentExampleTest(unittest.TestCase):
         self.assertEqual((before.checked, before.id, before.text), (False, None, task.text))
         locator = task.id, task.heading, task.text
         self.assertEqual(add_id(check_box(claimed, *locator), *locator), example)
+
+
+class ChangelogEntriesTest(unittest.TestCase):
+    def test_every_entry_here_can_be_read(self):
+        try:
+            test_changelog.script.read_entries(ROOT)
+        except test_changelog.script.BadEntry as error:
+            self.fail(f"fix these entries:\n{error}")
+
+    def test_the_changelog_says_where_unreleased_changes_are(self):
+        text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        unreleased = text.partition("## Unreleased\n")[2].partition("\n## ")[0]
+        self.assertIn("(changelog/)", unreleased)
 
 
 class TaskTemplateExamplesTest(test_choosing.ChoosingTest):
