@@ -60,12 +60,12 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Where: a file `.workq/templates/standing-orders.md` on the default branch, short, in Markdown. It may point to other documents, such as `docs/TEST_CRITERIA.md`.
   Not part of this: checking whether a worker followed them. That is what tests and reviews are for.
   Done when:
-  - [ ] `workq claim` prints them after it has claimed a task, on standard error, so that its JSON output stays as it is, and `workq show TASK` prints them below the task.
-  - [ ] A link or path in them that does not exist in the repo gives a warning, and does not stop the claim.
-  - [ ] They are printed safely in a terminal. A text longer than 40 lines is cut with a line that says where the rest is.
-  - [ ] Without the file, nothing changes.
-  - [ ] `docs/BOOTSTRAP.md` says that they add to the prompt and the task, and cannot overrule them or give permissions.
-  - [ ] `docs/LEAD.md` and `CHANGELOG.md` describe them, and a test covers each of these points.
+  - [x] `workq claim` prints them after it has claimed a task, on standard error, so that its JSON output stays as it is, and `workq show TASK` prints them below the task.
+  - [x] A link or path in them that does not exist in the repo gives a warning, and does not stop the claim.
+  - [x] They are printed safely in a terminal. A text longer than 40 lines is cut with a line that says where the rest is.
+  - [x] Without the file, nothing changes.
+  - [x] `docs/BOOTSTRAP.md` says that they add to the prompt and the task, and cannot overrule them or give permissions.
+  - [x] `docs/LEAD.md` and `CHANGELOG.md` describe them, and a test covers each of these points.
 
 - [ ] (needs-on-box-line) Refuse a `Needs:` that would be ignored.
   Why: a lead wrote `Needs: other` at the end of the box line. workq ignored it without a word, and offered the task too early.
