@@ -1,0 +1,19 @@
+{
+  "task": "wq-551d402c",
+  "state": "claimed",
+  "heading": [
+    "Project"
+  ],
+  "text": "(carry-over) Keep spare tasks moving from sprint to sprint. A test shows that unchecked boxes nobody has claimed do not hold up `workq sprint close`, reach the default branch unchecked with the sprint's final pull request, and can be claimed from the next sprint when `workq sprint open` follows the merge directly, without `workq sprint end`. `docs/LEAD.md` tells the lead to keep unclaimed spare tasks in the open sprint, not to close it until whoever merges it is around, because nobody can claim anything between closing and the next opening, and to open the next sprint directly after the merge if there is to be one. `workq sprint end` is for going back to work without sprints. `docs/HUMANS.md` and `workq-v0.md` agree with that.",
+  "base": "6361b1f044f5414dd0dad82a9e859367f3770c62",
+  "worker": "pi-jmasseo-2",
+  "attempt": "at-9e792a23",
+  "branch": "workq/wq-551d402c/at-9e792a23",
+  "expires_at": "2026-12-31T10:38:47Z",
+  "deadline": "2026-12-31T13:38:47Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/lead-and-save",
+  "worker_version": "0.2.0+3f8ef90",
+  "version_attempt": "at-9e792a23"
+}
