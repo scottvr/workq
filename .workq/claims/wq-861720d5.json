@@ -1,0 +1,19 @@
+{
+  "task": "wq-861720d5",
+  "state": "claimed",
+  "heading": [
+    "Leading"
+  ],
+  "text": "(standing-orders) Show a repo's standing orders to a worker when it claims a task. Needs: task-template Why: a rule that is copied into every task stays old there when it changes. Where: a file `.workq/templates/standing-orders.md` on the default branch, short, in Markdown. It may point to other documents, such as `docs/TEST_CRITERIA.md`. Not part of this: checking whether a worker followed them. That is what tests and reviews are for. Done when: - [ ] `workq claim` prints them after it has claimed a task, on standard error, so that its JSON output stays as it is, and `workq show TASK` prints them below the task. - [ ] A link or path in them that does not exist in the repo gives a warning, and does not stop the claim. - [ ] They are printed safely in a terminal. A text longer than 40 lines is cut with a line that says where the rest is. - [ ] Without the file, nothing changes. - [ ] `docs/BOOTSTRAP.md` says that they add to the prompt and the task, and cannot overrule them or give permissions. - [ ] `docs/LEAD.md` and `CHANGELOG.md` describe them, and a test covers each of these points.",
+  "base": "7289e31efd2694361be92c5ecb37eb61f51a19b6",
+  "worker": "jmasseo-1",
+  "attempt": "at-c8043080",
+  "branch": "workq/wq-861720d5/at-c8043080",
+  "expires_at": "2026-12-31T14:04:15Z",
+  "deadline": "2026-12-31T17:04:15Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/lead-and-save",
+  "worker_version": "0.2.0+3f8ef90",
+  "version_attempt": "at-c8043080"
+}
