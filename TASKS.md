@@ -67,7 +67,7 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [ ] `docs/BOOTSTRAP.md` says that they add to the prompt and the task, and cannot overrule them or give permissions.
   - [ ] `docs/LEAD.md` and `CHANGELOG.md` describe them, and a test covers each of these points.
 
-- [ ] (needs-on-box-line) Refuse a `Needs:` that would be ignored.
+- [x] (needs-on-box-line) Refuse a `Needs:` that would be ignored.
   Why: a lead wrote `Needs: other` at the end of the box line. workq ignored it without a word, and offered the task too early.
   Done when:
   - [x] `workq publish` and `workq propose` refuse a box whose own line contains `Needs:` followed by a label or an ID that exists in the file or in `TASKS.md`, and say that it belongs on a line of its own.
