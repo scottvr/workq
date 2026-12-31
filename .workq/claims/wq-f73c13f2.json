@@ -1,0 +1,19 @@
+{
+  "task": "wq-f73c13f2",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "(propose) Suggest tasks without publishing them. `workq propose FILE`, or `-` for standard input, checks the boxes in FILE as `workq publish` does and opens one GitHub issue that holds them word for word, with a label or title by which workq finds it again. It never touches `TASKS.md`, needs no more access than a worker has, and running it again after a failure does not open a second issue. `workq propose` without a file lists the open proposals, with who wrote each one and whether they may write to the repo, and `workq propose --show N` prints the boxes of one so that a lead can edit them or pass them to `workq publish -`. Text from an issue is shown safely in a terminal and is never published by itself. `docs/BOOTSTRAP.md` tells a worker to propose only separate work that it came across during its task, and `docs/LEAD.md` tells the lead to look at the proposals and to publish only what they or the owner choose. If the repo has issues turned off, it says so. Tests cover a malformed box, a repeated run, and an issue that somebody edited.",
+  "base": "74cb900aabf9a6e0f97649ebb53e1771a9c8ea23",
+  "worker": "pi-jmasseo-2",
+  "attempt": "at-bb739fb4",
+  "branch": "workq/wq-f73c13f2/at-bb739fb4",
+  "expires_at": "2026-12-31T11:45:10Z",
+  "deadline": "2026-12-31T14:45:10Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/lead-and-save",
+  "worker_version": "0.2.0+3f8ef90",
+  "version_attempt": "at-bb739fb4"
+}
