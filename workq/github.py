@@ -91,6 +91,16 @@ class PullRequestHistory:
 
 
 @dataclass(frozen=True)
+class Issue:
+    """An issue opened on GitHub."""
+
+    number: int
+    title: str
+    body: str
+    author: str
+
+
+@dataclass(frozen=True)
 class Access:
     """A repo, and whether the login of `gh` may push to it."""
 
@@ -431,6 +441,102 @@ class PullRequests:
                 raise GitHubError(f"there are too many {state} pull requests to check them all")
             self._lists[state, more] = pulls
         return self._lists[state, more]
+
+
+class Issues:
+    """The issues of the GitHub repo that `remote` of the clone at `repo` points to."""
+
+    def __init__(self, repo, remote="origin"):
+        self.repo = repo
+        self.remote = remote
+        self._url_cache = None
+
+    def has_issues(self):
+        """Whether GitHub says this repo has issues enabled, or None if it does not say."""
+        data = _api("repos/{owner}/{repo}", env={**os.environ, "GH_REPO": self._url()})
+        value = data.get("has_issues")
+        if value is None:
+            return None
+        if not isinstance(value, bool):
+            raise GitHubError("GitHub does not say whether issues are enabled")
+        return value
+
+    def list_open(self):
+        """Return every open issue."""
+        output = _run("gh", "issue", "list", "--repo", self._url(), "--state", "open",
+                      "--limit", str(_LIMIT), "--json", "number,title,body,author")
+        try:
+            items = json.loads(output)
+            if not isinstance(items, list):
+                raise TypeError("issues is not a list")
+            if len(items) >= _LIMIT:
+                raise GitHubError("there are too many open issues to check them all")
+            return [_issue(item) for item in items]
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            raise GitHubError(f"cannot read the output of gh issue list: {error!r}") from error
+
+    def get(self, number):
+        """Return issue `number`."""
+        output = _run("gh", "issue", "view", str(number), "--repo", self._url(), "--json",
+                      "number,title,body,author")
+        try:
+            return _issue(json.loads(output))
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            raise GitHubError(f"cannot read the output of gh issue view: {error!r}") from error
+
+    def create(self, title, body):
+        """Open a new issue and return its number. If this raises, the issue may exist."""
+        output = _run("gh", "issue", "create", "--repo", self._url(), "--title", title,
+                      "--body-file", "-", input=body)
+        url = re.search(r"/issues/(\d+)\s*$", output)
+        if not url:
+            url = re.search(r"#?(\d+)\s*$", output)
+        if not url:
+            raise GitHubError(f"gh issue create did not end with an issue URL: {output!r}")
+        return int(url.group(1))
+
+    def may_write(self, user):
+        """Whether `user` may write to the repo. Raises GitHubError if GitHub does not say."""
+        path = f"repos/{{owner}}/{{repo}}/collaborators/{quote(user, safe='')}/permission"
+        try:
+            data = _api(path, env={**os.environ, "GH_REPO": self._url()})
+        except GitHubError as error:
+            if "not a user" in str(error).lower():
+                return False
+            raise
+        permission = data.get("permission")
+        if not isinstance(permission, str):
+            raise GitHubError(f"GitHub does not say what {user} may do")
+        return permission in ("admin", "write")
+
+    def _url(self):
+        if self._url_cache is None:
+            self._url_cache = _url(self.repo, self.remote)
+        return self._url_cache
+
+
+def _issue(data):
+    if not isinstance(data, dict):
+        raise TypeError("issue is not an object")
+    number = data["number"]
+    title = data["title"]
+    body = data.get("body")
+    author = data.get("author")
+    if not isinstance(number, int) or not isinstance(title, str):
+        raise TypeError("issue number or title is wrong")
+    if body is None:
+        body = ""
+    if not isinstance(body, str):
+        raise TypeError("issue body is not a string")
+    if isinstance(author, dict):
+        login = author.get("login")
+    else:
+        login = author
+    if login is None:
+        login = "ghost"
+    if not isinstance(login, str):
+        raise TypeError("issue author is wrong")
+    return Issue(number, title, body, login)
 
 
 class Repo:
