@@ -1,0 +1,54 @@
+"""`workq merge`: squash-merge a worker's pull request after checking it."""
+import argparse
+import re
+import sys
+
+from workq import merging
+from workq.claims import Queue
+from workq.commands import reporting_errors
+from workq.github import PullRequests
+
+WARNING = ("With --test COMMAND, runs COMMAND in the merged temporary checkout. This runs the "
+           "pull request's code on this machine.")
+
+
+def register(subparsers):
+    parser = subparsers.add_parser(
+        "merge", help="merge a worker's pull request after checking it",
+        description="Squash-merge pull request PR into its target, only if its head is still "
+                    "the commit SHA. Refuse, with the reason, if a check failed or is pending, "
+                    "the branch conflicts with its target, no claim record names the pull "
+                    "request, or TASKS.md changes anything but the task's own box, steps and "
+                    "ID. Also refuse if the target has moved since the checks ran, unless "
+                    f"--test COMMAND passes on the merged result and the target has not moved "
+                    f"again meanwhile. Skipped checks count as passed, and a repo without checks "
+                    f"is told so, not refused. {WARNING}")
+    parser.add_argument("pull", metavar="PR", type=_number, help="the pull request's number")
+    parser.add_argument("--commit", required=True, type=_commit, metavar="SHA",
+                        help="the exact head commit SHA you tested")
+    parser.add_argument("--test", metavar="COMMAND",
+                        help="run COMMAND on the merged result; this runs the pull request's "
+                             "code on this machine")
+    parser.set_defaults(run=run)
+    parser.workq_mutates = True
+
+
+def _number(value):
+    if not (value.isascii() and value.isdecimal() and int(value)):
+        raise argparse.ArgumentTypeError("must be a pull request number, such as 12")
+    return int(value)
+
+
+def _commit(value):
+    if not re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", value):
+        raise argparse.ArgumentTypeError("must be a full commit SHA")
+    return value.lower()
+
+
+@reporting_errors
+def run(args):
+    target = merging.merge(
+        Queue("."), PullRequests("."), args.pull, args.commit, test_command=args.test,
+        note=lambda message: print(f"workq: {message}", file=sys.stderr))
+    print(f"Merged PR {args.pull} into {target} at {args.commit}")
+    return 0

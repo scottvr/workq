@@ -329,9 +329,15 @@ class PullRequests:
         except (ValueError, KeyError, TypeError) as error:
             raise GitHubError(f"cannot read the output of gh pr view: {error!r}") from error
 
-    def merge(self, number):
-        """Merge pull request `number` on GitHub, or raise GitHubError if it refuses."""
-        _run("gh", "pr", "merge", str(number), "--repo", self._url(), "--squash")
+    def merge(self, number, commit=None):
+        """Merge pull request `number` on GitHub, or raise GitHubError if it refuses.
+
+        With `commit`, GitHub must still see that commit as the pull request's head.
+        """
+        command = ["gh", "pr", "merge", str(number), "--repo", self._url(), "--squash"]
+        if commit is not None:
+            command += ["--match-head-commit", commit]
+        _run(*command)
 
     def comment(self, number, body):
         _run("gh", "pr", "comment", str(number), "--repo", self._url(), "--body-file", "-",
