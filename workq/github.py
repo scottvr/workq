@@ -475,6 +475,28 @@ class Issues:
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             raise GitHubError(f"cannot read the output of gh issue list: {error!r}") from error
 
+    def list_closed(self, search):
+        """Return closed issues matching the GitHub search `search`."""
+        output = _run("gh", "issue", "list", "--repo", self._url(), "--state", "closed",
+                      "--search", search, "--limit", str(_LIMIT), "--json", "number,title")
+        try:
+            items = json.loads(output)
+            if not isinstance(items, list):
+                raise TypeError("issues is not a list")
+            if len(items) >= _LIMIT:
+                raise GitHubError("there are too many closed issues to check them all")
+            found = []
+            for item in items:
+                if not isinstance(item, dict):
+                    raise TypeError("issue is not an object")
+                number, title = item["number"], item["title"]
+                if not isinstance(number, int) or not isinstance(title, str):
+                    raise TypeError("issue number or title is wrong")
+                found.append(Issue(number, title, "", ""))
+            return found
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            raise GitHubError(f"cannot read the output of gh issue list: {error!r}") from error
+
     def get(self, number):
         """Return issue `number`."""
         output = _run("gh", "issue", "view", str(number), "--repo", self._url(), "--json",

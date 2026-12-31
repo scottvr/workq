@@ -23,6 +23,7 @@ class Proposed:
     already: bool
     edited: bool
     count: int
+    closed: bool = False
 
 
 @dataclass(frozen=True)
@@ -47,10 +48,18 @@ def propose(repo, source):
         raise _translate(error) from error
     existing = next((issue for issue in open_issues if issue.title.startswith(marker)), None)
     if existing is None:
-        existing = next((issue for issue in open_issues if issue.body == text), None)
+        existing = next((issue for issue in open_issues if same_text(issue.body, text)), None)
     if existing is not None:
-        return Proposed(existing.number, already=True, edited=existing.body != text,
+        return Proposed(existing.number, already=True, edited=not same_text(existing.body, text),
                         count=len(incoming))
+    try:
+        closed_issues = issues.list_closed(f"workq-proposal {digest} in:title")
+    except GitHubError as error:
+        raise _translate(error) from error
+    closed = next((issue for issue in closed_issues if issue.title.startswith(marker)), None)
+    if closed is not None:
+        return Proposed(closed.number, already=True, edited=False, count=len(incoming),
+                        closed=True)
     try:
         number = issues.create(title, text)
     except GitHubError as error:
@@ -81,15 +90,42 @@ def list_proposals(repo):
     return summaries
 
 
-def show_proposal(repo, number):
-    """Return the safely displayed boxes of proposal issue `number`."""
+def proposal_issue(repo, number):
+    """Return proposal issue `number` and whether its author may write to the repo."""
     issues = Issues(repo)
     _check_issues_enabled(issues)
     try:
         issue = issues.get(number)
     except GitHubError as error:
         raise _translate(error) from error
+    if not MARKER.match(issue.title):
+        raise ProposeError(f"issue #{number} is not a workq proposal")
+    try:
+        may_write = issues.may_write(issue.author)
+    except GitHubError:
+        may_write = None
+    return issue, may_write
+
+
+def show_proposal(repo, number):
+    """Return the safely displayed boxes of proposal issue `number`."""
+    issue, _ = proposal_issue(repo, number)
     return safe_body(issue.body)
+
+
+def same_text(one, two):
+    """Whether two Markdown texts differ in nothing but line endings or a final newline."""
+    return normalize_text(one) == normalize_text(two)
+
+
+def normalize_text(value):
+    text = str(value).replace("\r\n", "\n").replace("\r", "\n")
+    return text.rstrip("\n")
+
+
+def access_label(may_write):
+    return {True: "may write", False: "may not write",
+            None: "write access unknown"}[may_write]
 
 
 def safe_line(value):

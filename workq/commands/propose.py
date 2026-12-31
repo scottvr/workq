@@ -1,4 +1,5 @@
 """`workq propose`: suggest tasks in a GitHub issue without publishing them."""
+import argparse
 import sys
 
 from workq import proposing
@@ -26,9 +27,9 @@ def _number(value):
     try:
         number = int(value)
     except ValueError:
-        raise ValueError("must be an issue number") from None
+        raise argparse.ArgumentTypeError("must be a positive issue number") from None
     if number < 1:
-        raise ValueError("must be a positive issue number")
+        raise argparse.ArgumentTypeError("must be a positive issue number")
     return number
 
 
@@ -37,7 +38,10 @@ def run(args):
     if args.show is not None and args.file is not None:
         raise proposing.ProposeError("give either FILE or --show N, not both")
     if args.show is not None:
-        text = proposing.show_proposal(".", args.show)
+        issue, may_write = proposing.proposal_issue(".", args.show)
+        print(f"proposal #{issue.number} by {proposing.safe_line(issue.author)} "
+              f"({proposing.access_label(may_write)})", file=sys.stderr)
+        text = proposing.safe_body(issue.body)
         sys.stdout.write(text)
         if not text.endswith("\n"):
             sys.stdout.write("\n")
@@ -48,12 +52,13 @@ def run(args):
             print("no open proposals")
             return 0
         for item in proposals:
-            access = {True: "may write", False: "may not write",
-                      None: "write access unknown"}[item.may_write]
-            print(f"#{item.number}  {item.author} ({access})  {item.title}")
+            print(f"#{item.number}  {item.author} ({proposing.access_label(item.may_write)})  "
+                  f"{item.title}")
         return 0
     result = proposing.propose(".", args.file)
-    if result.already:
+    if result.closed:
+        print(f"proposal issue #{result.number} was closed; not opening another")
+    elif result.already:
         if result.edited:
             print(f"proposal already open as issue #{result.number}; its text has been edited, "
                   "so it was left alone")

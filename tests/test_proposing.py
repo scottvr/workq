@@ -202,17 +202,64 @@ class ProposeTest(test_choosing.ChoosingTest):
         path = self.input(NEW)
         self.assertEqual(self.propose(path)[0], 0)
         edited = "## Work\n\n- [ ] Edited.\x1b[2J\n"
-        self.save(issues=[{**self.issues()[0], "body": edited}])
+        self.save(issues=[{**self.issues()[0], "body": edited}],
+                  permissions={"alice": "write"})
         before = (git(self.remote, "for-each-ref"), git(self.remote, "show", "trunk:TASKS.md"))
         code, out, err = self.propose("--show", "1")
-        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(code, 0)
         self.assertIn("- [ ] Edited.", out)
         self.assertNotIn("\x1b", out)
+        self.assertIn("alice", err)
+        self.assertIn("may write", err)
         self.assertEqual((git(self.remote, "for-each-ref"), git(self.remote, "show", "trunk:TASKS.md")),
                          before)
         code, out, err = self.propose(path)
         self.assertEqual((code, err), (0, ""))
         self.assertIn("edited", out)
+        self.assertEqual(len(self.issues()), 1)
+        self.assertEqual(self.issues()[0]["body"], edited)
+
+    def test_show_refuses_an_issue_that_is_not_a_proposal(self):
+        self.save(issues=[{"number": 5, "title": "Ordinary issue", "body": "## Work\n\n- [ ] X.\n",
+                           "author": "stranger", "state": "open"}],
+                  permissions={"stranger": "read"})
+        before = (git(self.remote, "for-each-ref"), git(self.remote, "show", "trunk:TASKS.md"))
+        code, out, err = self.propose("--show", "5")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("not a workq proposal", err)
+        self.assertEqual((git(self.remote, "for-each-ref"), git(self.remote, "show", "trunk:TASKS.md")),
+                         before)
+
+    def test_show_reports_author_and_unknown_write_access_on_stderr(self):
+        path = self.input(NEW)
+        self.assertEqual(self.propose(path)[0], 0)
+        self.save(permissions={})
+        code, out, err = self.propose("--show", "1")
+        self.assertEqual(code, 0)
+        self.assertIn("- [ ] New task.", out)
+        self.assertIn("alice", err)
+        self.assertIn("write access unknown", err)
+
+    def test_a_closed_proposal_is_not_opened_again(self):
+        path = self.input(NEW)
+        self.assertEqual(self.propose(path)[0], 0)
+        self.save(issues=[{**self.issues()[0], "state": "closed"}])
+        code, out, err = self.propose(path)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("closed", out)
+        self.assertIn("#1", out)
+        self.assertEqual(len(self.issues()), 1)
+        self.assertEqual(self.issues()[0]["state"], "closed")
+
+    def test_line_ending_and_trailing_newline_changes_are_not_edits(self):
+        path = self.input(NEW)
+        self.assertEqual(self.propose(path)[0], 0)
+        edited = NEW.replace("\n", "\r\n").rstrip("\n")
+        self.save(issues=[{**self.issues()[0], "body": edited}])
+        code, out, err = self.propose(path)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("already open", out)
+        self.assertNotIn("edited", out)
         self.assertEqual(len(self.issues()), 1)
         self.assertEqual(self.issues()[0]["body"], edited)
 
