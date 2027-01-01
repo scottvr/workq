@@ -3,6 +3,8 @@ import shutil
 import sys
 import unicodedata
 
+from workq.visibility import visible
+
 _GAP = "  "
 _MARK = "..."
 _READABLE = 10  # columns that are cut first keep this much, as long as the others can give way
@@ -66,8 +68,8 @@ def _fit(cell, width):
 
 
 def _one_line(cell):
-    """Replace control characters, which would break the row or move the cursor."""
-    return "".join(" " if unicodedata.category(char) == "Cc" else char for char in str(cell))
+    """Put a cell on one line, with control characters written out."""
+    return visible(" ".join(str(cell).splitlines()).replace("\t", " "))
 
 
 def _char_width(char):

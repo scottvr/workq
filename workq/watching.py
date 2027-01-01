@@ -10,6 +10,7 @@ from workq.holds import parse_holds
 from workq.status import (AVAILABLE, BLOCKED, CLAIMED, IN_REVIEW, PAUSED, WAITING,
                           read_status)
 from workq.tasks import shorten
+from workq.visibility import visible
 
 _UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
 _EVER = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -26,7 +27,7 @@ class Event:
         return {"time": self.time.strftime(TIME_FORMAT), "event": self.kind, **self.data}
 
     def line(self):
-        body = " ".join(_body(self.kind, self.data).split())
+        body = " ".join(visible(_body(self.kind, self.data)).split())
         return f"{self.time.strftime(TIME_FORMAT)} {body}"
 
 

@@ -3,6 +3,7 @@ import json
 
 from workq import reviewing
 from workq.commands import reporting_errors
+from workq.visibility import say
 
 WARNING = ("With --test COMMAND, runs COMMAND in the merged temporary checkout. This runs the "
            "pull request's code on this machine.")
@@ -42,6 +43,6 @@ def run(args):
     if args.json:
         print(json.dumps(result.to_data(), indent=2, ensure_ascii=False))
     else:
-        print(reviewing.format_review(result))
+        say(reviewing.format_review(result))
     failed_test = result.test is not None and result.test.exit_code != 0
     return 1 if result.errors or failed_test else 0

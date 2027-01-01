@@ -11,6 +11,7 @@ from workq.status import AVAILABLE, CLAIMED, read_status
 from workq.table import print_table
 from workq.tasks import shorten
 from workq.updating import notice as _notice_update
+from workq.visibility import say
 
 
 def register(subparsers):
@@ -44,7 +45,7 @@ def run(args):
     else:
         _show(status)
     if status.github_error:
-        print(f"workq: pull requests were not all checked: {status.github_error}", file=sys.stderr)
+        say(f"workq: pull requests were not all checked: {status.github_error}", file=sys.stderr)
         return 1
     return 0
 
@@ -54,7 +55,7 @@ def _show(status):
     for entry in status.tasks:
         _show_entry(entry, status)
     if status.elsewhere:
-        print("\nunfinished on other targets:")
+        say("\nunfinished on other targets:")
         for entry in status.elsewhere:
             _show_entry(entry, status)
     _show_holds(status)
@@ -63,26 +64,26 @@ def _show(status):
 
 def _show_target(status):
     if status.target is None:
-        print(f"no work is offered: the target in {CONFIG} is null")
+        say(f"no work is offered: the target in {CONFIG} is null")
     else:
-        print(f"target: {status.target} at {status.base[:12]}")
+        say(f"target: {status.target} at {status.base[:12]}")
         if not status.tasks:
-            print("no unchecked tasks")
+            say("no unchecked tasks")
 
 
 def _show_holds(status):
     if status.holds:
-        print("\nholds:")
+        say("\nholds:")
         for hold in status.holds:
             label = hold.task or shorten(hold.text)
-            print(f"  {label}: {hold.reason()} ({shorten(hold.text)})")
+            say(f"  {label}: {hold.reason()} ({shorten(hold.text)})")
 
 
 def _show_problems(status):
     if status.problems:
-        print("\nfor the maintainer to settle:")
+        say("\nfor the maintainer to settle:")
         for problem in status.problems:
-            print(f"  {problem}")
+            say(f"  {problem}")
 
 
 def _show_table(status):
@@ -97,15 +98,15 @@ def _show_table(status):
         targets += [entry.claim.target or "-" for entry in status.elsewhere]
         rows = [(target, *row) for target, row in zip(targets, rows)]
     if rows:
-        print()
+        say()
         print_table(header, rows, cut=("TASK",))
     held = {hold.reason() for hold in status.holds}  # shown below the notes
     notes = [note for entry in entries if entry.reason not in held
              for note in _notes(entry, status.checked_at) if note not in status.problems]
     if notes:
-        print("\nnotes:")
+        say("\nnotes:")
         for note in notes:
-            print(f"  {note}")
+            say(f"  {note}")
     _show_holds(status)
     _show_problems(status)
 
@@ -158,33 +159,33 @@ def _minimum(entry):
 def _show_entry(entry, status):
     task, claim, now = entry.task, entry.claim, status.checked_at
     name = _name(entry) or "no ID yet"
-    print(f"\n{entry.state}: {shorten(task.text)} (line {task.line}, {name})")
+    say(f"\n{entry.state}: {shorten(task.text)} (line {task.line}, {name})")
     if entry.reason:
-        print(f"  {entry.reason}")
+        say(f"  {entry.reason}")
     if claim and claim.target not in (None, status.target):
-        print(f"  target: {claim.target}")
+        say(f"  target: {claim.target}")
     if task.steps:
         done = "unknown" if entry.steps_done is None else entry.steps_done
         where = " on the result branch" if entry.steps_on_branch else ""
-        print(f"  steps: {done} of {len(task.steps)} finished{where}")
+        say(f"  steps: {done} of {len(task.steps)} finished{where}")
     if entry.unrecorded_pr:
-        print(f"  {_unrecorded(entry)}")
+        say(f"  {_unrecorded(entry)}")
     if entry.minimum:
-        print(f"  {_minimum(entry)}")
+        say(f"  {_minimum(entry)}")
     if entry.version_warning:
-        print(f"  warning: {entry.version_warning}")
+        say(f"  warning: {entry.version_warning}")
     if entry.renewed_at is None:
         return
     pushed = (f"{_length(now - entry.branch_changed_at)} ago" if entry.branch_changed_at
               else "no work pushed")
-    print(f"  worker: {claim.worker} ({claim.attempt})")
+    say(f"  worker: {claim.worker} ({claim.attempt})")
     version = versioning.version_text(versioning.reported_version(claim),
                                       claimed=claim.state == "claimed")
-    print(f"  workq version: {version}")
-    print(f"  last renewed: {_length(now - entry.renewed_at)} ago")
-    print(f"  result branch last changed: {pushed}")
-    print(f"  lease: {_left(claim.expires_at, now)}")
-    print(f"  deadline: {_left(claim.deadline, now) if claim.deadline else 'none'}")
+    say(f"  workq version: {version}")
+    say(f"  last renewed: {_length(now - entry.renewed_at)} ago")
+    say(f"  result branch last changed: {pushed}")
+    say(f"  lease: {_left(claim.expires_at, now)}")
+    say(f"  deadline: {_left(claim.deadline, now) if claim.deadline else 'none'}")
 
 
 def _left(end, now):

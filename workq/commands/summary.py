@@ -9,6 +9,7 @@ from workq.commands import reporting_errors
 from workq.github import PullRequests
 from workq.summary import build_summary
 from workq.table import print_table
+from workq.visibility import say
 
 
 def register(subparsers):
@@ -53,7 +54,7 @@ def run(args):
     else:
         _render(summary, table=args.table)
     if summary.github_error:
-        print(f"workq: pull requests were not all checked: {summary.github_error}",
+        say(f"workq: pull requests were not all checked: {summary.github_error}",
               file=sys.stderr)
         return 1
     return 0
@@ -68,15 +69,15 @@ def _render(summary, *, table):
              str(row.accepted_without_changes), _rounds(row), str(row.unknown_review_rounds))
             for row in summary.rows]
     if not rows:
-        print("no finished tasks")
+        say("no finished tasks")
     elif table:
         print_table(header, rows, cut=(key,))
     else:
         widths = [max(map(len, column)) for column in zip(header, *rows)]
         for line in [header, *rows]:
-            print("  ".join(cell.ljust(width) for cell, width in zip(line, widths)).rstrip())
+            say("  ".join(cell.ljust(width) for cell, width in zip(line, widths)).rstrip())
     if summary.model_note:
-        print(f"note: {summary.model_note}")
+        say(f"note: {summary.model_note}")
 
 
 def _rounds(row):
