@@ -58,10 +58,10 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Why: the lease and the deadline end when a task is submitted. After that, a pull request whose worker is gone can hold up a sprint for as long as nobody notices.
   Not part of this: which models are allowed to take over, because workq knows only what a worker says about itself. Who reviews in time.
   Done when:
-  - [ ] `takeover_after` in a `[takeover]` table of the repo's settings says after how many hours a request for changes that is not answered puts the task on offer. Without it, nothing is offered. The time runs from the request and starts again with each push to the pull request's branch. It never runs while the worker waits for a review.
-  - [ ] Nothing is taken from the first worker, who can still answer as long as nobody has taken the task over. Two who act at the same moment cannot both succeed, and the one who was too late is told.
-  - [ ] `workq claim TASK` takes such a task over, as after `workq handover`. Without a name, `workq claim` and `workq worker` choose one only if the operator's own file has `take_over = true` in `[worker]`, which is off by default.
-  - [ ] `workq status` and `workq watch` say when a task is on offer, and since when. `docs/CLAIMS.md`, `docs/BOOTSTRAP.md` and the quick start describe it, and say that it is a convention and not a wall.
+  - [x] `takeover_after` in a `[takeover]` table of the repo's settings says after how many hours a request for changes that is not answered puts the task on offer. Without it, nothing is offered. The time runs from the request and starts again with each push to the pull request's branch. It never runs while the worker waits for a review.
+  - [x] Nothing is taken from the first worker, who can still answer as long as nobody has taken the task over. Two who act at the same moment cannot both succeed, and the one who was too late is told.
+  - [x] `workq claim TASK` takes such a task over, as after `workq handover`. Without a name, `workq claim` and `workq worker` choose one only if the operator's own file has `take_over = true` in `[worker]`, which is off by default.
+  - [x] `workq status` and `workq watch` say when a task is on offer, and since when. `docs/CLAIMS.md`, `docs/BOOTSTRAP.md` and the quick start describe it, and say that it is a convention and not a wall.
 
 - [ ] (takeover-pin) Let a task say until when nobody else is to take it over.
   Needs: offer-idle

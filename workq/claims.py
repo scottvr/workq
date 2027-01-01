@@ -111,11 +111,14 @@ class Handover:
     reason: str
     by: str  # the lead's login
     changes: str | None = None  # the request for changes that was open, if any
+    taken_over: bool = False  # the next worker took it, and no lead handed it over
     unknown: dict = field(default_factory=dict, hash=False)
 
     def to_data(self):
         data = {"attempt": self.attempt, "worker": self.worker, "pr": self.pr,
                 "reason": self.reason, "by": self.by, "changes": self.changes}
+        if self.taken_over:
+            data["taken_over"] = True
         data.update(self.unknown)
         return data
 
@@ -129,8 +132,12 @@ class Handover:
                 or type(values["pr"]) is not int
                 or not isinstance(values["changes"], str | None)):
             raise ValueError("continues has missing fields or fields of the wrong type")
-        return cls(**values,
-                   unknown={key: value for key, value in data.items() if key not in names})
+        taken = data.get("taken_over", False)
+        if type(taken) is not bool:
+            raise ValueError("continues.taken_over must be true or false")
+        return cls(**values, taken_over=taken,
+                   unknown={key: value for key, value in data.items()
+                            if key not in (*names, "taken_over")})
 
 
 @dataclass(frozen=True)
@@ -299,7 +306,7 @@ def parse_record(path, content):
 
 def claim_record(snapshot, heading, text, base, worker, *, task=None, lease=DEFAULT_LEASE,
                  deadline=DEFAULT_DEADLINE, take_expired=False, target=None, now=None,
-                 worker_version=None):
+                 worker_version=None, takeover=None):
     """Return the record for a new claim on `snapshot`, or raise why it cannot be taken."""
     now = _utc(now)
     if task is not None and not _TASK_ID.fullmatch(task):
@@ -308,7 +315,12 @@ def claim_record(snapshot, heading, text, base, worker, *, task=None, lease=DEFA
         raise ValueError(f"not a full commit SHA: {base!r}")
     held = snapshot.find(heading, text, task)
     if held is not None:
-        if held.state in ("submitted", "paused"):
+        # A submitted attempt is replaced only by taking over the request it left unanswered.
+        taken = (takeover is not None and held.state == "submitted"
+                 and (held.attempt, held.pr) == (takeover.attempt, takeover.pr)
+                 and held.revise is not None and not held.revise.answered
+                 and held.revise.reason == takeover.changes)
+        if held.state == "paused" or held.state == "submitted" and not taken:
             raise NotAvailable(f"{held.task} is {held.state}")
         if held.state == "claimed" and not held.expired(now):
             raise NotAvailable(f"{held.task} is claimed by {held.worker}")
@@ -316,6 +328,8 @@ def claim_record(snapshot, heading, text, base, worker, *, task=None, lease=DEFA
             raise NotAvailable(f"{held.task} has an expired claim by {held.worker}; "
                                "check it for an open pull request before taking it")
         task = held.task
+    elif takeover is not None:
+        raise NotAvailable(f"there is no record to take over from {takeover.attempt}")
     elif task is None:
         task = _new_id("wq")
         while task in snapshot.claims:
@@ -326,7 +340,7 @@ def claim_record(snapshot, heading, text, base, worker, *, task=None, lease=DEFA
                  expires_at=now + min(lease, deadline), deadline=now + deadline, target=target,
                  worker_version=worker_version,
                  version_attempt=attempt if worker_version is not None else None,
-                 continues=held.continues if held is not None else None,
+                 continues=takeover or (held.continues if held is not None else None),
                  unknown=held.unknown if held is not None else {})
 
 
@@ -817,7 +831,7 @@ class Queue:
 
     def claim(self, snapshot, heading, text, base, worker, *, task=None, lease=DEFAULT_LEASE,
               deadline=DEFAULT_DEADLINE, take_expired=False, target=None, now=None,
-              change_config=None, worker_version=None):
+              change_config=None, worker_version=None, takeover=None):
         """Claim a task as a new attempt, on the strength of what `snapshot` showed.
 
         `heading`, `text` and `base` are the task's locator. Pass `task` if its box carries an ID.
@@ -829,7 +843,7 @@ class Queue:
         """
         claim = claim_record(snapshot, heading, text, base, worker, task=task, lease=lease,
                              deadline=deadline, take_expired=take_expired, target=target, now=now,
-                             worker_version=worker_version)
+                             worker_version=worker_version, takeover=takeover)
         extra = {}
         if change_config is not None:
             config = self.config(snapshot)

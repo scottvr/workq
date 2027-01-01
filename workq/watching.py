@@ -4,6 +4,7 @@ import time
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
+from workq import handing_over
 from workq.claims import TIME_FORMAT, ClaimsError, Queue
 from workq.github import CheckResult, GitHubError, PullRequests
 from workq.holds import parse_holds
@@ -71,6 +72,7 @@ class Watcher:
         self.may_write = {}
         self.feedback_seen = set()
         self.revision_seen = set()
+        self.offers_seen = set()
         self.queue = Queue(repo)
         self.started = False
         self.status = None  # of the last look, or None if it could not be read
@@ -161,6 +163,7 @@ class Watcher:
                 events += self._conflict_events(snapshot, results, mergeable_by_pr, now)
             events += self._revise_events(snapshot, results, now)
             if github_error is None:
+                events += self._offer_events(snapshot, pulls, now)
                 events += self._feedback_events(new_feedback, pulls,
                                                 self._owners(snapshot, results), now)
             if github_error is not None and not self.in_outage:
@@ -188,6 +191,7 @@ class Watcher:
             else:
                 events += self._pull_events(results, checks_by_pr, snapshot, own, now)
             events += self._conflict_events(snapshot, results, mergeable_by_pr, now)
+            events += self._offer_events(snapshot, pulls, now)
             events += self._feedback_events(new_feedback, pulls,
                                             self._owners(snapshot, results), now)
         return _without_finished_requests(events, results)
@@ -291,6 +295,24 @@ class Watcher:
                 "pr": claim.pr, "reason": revision.reason, "id": revision.id,
                 "requested_at": _fmt(revision.requested_at),
             }))
+        return events
+
+    def _offer_events(self, snapshot, pulls, now):
+        """Report each task that another worker can now take over."""
+        events = []
+        claims = [claim for claim in snapshot.claims.values() if self._concerns(claim)]
+        try:
+            offers = handing_over.offers(self.queue, claims, pulls, now)
+        except (ClaimsError, GitHubError):
+            return events  # the next look tries again
+        for task_id, offer in sorted(offers.items()):
+            if not self.once:
+                if (task_id, offer.since) in self.offers_seen:
+                    continue
+                self.offers_seen.add((task_id, offer.since))
+            events.append(Event(now, "offered", {
+                "task": task_id, "attempt": offer.claim.attempt, "worker": offer.claim.worker,
+                "pr": offer.claim.pr, "since": _fmt(offer.since)}))
         return events
 
     def _finished_checks(self, results, checks_by_pr, snapshot, own, now):
@@ -687,6 +709,9 @@ def _body(kind, data):
         checks = ", ".join(f"{check['name']} {check['result']}" for check in data["checks"])
         task = f" for {data['task']}" if data.get("task") else ""
         return f"checks finished: PR {data['pr']}{task}: {checks}"
+    if kind == "offered":
+        return (f"on offer: {_label(data)} (PR {data['pr']}, {data['worker']}) since "
+                f"{data['since']}, because a request for changes is not answered")
     if kind == "sprint-opened":
         return f"sprint opened: {data['sprint']}"
     if kind == "sprint-closed":

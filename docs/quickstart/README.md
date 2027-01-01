@@ -134,12 +134,14 @@ hours = "22:00-07:00"       # default "00:00-24:00", the whole day
 save_every = 15             # in minutes, default 15
 look_every = 5              # minutes between two looks for work, default 5
 presence = false            # default false; true shows the worker in the chat
+take_over = false           # default false; true lets it take over a task that is on offer
 ```
 
 - **`command`** is a list: the program, then each of its options as a string of its own.
 - **`hours`** is when a task is allowed to start, in the local time of your computer. An end before the start is on the next day. The start is included and the end is not, and they MUST differ.
 - **`look_every`** is how many minutes a waiting worker lets pass before it looks for work again. The same wait applies when a limit is reached or GitHub cannot be reached, so with a long one the first task might start that much later than the start of `hours`. Versions before 0.5.6 take it for a mistake and turn the worker off.
 - `look_every` and the other limits are whole numbers of at least 1.
+- **`take_over`** is `true` or `false`. A project can put a task on offer when a request for changes to its pull request is not answered in time, with `takeover_after` in hours in a table `[takeover]` of `.workq/settings.toml`. With `true`, your worker can then continue that work. It is a convention and not a wall. Versions before 0.5.7 take the key for a mistake and turn the worker off. [CLAIMS.md](../CLAIMS.md#taking-over-an-unanswered-request) has the rules.
 - **`presence`** is `true` or `false`; see [Show your worker in the chat](#show-your-worker-in-the-chat).
 
 **A worker ID can have a command of its own**, for example to run a large model and a smaller one side by side. A worker ID with a line in `[worker.commands]` runs that command, and every other ID runs `command`:

@@ -54,7 +54,10 @@ def register(subparsers):
                     "[worker.commands] may give a worker ID a "
                     "command of its own, which that worker runs in place of command. With presence = "
                     "true (default false), workq worker also sits in the IRC channel that both "
-                    "files allow, and shows whether it works or waits. An error in it, such as an unknown key, "
+                    "files allow, and shows whether it works or waits. With take_over = true (default "
+                    "false), a claim that names no task may take over one that is on offer, which "
+                    "the repository file allows with takeover_after, in hours, in a table "
+                    "[takeover]. An error in it, such as an unknown key, "
                     "turns off only the worker. In the repository file, [worker] is an error and is not used. The command changes nothing "
                     "and sends nothing to chat.")
     parser.add_argument("--json", action="store_true", help="print the same facts as JSON")

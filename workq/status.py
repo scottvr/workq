@@ -34,6 +34,7 @@ class Entry:
     unrecorded_pr: int | None = None  # open from the claim's own branch, but not in its record
     steps_done: int | None = 0  # None if the result branch no longer has the task as claimed
     steps_on_branch: bool = False  # whether they were counted there, not on the target
+    on_offer_since: datetime | None = None  # when another worker could first take it over
 
     @property
     def minimum(self):
@@ -137,6 +138,9 @@ def read_status(queue, pulls, now=None, snapshot=None, *, every_push=False):
             entry.branch_changed_at = commit_times.get(results[entry.claim.attempt])
     for entry in status.tasks + status.elsewhere:
         entry.steps_done = _done(entry.task)
+    for entry in status.tasks:
+        offer = found.offered.get(entry.task.line)
+        entry.on_offer_since = offer.since if offer else None
     stepped_results = [(entry, results[entry.claim.attempt]) for entry in stepped
                        if entry.claim.attempt in results]
     if stepped_results:
@@ -220,6 +224,8 @@ def _entry_data(entry):
             "steps": len(task.steps), "steps_done": entry.steps_done,
             "steps_on_branch": entry.steps_on_branch, "minimum_version": entry.minimum,
             "version_warning": entry.version_warning, "claim": None}
+    if entry.on_offer_since:
+        data["on_offer_since"] = _time(entry.on_offer_since)
     if claim:
         label = versioning.reported_version(claim)
         data["claim"] = {
