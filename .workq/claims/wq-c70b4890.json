@@ -1,6 +1,6 @@
 {
   "task": "wq-c70b4890",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Dashboard"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-c70b4890/at-3a52262e",
   "expires_at": "2027-01-01T21:12:42Z",
   "deadline": "2027-01-02T00:12:42Z",
-  "pr": null,
+  "pr": 265,
   "reason": null,
   "target": "sprint/toward-0.5.8",
   "worker_version": "0.5.7+6f53141",
