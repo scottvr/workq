@@ -42,10 +42,10 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Worker
 
-- [ ] (look-every) Let an operator say how often a waiting `workq worker` looks for work.
+- [x] (look-every) Let an operator say how often a waiting `workq worker` looks for work.
   Why: it looks every 5 minutes, and that cannot be changed. On 2027-01-01 a worker claimed a task about 5 minutes after the one it needed was merged, which is about as long as many tasks take. From proposal #229.
   Not part of this: webhooks or other ways to wake a worker, and how often a worker looks at its claim while the agent runs.
-  Done when:
+  Done when: <!-- workq:wq-2e0338da -->
   - [x] `look_every` in `[worker]` of the operator's own settings file says how many minutes lie between two looks for work, as a whole number from 1. It is 5 if it is not set, and nothing changes for anyone who does not set it. Any other value is an error that names the key, as for the other keys.
   - [x] `workq worker --help`, `workq settings` and the quick start say so. The changelog entry says that earlier versions turn the worker off when they find the key.
 
