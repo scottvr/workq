@@ -13,5 +13,7 @@
   "deadline": "2026-12-29T22:05:15Z",
   "pr": 34,
   "reason": null,
-  "target": "main"
+  "target": "main",
+  "worker_version": "0.0.1+unknown",
+  "version_attempt": "at-d14c42a4"
 }

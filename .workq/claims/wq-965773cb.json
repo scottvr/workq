@@ -12,5 +12,8 @@
   "expires_at": "2026-12-29T17:52:48Z",
   "deadline": "2026-12-29T20:40:55Z",
   "pr": 16,
-  "reason": null
+  "reason": null,
+  "target": "main",
+  "worker_version": "0.0.1+unknown",
+  "version_attempt": "at-2c6718fc"
 }

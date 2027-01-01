@@ -13,5 +13,7 @@
   "deadline": "2026-12-30T07:27:14Z",
   "pr": 113,
   "reason": null,
-  "target": "sprint/faster-tests"
+  "target": "sprint/faster-tests",
+  "worker_version": "0.0.1+unknown",
+  "version_attempt": "at-3027833d"
 }

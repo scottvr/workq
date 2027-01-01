@@ -10,6 +10,10 @@
   "attempt": "at-10759454",
   "branch": "workq/wq-5849c760/at-10759454",
   "expires_at": "2026-12-29T17:11:16Z",
+  "deadline": "2026-12-29T20:11:16Z",
   "pr": 6,
-  "reason": null
+  "reason": null,
+  "target": "main",
+  "worker_version": "0.0.1+unknown",
+  "version_attempt": "at-10759454"
 }

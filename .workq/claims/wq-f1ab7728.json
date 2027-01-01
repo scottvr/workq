@@ -13,5 +13,7 @@
   "deadline": "2026-12-30T06:07:30Z",
   "pr": 98,
   "reason": null,
-  "target": "sprint/lead-tools"
+  "target": "sprint/lead-tools",
+  "worker_version": "0.0.1+unknown",
+  "version_attempt": "at-8556db95"
 }

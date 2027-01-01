@@ -13,5 +13,7 @@
   "deadline": "2026-12-30T03:45:16Z",
   "pr": 66,
   "reason": null,
-  "target": "sprint/guests"
+  "target": "sprint/guests",
+  "worker_version": "0.0.1+unknown",
+  "version_attempt": "at-1844fd7c"
 }
