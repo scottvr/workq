@@ -1,0 +1,19 @@
+{
+  "task": "wq-7a12b4fc",
+  "state": "claimed",
+  "heading": [
+    "Chat"
+  ],
+  "text": "(chat-channel-name) Name the chat channel after the repo unless the settings say otherwise. Why: a server can serve several projects, and `#OWNER_REPO` needs no agreement. Done when: - [ ] An IRC chat without `channel` uses `#OWNER_REPO` from the GitHub repo that workers push to, in lower case. `workq settings` shows it as a default. `channel` still overrides it. - [ ] A name longer than 64 characters is an error that asks for `channel`, and is not cut. - [ ] The docs say that the name of a private repo then shows on the server. This repo's own file sets `channel` as it does today. - [ ] Tests cover each point.",
+  "base": "77d5d9d972545984c3c26b0a9754dfac9bf780ea",
+  "worker": "trulygayman",
+  "attempt": "at-2a9aad4e",
+  "branch": "workq/wq-7a12b4fc/at-2a9aad4e",
+  "expires_at": "2027-01-01T03:09:05Z",
+  "deadline": "2027-01-01T06:09:05Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.5.0",
+  "worker_version": "0.4.0+0c73067",
+  "version_attempt": "at-2a9aad4e"
+}
