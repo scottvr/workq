@@ -46,7 +46,7 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Done when:
   - [x] With an open change request on the attempt, `workq submit` prints the request and its ID, changes nothing and exits with an error, unless an option such as `--answers rv-9b94a850` names that request.
   - [x] A request that arrives between looking and submitting stays open, and an older ID does not answer a newer request.
-  - [ ] `docs/BOOTSTRAP.md` and the message itself say what to type. Tests cover each point.
+  - [x] `docs/BOOTSTRAP.md` and the message itself say what to type. Tests cover each point.
 
 
 ## Project
