@@ -1,6 +1,6 @@
 {
   "task": "wq-05b13511",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Documents"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-05b13511/at-d614d52e",
   "expires_at": "2027-01-01T12:41:11Z",
   "deadline": "2027-01-01T13:36:19Z",
-  "pr": null,
+  "pr": 239,
   "reason": null,
   "target": "sprint/toward-0.5.6",
   "worker_version": "0.5.0+abea844",
