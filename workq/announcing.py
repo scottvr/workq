@@ -28,7 +28,7 @@ NICKS = 10  # the nick and its variants
 
 _LIMIT = 512  # the bytes of an IRC line, with its CR and LF
 _NICK = re.compile(r"[A-Za-z\[\]\\`_^{|}][A-Za-z0-9\[\]\\`_^{|}-]{0,29}")
-_CHANNEL = re.compile(r"[#&+!][^\x00-\x20,:]{1,49}")
+_CHANNEL = re.compile(r"[#&+!][^\x00-\x20,:]{1,63}")  # at most 64 characters in all
 _TAKEN = {"433", "436", "437"}
 _NO_LOGIN = {"432", "464", "465"}
 _NO_CHANNEL = {"403", "404", "405", "471", "473", "474", "475", "476", "477", "489"}

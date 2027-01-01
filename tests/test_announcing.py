@@ -69,6 +69,14 @@ class Server:
     def close(self):
         self.listener.close()
 
+    def hears(self, start):
+        """Wait for a line that begins with `start`: the client may be gone before it is read."""
+        end = time.monotonic() + 10
+        while not any(line.startswith(start) for line in self.heard):
+            if time.monotonic() > end:
+                raise AssertionError(f"the server never heard {start}")
+            time.sleep(0.01)
+
 
 class FakeNews:
     """Give one batch at each look, and end the watch once `done` says so."""
@@ -111,6 +119,7 @@ class AnnounceTest(unittest.TestCase):
         server = self.serve()
         out = self.announce(server, [["one", "two", "three"]], lambda: len(server.said) == 3,
                             password="hunter2")
+        server.hears("QUIT")
         self.assertEqual(server.said, ["one", "two", "three"])
         self.assertEqual(server.heard[:4], ["PASS :hunter2", "NICK workq",
                                             "USER workq 0 * :workq watch", "JOIN #q"])
@@ -203,6 +212,12 @@ class TargetTest(unittest.TestCase):
     def test_both_yeses_and_the_password_variable(self):
         target = announcing.target(settings(password_env="PW"), "main", {"PW": "hunter2"})
         self.assertEqual(target, announcing.Target("irc.example.org", 6697, True, "#q", "hunter2"))
+
+    def test_a_channel_name_may_have_64_characters_and_no_more(self):
+        longest = "#" + "c" * 63
+        self.assertEqual(announcing.target(settings(channel=longest), "main", {}).channel, longest)
+        with self.assertRaisesRegex(announcing.Refused, "not a name that IRC allows"):
+            announcing.target(settings(channel=longest + "c"), "main", {})
 
     def test_what_cannot_be_used_says_why(self):
         cases = (
