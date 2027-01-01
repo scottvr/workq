@@ -1,6 +1,5 @@
 """`workq who`: show who is in the queue and what each of them is working on."""
 import argparse
-import json
 import sys
 from datetime import timedelta
 
@@ -9,7 +8,7 @@ from workq.commands import reporting_errors
 from workq.commands.status import length
 from workq.github import PullRequests
 from workq.tasks import shorten
-from workq.visibility import say
+from workq.visibility import say, to_json
 from workq.who import CHANGES_REQUESTED, RECENT, WORKING, who_is_here
 
 _DONE = {"claimed": "claimed {task}", "renewed": "renewed {task}",
@@ -52,7 +51,7 @@ def run(args):
     found = who_is_here(Queue("."), PullRequests("."), recent=timedelta(hours=args.hours),
                         reverse=args.reverse)
     if args.json:
-        print(json.dumps(found.to_data(), indent=2, ensure_ascii=False))
+        print(to_json(found.to_data()))
     else:
         _show(found, args.hours)
     if found.github_error:

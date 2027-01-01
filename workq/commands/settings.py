@@ -7,6 +7,7 @@ from workq import settings
 from workq.claims import Queue
 from workq.commands import reporting_errors
 from workq.github import GitHubError, login
+from workq.visibility import to_json
 
 _WORKER = settings.WORKER_DEFAULTS
 
@@ -65,7 +66,7 @@ def run(args):
     result = settings.build_settings(Queue("."))
     lead = _lead(result.lead)
     if args.json:
-        print(json.dumps({**result.to_data(), "lead": lead}, indent=2, ensure_ascii=False))
+        print(to_json({**result.to_data(), "lead": lead}))
     else:
         _render(result)
         _render_worker(result)

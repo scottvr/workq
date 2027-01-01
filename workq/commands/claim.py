@@ -9,7 +9,7 @@ from workq.github import GitHubError
 from workq.tasks import shorten
 from workq.updating import notice as _notice_update
 from workq.waiting import looks
-from workq.visibility import say
+from workq.visibility import escaped, say
 
 NOTHING_ELIGIBLE = 3
 INTERRUPTED = 130  # what a shell reports for a program that Ctrl-C stopped
@@ -165,7 +165,7 @@ class Look:
 
 
 def _print(claim):
-    print(claim.to_json(), end="", flush=True)
+    print(escaped(claim.to_json()), end="", flush=True)
 
 
 def _after(queue, claim):

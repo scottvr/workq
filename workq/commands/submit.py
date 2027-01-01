@@ -4,7 +4,7 @@ import sys
 from workq import versioning
 from workq.commands import reporting_errors
 from workq.submitting import NotReady, submit_task
-from workq.visibility import say
+from workq.visibility import escaped, say
 
 
 def register(subparsers):
@@ -35,7 +35,7 @@ def run(args):
                         lambda: _read(args.description), answers=args.answers,
                         worker_version=versioning.current_version(),
                         note=lambda message: say(f"workq: {message}", file=sys.stderr))
-    print(claim.to_json(), end="")
+    print(escaped(claim.to_json()), end="")
     return 0
 
 

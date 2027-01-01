@@ -1,7 +1,6 @@
 """`workq worker`: work through the queue with the operator's own agent."""
 import argparse
 import contextlib
-import json
 import os
 import sys
 from datetime import datetime, timedelta, timezone
@@ -10,7 +9,7 @@ from workq import (agents, claims, limits, looping, presence, settings, standing
                    versioning, working)
 from workq.commands import claim, reporting_errors, text
 from workq.github import GitHubError, PullRequests, login
-from workq.visibility import say
+from workq.visibility import say, to_json
 
 OPEN = ("claimed", "submitted", "paused")
 
@@ -117,7 +116,7 @@ def _status(as_json):
         working.settings_of(current)  # it says what is wrong
     values = worker.values if worker else settings.WORKER_DEFAULTS
     if as_json:
-        print(json.dumps(limits.facts(values), indent=2, ensure_ascii=False))
+        print(to_json(limits.facts(values)))
     else:
         say("\n".join(limits.status(values)))
     return 0

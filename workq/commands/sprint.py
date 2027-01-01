@@ -1,5 +1,4 @@
 """`workq sprint`: list sprints, and open and close one, as the maintainer."""
-import json
 import sys
 
 from workq import leads
@@ -9,7 +8,7 @@ from workq.github import PullRequests, Repo
 from workq.sprints import close_sprint, end_sprint, list_sprints, open_sprint, sync_sprint
 from workq.status import BLOCKED, WAITING
 from workq.table import print_table
-from workq.visibility import say
+from workq.visibility import say, to_json
 
 UNFINISHED = 3
 
@@ -77,7 +76,7 @@ def register(subparsers):
 def run_list(args):
     sprints = list_sprints(Queue("."), PullRequests("."), reverse=args.reverse)
     if args.json:
-        print(json.dumps(sprints.to_data(), indent=2, ensure_ascii=False))
+        print(to_json(sprints.to_data()))
     elif args.table:
         _show_table(sprints)
     else:
