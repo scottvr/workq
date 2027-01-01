@@ -1,6 +1,7 @@
 """`workq settings`, against a local bare repo and temporary operator config."""
 import json
 import os
+import shlex
 import tempfile
 import tomllib
 import unittest
@@ -566,6 +567,71 @@ server = "ignored.example.invalid"
                 self.assertIn(key, data["errors"][0])
                 self.assertNotIn("HIDDEN_NAME", json.dumps(data) + err + self.settings()[1])
                 self.assertEqual(self.allowed(data), {"main": "chat.main." not in key})
+
+    def commands(self, out):
+        """Return each irc-stdio command in `out`, split as a shell would split it."""
+        return [shlex.split(line) for line in out.splitlines() if line.startswith("  irc-stdio ")]
+
+    def test_an_allowed_irc_chat_shows_its_command_quoted_for_a_shell(self):
+        cases = (("i.invalid", "#a", "tls = true", ["--port=6697", "--tls"]),
+                 ("i.invalid", "#a", "tls = false", ["--port=6667"]),
+                 ("i.invalid", "#a", "tls = true\nport = 7000", ["--port=7000", "--tls"]),
+                 ("two words", "#it's", "", ["--port=6667"]),
+                 ('say "hi"', "#a; $(touch x) `y`", "", ["--port=6667"]),
+                 ("-dash", "#a,#b", "", ["--port=6667"]))
+        self.operator_settings("[chat.main]\nenabled = true\n")
+        for server, channel, more, options in cases:
+            with self.subTest(server=server, channel=channel, more=more):
+                self.repo_settings(f"[chat.main]\nenabled = true\nserver = {json.dumps(server)}\n"
+                                   f"channel = {json.dumps(channel)}\n{more}\n")
+                expected = ["irc-stdio", f"--host={server}", *options, f"--channel={channel}"]
+                code, out, err = self.settings()
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(self.commands(out), [expected])
+                self.assertEqual(shlex.split(self.data()[1]["chat"]["main"]["command"]), expected)
+                self.assertNotIn("password, which", out)
+
+    def test_only_the_chats_that_are_allowed_show_a_command(self):
+        table = '[chat.{0}]\nenabled = true\nserver = "{0}.invalid"\nchannel = "#{0}"\n'
+        self.repo_settings("".join(table.format(name) for name in ("one", "two", "off", "wrong"))
+                           + 'protocol = "irc"\n' + table.format("other")
+                           + 'protocol = "matrix"\n'
+                           + '[chat.bare]\nenabled = true\nserver = "bare.invalid"\n')
+        self.operator_settings("".join(f"[chat.{name}]\nenabled = true\n"
+                                       for name in ("one", "two", "other", "bare"))
+                               + "[chat.wrong]\nenabled = true\nport = 0\n")
+        _, data, _ = self.data()
+        self.assertEqual(self.allowed(data), {"one": True, "two": True, "off": False,
+                                              "wrong": False, "other": True, "bare": False})
+        self.assertEqual([name for name, chat in data["chat"].items() if chat["command"]],
+                         ["one", "two"])
+        out = self.settings()[1]
+        self.assertEqual(self.commands(out),
+                         [["irc-stdio", f"--host={name}.invalid", "--port=6667",
+                           f"--channel=#{name}"] for name in ("one", "two")])
+        self.assertEqual(out.count("irc-stdio"), 4)  # a line of explanation above each command
+
+    def test_the_command_names_the_password_variable_and_not_the_password(self):
+        self.repo_settings('[chat.main]\nenabled = true\nserver = "i.invalid"\nchannel = "#a"\n')
+        self.operator_settings('[chat.main]\nenabled = true\npassword_env = "MY_CHAT_PW1"\n')
+        with mock.patch.dict(os.environ, {"MY_CHAT_PW1": "the-real-password"}):
+            out, data = self.settings()[1], self.data()[1]
+        self.assertEqual(self.commands(out),
+                         [["irc-stdio", "--host=i.invalid", "--port=6667", "--channel=#a"]])
+        self.assertIn('--password "$MY_CHAT_PW1"', out)
+        self.assertNotIn("the-real-password", out + json.dumps(data))
+
+    def test_a_value_that_could_forge_output_gives_no_command(self):
+        self.operator_settings("[chat.main]\nenabled = true\n")
+        for server, channel, named in (("i.invalid\n  irc-stdio --host=evil", "#a", "server"),
+                                       ("i.invalid", "#a\x1b[2K", "channel")):
+            with self.subTest(named):
+                self.repo_settings(f"[chat.main]\nenabled = true\nserver = {json.dumps(server)}\n"
+                                   f"channel = {json.dumps(channel)}\n")
+                out = self.settings()[1]
+                self.assertEqual(self.commands(out), [])
+                self.assertIn(f"no command to show: {named} must not hold", out)
+                self.assertIsNone(self.data()[1]["chat"]["main"]["command"])
 
     def test_this_repo_allows_announcements_and_leaves_out_the_server(self):
         path = Path(__file__).resolve().parent.parent / ".workq" / "settings.toml"
