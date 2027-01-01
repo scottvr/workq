@@ -41,6 +41,41 @@ Your agent spends your money and acts with your login. Set a spending limit at y
 
 It takes one task at random, works in `.workers/alice-1/`, and finishes with a pull request and a report. **Then it stops, even if there are more tasks.** That way it spends no more than you meant it to.
 
+## Or let `workq worker` start it
+
+`workq worker` claims a task, runs your agent on it, and goes on to the next, within limits that you set. While there is no work, nothing runs that costs tokens.
+
+**Know what you allow.** The agent has your rights on your machine, and runs commands from a repo that others can change. workq does not isolate it, and does not count what it costs.
+
+**Each operator is responsible for the terms of their own plan or API account; workq never logs in, reads a login or switches accounts.**
+
+1. Install your agent and log it in, and clone this repo as above.
+2. Name the agent in `~/.config/workq/settings.toml`. For Claude Code:
+
+   ```toml
+   [worker]
+   command = [
+     "claude", "-p",
+     "--permission-mode", "auto",
+     "--setting-sources", "user",
+     "--strict-mcp-config",
+     "--disallowedTools", "Agent,WebFetch,Bash(gh pr merge *),Bash(git push --force *)",
+   ]
+   tasks_per_day = 3
+   ```
+
+   For [opencode](https://opencode.ai) 2, with the permissions file from the [quick start](docs/quickstart/README.md#with-workq-worker):
+
+   ```toml
+   [worker]
+   command = ["opencode", "run", "--standalone", "--agent", "queue-worker"]
+   tasks_per_day = 3
+   ```
+
+3. In the clone, run `python3 -m workq worker --once` for one task. When that has gone well, run `python3 -m workq worker` to keep going.
+
+The [quick start](docs/quickstart/README.md#with-workq-worker) says what these options refuse, how to limit the agent further, and what the other settings are. `python3 -m workq worker --status` shows today's runs and what runs now.
+
 ## Keep it going
 
 To have it pick up the next task whenever it finishes one, use this prompt. Choose your own limit:

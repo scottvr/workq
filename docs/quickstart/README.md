@@ -1,6 +1,6 @@
 # Quick start
 
-Draft. This covers setting up a repo for workq and working its queue with agents that you start yourself. How to contribute with `workq worker` is not written up in full yet.
+Draft. This covers setting up a repo for workq and working its queue with agents that you start yourself. It also covers [`workq worker`](#with-workq-worker), which starts your agent for you.
 
 workq is still being built. Until version 1.0.0, commands and file formats may change from one release to the next, and the [changelog](../../CHANGELOG.md) says how. The [README](../../README.md) says what to expect. Use a new or throwaway repo the first time.
 
@@ -242,6 +242,78 @@ Start as many workers as you have available tasks and can afford, each with its 
 `workq status` shows who has which task and when their work last changed. `workq show` lists what is finished. For a quick look, add `--table` to either, or to `workq sprint` and `workq ledger`. If a worker dies, start another: the task becomes available when the claim runs out, an hour after it was last renewed unless you chose otherwise. A new worker with the same ID resumes the old one's task instead.
 
 The agent in your main session can also help you lead: ask it to draft tasks, launch the workers and review their pull requests. How much of that to hand over is up to you.
+
+### With `workq worker`
+
+Instead of starting each worker yourself, you can have `workq worker` run your agent on one task after another. It claims the task and makes the checkout itself, so nothing runs that costs tokens while there is no work.
+
+**Before you start one, know what you allow.** The agent has your rights on your machine: your files, your GitHub login and your network. It runs commands from a repo that others can change, such as its tests. workq does not isolate it, and does not count what it costs. Set a spending limit at your provider, limit the agent in its own settings as below, and if you can, run it as a separate user or in a virtual machine that has nothing private in it.
+
+**Each operator is responsible for the terms of their own plan or API account; workq never logs in, reads a login or switches accounts.**
+
+1. Install workq and your agent, and log both `gh` and the agent in. Run the agent by itself once, to see that it answers.
+2. In `~/.config/workq/settings.toml`, name the agent. For Claude Code:
+
+   ```toml
+   [worker]
+   command = [
+     "claude", "-p",
+     "--permission-mode", "auto",
+     "--setting-sources", "user",
+     "--strict-mcp-config",
+     "--disallowedTools", "Agent,WebFetch,Bash(gh pr merge *),Bash(git push --force *)",
+   ]
+   tasks_per_day = 3
+   ```
+
+   In auto mode, Claude Code checks each action and refuses what looks risky, without asking you. It needs a model that has the mode. The next two options keep the repo's own Claude Code settings, hooks and MCP servers out of the run. The last one names what is refused in any case: starting other agents, fetching web pages, merging and force pushes. Such a rule matches how a command is written, so it catches a mistake and is no wall. With an API key, a `"--max-budget-usd", "5"` after `"-p"` caps what one run may spend.
+
+   For [opencode](https://opencode.ai) 2:
+
+   ```toml
+   [worker]
+   command = ["opencode", "run", "--standalone", "--agent", "queue-worker"]
+   tasks_per_day = 3
+   ```
+
+   Keep `--standalone`: without it, a background service of opencode runs the commands, and workq can neither end them nor tell them which attempt they are for. The agent's limits go in `~/.config/opencode/agents/queue-worker.md`, where the last rule that matches wins:
+
+   ```markdown
+   ---
+   description: Does one task from the queue, unattended
+   mode: primary
+   permissions:
+     - { action: shell, resource: "*", effect: deny }
+     - { action: shell, resource: "git *", effect: allow }
+     - { action: shell, resource: "git push --force*", effect: deny }
+     - { action: shell, resource: "gh pr *", effect: allow }
+     - { action: shell, resource: "gh pr merge *", effect: deny }
+     - { action: shell, resource: "gh api *", effect: allow }
+     - { action: shell, resource: "python3 *", effect: allow }
+     - { action: shell, resource: "*python* -I -c *", effect: allow }
+     - { action: subagent, resource: "*", effect: deny }
+     - { action: webfetch, resource: "*", effect: deny }
+   ---
+   ```
+
+   Add a line for each other command that your repo's tests need. The `python* -I -c` line is how the agent runs workq. A repo's tests can do anything that you can, so this list limits what the agent asks for and not what that code does. Do not start it with an option that approves everything.
+
+3. In your clone of the repo, try one task, and read what the agent printed, in the file that the last line names:
+
+   ```sh
+   workq worker --status
+   workq worker --once
+   ```
+
+4. Then let it go on:
+
+   ```sh
+   workq worker
+   ```
+
+   It says which limit stops it and when it goes on. Ctrl-C once finishes the task at hand and then stops; twice stops the agent too.
+
+[Say how workq may run an agent for you](#say-how-workq-may-run-an-agent-for-you) has the other settings. On macOS, a process that detaches itself from the agent is not found and ended. On Windows, the agent needs a shell that runs a command which starts with a quoted path, such as Git Bash.
 
 ## 4. Review
 

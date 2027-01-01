@@ -2,7 +2,7 @@
 
 Build a repo-native way for a small group to contribute independently funded coding agents to one project. A maintainer writes a Markdown checkbox. A contributor authorizes their worker to take project work within a local budget. The worker submits a pull request. Merging it delivers the work and checks the box.
 
-The project builds itself through its own queue from the first task. Until `workq worker` exists, a person starts each agent with the prompt in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md), and the agent uses the other commands. [What is built](#construction-plan) is listed below. Scott owns the project and has [handed the lead to an agent](docs/LEAD.md), which publishes tasks and reviews results. "workq" is a working name. Paths, command spellings, and the claim protocol below are implementation defaults.
+The project builds itself through its own queue from the first task. An operator either starts an agent with the prompt in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md), and the agent uses the other commands, or has `workq worker` start it. [What is built](#construction-plan) is listed below. Scott owns the project and has [handed the lead to an agent](docs/LEAD.md), which publishes tasks and reviews results. "workq" is a working name. Paths, command spellings, and the claim protocol below are implementation defaults.
 
 ## Who v0 is for
 
@@ -30,7 +30,7 @@ workq worker --repo owner/project --daily-usd 3 --per-task-usd 0.75
 workq status
 ```
 
-So far `workq worker` works through the queue, or does one task with `--once`: it runs the agent that the operator named in `[worker]`, with a prompt that comes with workq, and does not apply the dollar limits above. It keeps the `tasks_per_day` and `hours` of `[worker]`, counted on the operator's machine. It picks a worker ID from the GitHub login unless given one. It looks for an eligible task, picks one at random and runs one attempt at a time. The full worker, which is not built yet, also keeps the dollar limits. Status runs in a clone of the repo, like the claim commands, and joins the target branch's checkboxes, live claims, and submitted PRs. An add command is optional. Editing Markdown must always suffice.
+So far `workq worker` works through the queue, or does one task with `--once`: it runs the agent that the operator named in `[worker]`, with a prompt that comes with workq, and does not apply the dollar limits above. It keeps the `tasks_per_day` and `hours` of `[worker]`, counted on the operator's machine. It picks a worker ID from the GitHub login unless given one. It looks for an eligible task, picks one at random and runs one attempt at a time. A worker with workq's own loop, which keeps the dollar limits, is a later step. Status runs in a clone of the repo, like the claim commands, and joins the target branch's checkboxes, live claims, and submitted PRs. An add command is optional. Editing Markdown must always suffice.
 
 **Steps.** Boxes nested in another box are ordered steps of one task. One worker does them all under one claim, and delivers them in one pull request. This is for work whose parts build on each other, where a second worker would first have to learn what the first one knew. Steps go one level deep. The rules are in [docs/CLAIMS.md](docs/CLAIMS.md#tasks-and-steps).
 
@@ -90,7 +90,7 @@ The result includes the artifact or diff, the checked task, and the checks run w
 
 Each owner chooses trusted repos and task publishers, the agent/backend, spending caps, and when to stop participating. For the pilot, Scott controls what lands on the default branch. Workers take tasks only from that approved source. Changes proposed by a PR become inputs only after acceptance.
 
-Start with a metered API adapter whose requests the worker can bound. Keep the adapter boundary usable for a contributor running a local model. Provider credentials stay on the owner's machine, in the worker process, outside the agent's checkout and shell environment. Each contributor pays their own provider. Subscription-seat automation and account rotation are outside v0. Assess any future provider adapter against the terms for its actual access method.
+Start with a metered API adapter whose requests the worker can bound. Keep the adapter boundary usable for a contributor running a local model. Provider credentials stay on the owner's machine, in the worker process, outside the agent's checkout and shell environment. Each contributor pays their own provider. Assess any future provider adapter against the terms for its actual access method. This is about workq's own calls. An agent that the operator already has may use whatever plan or API account the operator set it up with: each operator is responsible for its terms, and workq never logs in, reads a login or switches accounts. Account rotation is outside v0.
 
 Enforce per-task and daily limits locally before each model call. Use a durable local ledger and reserve a conservative upper bound covering the input, allowed output, and other billable features enabled for that adapter. Decline a call if it cannot be bounded or either cap would be exceeded. Settle against reported usage. Retain the reservation across a crash or ambiguous response until reconciled. Serialize reservations across local workers sharing the budget. The per-task cap applies across retries by that contributor. Record repo, task, attempt, source revision, usage, cost, and exit reason. The project can inspect submitted work without receiving a contributor's keys or private billing ledger.
 
@@ -124,15 +124,20 @@ Reported costs are kept only on `work-queue`, never on the default branch or in 
 - `COMPLETED.md` and `workq show`, as described under Finished tasks. Need the sprint commands and the claim commands.
 - Local policy: the owner's trusted repos, task publishers, backend, and caps, read from a file outside any repo. Needs the ledger.
 
-**Stage 4: the worker.**
+**Stage 4: the worker.** `workq worker` runs an agent that the operator already has, such as Claude Code, as the command in `[worker]` of the operator's own settings file.
 
-Not published yet. For now an agent acting as lead starts the workers, as [docs/LEAD.md](docs/LEAD.md) describes. To discuss before this stage and the isolated checkout in stage 3 are published:
+- **Bookkeeping.** workq claims or resumes a task, makes its checkout, and gives the agent a prompt that comes with workq, with the rules of `docs/BOOTSTRAP.md` that still apply. While the agent runs, workq saves the work and renews the claim, because an agent may not. Afterwards it pauses a claim that was neither submitted nor paused, and changes nothing if another attempt owns the task.
+- **One agent per attempt.** It sets `WORKQ_ATTEMPT` for the agent, and refuses to start when that is set, so an agent cannot start a worker inside its own attempt. Without an ID it picks one from the GitHub login that no other worker uses.
+- **Going on.** It takes one task after another, change requests on its own pull requests first, and waits while there is none without running anything that costs tokens. Ctrl-C finishes the run at hand, and a second one ends it. Three runs in a row without a submission stop it.
+- **The operator's limits.** `tasks_per_day`, `hours` and `minutes_per_task`, counted and kept on the operator's machine.
+- **No isolation and no cost limit.** The agent has the operator's rights, and workq cannot tell or limit what it spends. The documents say so plainly, and how to limit the agent in its own settings.
 
-- **What does the work?** Either workq's own loop, which calls a model through one of its adapters and keeps every call within the caps, or an agent that the contributor already has, such as Claude Code, whose spending workq cannot limit. The proposal is to support both and build the loop first.
-- **How isolated is it?** The model runs shell commands on the contributor's machine. A separate checkout and a clean environment keep keys out of its environment, but do not stop it from reading other files. A container would, and then everyone needs one. The proposal is to start without, say so plainly, and add a container as an option.
+**Later.**
 
-- `workq worker`: poll, claim, run, renew, submit. Two workers racing for one unchecked task start exactly one model call between them. It sets `WORKQ_ATTEMPT` in the environment of the agent it runs, and refuses to start when that is already set, so an agent cannot start a worker inside its own attempt. Tests that start a worker clear it explicitly and use the fake backend and a local repo. It pushes work in progress on a timer, because an agent may not, and picks a unique worker ID unless given one, because two workers sharing an ID would be handed the same attempt. It checks prices before each task and reports costs as described above. Needs stage 3.
-- Revise `docs/ENLIST.md` and finish `docs/quickstart/` against the real commands, tested by an agent that has seen neither. Needs `workq worker`.
+- workq's own loop, which calls a model through one of its adapters and keeps every call within the caps, checking prices before each task and reporting costs as described above. Needs the isolated checkout of stage 3.
+- Dollar limits, per task and per day.
+- Isolation, such as a container as an option.
+- Revise `docs/ENLIST.md` and finish `docs/quickstart/`, tested by an agent that has seen neither.
 
 ## Backlog
 
