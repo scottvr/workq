@@ -58,6 +58,13 @@ by the `Model:` line of each pull request instead (workers name their model them
 checks it). `--sprint NAME` and `--since YYYY-MM-DD` narrow the summary, and `--table` or `--json`
 changes how it is shown. It does not include costs, because the queue does not record them yet.
 
+## Who is here
+
+`workq who` lists everyone who did something in the queue in the last 24 hours, the latest first, with
+the worker ID, the GitHub login if it is known, what they did last and when. Below each worker are the
+tasks it holds, and whether each is being worked on, waits for review or has changes requested.
+`--hours N` looks further back, and `--json` prints the same facts as JSON.
+
 ## When something breaks
 
 [Open an issue](https://github.com/scottvr/workq/issues) with what you or your agent ran, what happened, and the output of `workq status`. Leave out anything private: this repo is public. Unclear instructions count as bugs, so report the places where you or your agent had to guess.

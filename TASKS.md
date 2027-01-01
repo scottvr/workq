@@ -98,13 +98,13 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] The pull request names every other command that prints such text, and either covers it or says why not.
   - [x] Tests check each of the commands named above with an escape sequence in the text.
 
-- [ ] (who-is-here) Show who is in the queue with me, and what each of them is working on.
+- [x] (who-is-here) Show who is in the queue with me, and what each of them is working on.
   Why: when I look at the queue, I want to know who is in it with me and what they are working on or waiting on. Today I have to put that together from `workq status`, `workq show` and `workq watch`. `workq summary` lists workers, but leaves out tasks that a sprint has finished and not delivered yet, and does not say what anyone is doing now.
   Not part of this: workers that only wait, which the queue does not know about, and writing anything new to `work-queue`. Issue 209 covers waiting workers on one's own machine, and the task below those of other people.
-  Done when:
-  - [ ] One command lists everyone who did something in the queue recently, the latest first, with the worker ID, the GitHub login behind it if that is known, what they did last and when.
-  - [ ] For a worker that holds a task, it says which one, and whether it is being worked on, waits for review or has changes requested.
-  - [ ] It has `--json`, as `workq status` does, and changes nothing.
-  - [ ] Tests cover each point.
+  Done when: <!-- workq:wq-ee20836b -->
+  - [x] One command lists everyone who did something in the queue recently, the latest first, with the worker ID, the GitHub login behind it if that is known, what they did last and when.
+  - [x] For a worker that holds a task, it says which one, and whether it is being worked on, waits for review or has changes requested.
+  - [x] It has `--json`, as `workq status` does, and changes nothing.
+  - [x] Tests cover each point.
 
 <!-- end of tasks -->

@@ -119,7 +119,7 @@ def _work(entry, now):
     pushed = entry.branch_changed_at
     version = versioning.version_text(versioning.reported_version(claim),
                                       claimed=claim.state == "claimed")
-    return (f"{claim.worker} {version}", f"{_length(now - pushed)} ago" if pushed else "-",
+    return (f"{claim.worker} {version}", f"{length(now - pushed)} ago" if pushed else "-",
             claim.pr or entry.unrecorded_pr or "-")
 
 
@@ -176,23 +176,23 @@ def _show_entry(entry, status):
         say(f"  warning: {entry.version_warning}")
     if entry.renewed_at is None:
         return
-    pushed = (f"{_length(now - entry.branch_changed_at)} ago" if entry.branch_changed_at
+    pushed = (f"{length(now - entry.branch_changed_at)} ago" if entry.branch_changed_at
               else "no work pushed")
     say(f"  worker: {claim.worker} ({claim.attempt})")
     version = versioning.version_text(versioning.reported_version(claim),
                                       claimed=claim.state == "claimed")
     say(f"  workq version: {version}")
-    say(f"  last renewed: {_length(now - entry.renewed_at)} ago")
+    say(f"  last renewed: {length(now - entry.renewed_at)} ago")
     say(f"  result branch last changed: {pushed}")
     say(f"  lease: {_left(claim.expires_at, now)}")
     say(f"  deadline: {_left(claim.deadline, now) if claim.deadline else 'none'}")
 
 
 def _left(end, now):
-    return f"{_length(end - now)} left" if end > now else f"passed {_length(now - end)} ago"
+    return f"{length(end - now)} left" if end > now else f"passed {length(now - end)} ago"
 
 
-def _length(span):
+def length(span):
     minutes = max(0, int(span.total_seconds())) // 60
     if minutes < 1:
         return "under a minute"

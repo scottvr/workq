@@ -12,6 +12,7 @@ None of these change anything:
 |---|---|
 | What is free, who has what, and what waits for review | `workq status` |
 | The same, one line per task | `workq status --table` |
+| Who is here, what each did last, and what they are working on | `workq who` |
 | What is finished | `workq show` |
 | Everything about one task, with every attempt at it | `workq show TASK-ID` |
 | The open sprint and the past ones | `workq sprint` |

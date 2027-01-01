@@ -227,6 +227,19 @@ class Snapshot:
         return claim
 
 
+@dataclass(frozen=True)
+class Change:
+    """What one commit on the queue branch did to one file."""
+
+    commit: str
+    time: datetime  # by the clock of whoever wrote it
+    name: str  # of the commit's author, as their Git is set up
+    email: str
+    subject: str
+    path: str
+    claim: Claim | None  # the record it wrote, or None for the config file or an unreadable one
+
+
 def parse_record(path, content):
     """Read the claim record at `path` from its bytes, or raise ClaimsError naming the path."""
     try:
@@ -634,6 +647,29 @@ class Queue:
                     claim = None
                 result[task].append((time, claim))
         return result
+
+    def changes(self, snapshot):
+        """Return every Change to a record or the config file, oldest first, in two Git calls."""
+        log = self._git("log", "--reverse", "--no-show-signature", "--diff-filter=AM",
+                        "--format=__WORKQ__%H%x00%ct%x00%an%x00%ae%x00%s", "--name-only",
+                        snapshot.tip, "--", CLAIMS_DIR, CONFIG)
+        found, current = [], None
+        for line in log.split("\n"):
+            if line.startswith("__WORKQ__"):
+                commit, seconds, name, email, subject = line[len("__WORKQ__"):].split("\0")
+                current = (commit, datetime.fromtimestamp(int(seconds), timezone.utc), name, email,
+                           subject)
+            elif line:
+                found.append((current, line))
+        contents = self._blobs([f"{facts[0]}:{path}" for facts, path in found])
+        changes = []
+        for (facts, path), content in zip(found, contents):
+            try:
+                claim = None if path == CONFIG else Claim.from_json(content.decode())
+            except ValueError:
+                claim = None
+            changes.append(Change(*facts, path, claim))
+        return changes
 
     def config_history(self, snapshot):
         """Return every version of the config file, oldest first, as `history` does for a record.
