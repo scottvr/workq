@@ -2,6 +2,10 @@
 
 Runs are counted in one file for this user, whatever the worker and the repo. A day and the hours
 are those of the local clock. `zone` is for tests; without it, the system's time zone applies.
+
+Each worker that is up also says what it does, in a file of its own that `--status` reads. It holds
+a lock beside that file, which the system frees however the worker ends, so that one which is gone
+is not listed and nothing has to be cleaned up by hand.
 """
 import contextlib
 import json
@@ -137,12 +141,17 @@ def read(folder):
 
 
 def _write(folder, entries):
-    new = folder / f"runs.{secrets.token_hex(4)}.tmp"
-    new.write_text(json.dumps([{**entry, "started": entry["started"].isoformat()}
-                               for entry in entries], indent=2) + "\n", encoding="utf-8")
+    _replace(folder / "runs.json", [{**entry, "started": entry["started"].isoformat()}
+                                    for entry in entries])
+
+
+def _replace(path, data):
+    """Write `data` to `path` as JSON, so that a reader sees the old file or the new one."""
+    new = path.with_name(f"{path.stem}.{secrets.token_hex(4)}.tmp")
+    new.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     for attempt in range(100):
         try:
-            os.replace(new, folder / "runs.json")
+            os.replace(new, path)
             return
         except PermissionError:  # on Windows, while somebody reads the file
             if attempt == 99:
@@ -222,24 +231,141 @@ def _held(path):
         os.close(handle)
 
 
-def status(limits, *, folder=None, now=None, zone=None):
-    """Return the lines of `workq worker --status`."""
+class Up:
+    """What one worker that is up says it does. It is only for `--status`, so that a file which
+    cannot be written does not stop the worker."""
+
+    def __init__(self, path, worker, repo):
+        self.path, self.who = path, {"worker": worker, "repo": repo}
+
+    def waits_for_task(self):
+        self._say(state="waits-for-task")
+
+    def waits_for_limit(self, when):
+        """`when` is the time from which a run may start, or None if that is not known."""
+        self._say(state="waits-for-limit", until=when and when.isoformat())
+
+    def runs(self, task):
+        self._say(state="runs-agent", task=task)
+
+    def _say(self, **facts):
+        if self.path:
+            with contextlib.suppress(OSError):
+                _replace(self.path, {**self.who, **facts})
+
+
+@contextlib.contextmanager
+def up(worker, repo, *, folder=None):
+    """Yield the Up of a worker, which `--status` lists until this ends."""
+    workers = (folder or state_dir()) / "workers"
+    ident = secrets.token_hex(8)
+    lock, path = workers / f"{ident}.lock", workers / f"{ident}.json"
+    try:
+        workers.mkdir(mode=0o700, parents=True, exist_ok=True)
+        _sweep(workers)
+        held = locked(lock)
+        held.__enter__()
+    except OSError:
+        yield Up(None, worker, repo)  # it works, and is not listed
+        return
+    try:
+        said = Up(path, worker, repo)
+        said.waits_for_task()
+        yield said
+    finally:
+        with contextlib.suppress(OSError):
+            path.unlink(missing_ok=True)
+        held.__exit__(None, None, None)  # closed before it is removed, which Windows needs
+        with contextlib.suppress(OSError):
+            lock.unlink(missing_ok=True)
+
+
+def _sweep(workers):
+    """Remove what workers left that ended without doing so themselves."""
+    for path in workers.glob("*.json"):
+        lock = path.with_suffix(".lock")
+        if not _held(lock):
+            with contextlib.suppress(OSError):
+                path.unlink(missing_ok=True)
+                lock.unlink(missing_ok=True)
+
+
+def workers_up(folder):
+    """Return what each worker that is up says it does. Nothing is written."""
+    found = []
+    for path in (folder / "workers").glob("*.json"):
+        if not _held(path.with_suffix(".lock")):
+            continue
+        try:
+            said = json.loads(path.read_text(encoding="utf-8"))
+            said["worker"], said["repo"], said["state"]
+        except (OSError, ValueError, TypeError, KeyError):
+            continue  # it ended just now, or the file is not what workq wrote
+        found.append(said)
+    return sorted(found, key=lambda said: (said["repo"], said["worker"]))
+
+
+def facts(limits, *, folder=None, now=None, zone=None):
+    """Return what `workq worker --status` shows, as data for `--json`."""
     folder = folder or state_dir()
     now = now or datetime.now(timezone.utc)
     entries = read(folder)
     today = _today(entries, _local(now, zone).date(), zone)
-    going = running(folder, entries)
     reached = blocked(entries, limits, now, zone, folder)
 
-    def line(entry):
-        words = [f"{_local(entry['started'], zone):%Y-%m-%d %H:%M}"]
-        words += [f"{entry[key]}" for key in ("task", "worker", "repo") if entry.get(key)]
+    def run(entry):
+        return {"started": _local(entry["started"], zone).isoformat(timespec="seconds"),
+                **{key: entry.get(key) for key in ("task", "worker", "repo")}}
+
+    return {
+        "tasks_per_day": limits["tasks_per_day"], "hours": limits["hours"],
+        "minutes_per_task": limits["minutes_per_task"],
+        "runs_today": [run(entry) for entry in today],
+        "running": [run(entry) for entry in running(folder, entries)],
+        "workers": [{**said, "until": _shown(said.get("until"), zone)}
+                    for said in workers_up(folder)],
+        "next_run": {"may_start_now": not reached, "reason": str(reached) if reached else None,
+                     "when": reached.when.isoformat() if reached and reached.when else None},
+    }
+
+
+def _shown(moment, zone):
+    """Return the stored time `moment` on the local clock, or None."""
+    try:
+        return _local(datetime.fromisoformat(moment), zone).isoformat(timespec="seconds")
+    except (TypeError, ValueError):
+        return None
+
+
+def status(limits, *, folder=None, now=None, zone=None):
+    """Return the lines of `workq worker --status`."""
+    found = facts(limits, folder=folder, now=now, zone=zone)
+
+    def clock_of(moment):
+        return f"{datetime.fromisoformat(moment):%Y-%m-%d %H:%M}"
+
+    def line(run):
+        words = [clock_of(run["started"])]
+        words += [f"{run[key]}" for key in ("task", "worker", "repo") if run[key]]
         return "  " + "  ".join(words)
 
+    def doing(said):
+        if said["state"] == "runs-agent":
+            what = f"runs an agent on {said.get('task')}"
+        elif said["state"] == "waits-for-limit":
+            what = "waits for a limit" + (f" until {clock_of(said['until'])}" if said["until"]
+                                          else "")
+        else:
+            what = "waits for a task"
+        return f"  {said['worker']}  {said['repo']}  {what}"
+
+    going, workers = found["running"], found["workers"]
     return [
-        f"runs today: {len(today)} of {limits['tasks_per_day']}", *map(line, today),
-        f"hours: {limits['hours']}",
-        f"minutes per task: {limits['minutes_per_task']}",
+        f"runs today: {len(found['runs_today'])} of {found['tasks_per_day']}",
+        *map(line, found["runs_today"]),
+        f"hours: {found['hours']}",
+        f"minutes per task: {found['minutes_per_task']}",
         "running now:" if going else "running now: nothing", *map(line, going),
-        f"next run: {reached}" if reached else "next run: may start now",
+        "workers up:" if workers else "workers up: none", *map(doing, workers),
+        f"next run: {found['next_run']['reason'] or 'may start now'}",
     ]

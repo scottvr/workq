@@ -1,6 +1,7 @@
 """`workq worker`: work through the queue with the operator's own agent."""
 import argparse
 import contextlib
+import json
 import os
 import sys
 from datetime import datetime, timedelta, timezone
@@ -35,7 +36,10 @@ def register(subparsers):
                              f"{claim.NOTHING_ELIGIBLE} if none can be claimed or a limit is "
                              "reached")
     parser.add_argument("--status", action="store_true",
-                        help="show today's runs, the limits and what runs now, and change nothing")
+                        help="show today's runs, the limits, what runs now and which workers are "
+                             "up on this machine, and change nothing")
+    parser.add_argument("--json", action="store_true",
+                        help="with --status, print the same facts as JSON")
     parser.add_argument("--worker", type=text, metavar="ID",
                         help="the worker ID (default: your GitHub login and a random part, kept "
                              "for this clone)")
@@ -46,7 +50,9 @@ def register(subparsers):
 @reporting_errors
 def run(args):
     if args.status:
-        return _status()
+        return _status(args.json)
+    if args.json:
+        raise working.CannotWork("--json goes with --status")
     if agents.ATTEMPT in os.environ:
         raise working.CannotWork(f"{agents.ATTEMPT} is set, so this already runs for an agent, "
                                  "and an agent does not start a worker")
@@ -65,17 +71,20 @@ def run(args):
     if args.once:
         try:
             with limits.reserve(worker.values) as counted:
-                with working.worker_id(root, args.worker, login, used) as name:
+                with working.worker_id(root, args.worker, login, used) as name, \
+                        limits.up(name, str(root)) as up:
                     _note(f"worker {name}")
                     runner = runner_for(name)
-                    runner.counted = counted
+                    runner.counted, runner.up = counted, up
                     return runner.once()
         except limits.LimitReached as reached:
             _note(str(reached))
             return claim.NOTHING_ELIGIBLE
-    with working.worker_id(root, args.worker, login, used) as name:
+    with working.worker_id(root, args.worker, login, used) as name, \
+            limits.up(name, str(root)) as up:
         _note(f"worker {name}")
         runner = runner_for(name)
+        runner.up = up
         with runner.stop.listening():
             try:
                 stopped = looping.keep_going(runner.step, runner.stop, _note)
@@ -85,7 +94,7 @@ def run(args):
         return 1 if stopped else 0
 
 
-def _status():
+def _status(as_json):
     queue = claims.Queue(".")
     queue.check_clone()
     current = settings.build_settings(queue)
@@ -93,7 +102,10 @@ def _status():
     if worker is not None and worker.errors:
         working.settings_of(current)  # it says what is wrong
     values = worker.values if worker else settings.WORKER_DEFAULTS
-    say("\n".join(limits.status(values)))
+    if as_json:
+        print(json.dumps(limits.facts(values), indent=2, ensure_ascii=False))
+    else:
+        say("\n".join(limits.status(values)))
     return 0
 
 
@@ -107,6 +119,7 @@ class _Runner:
         self.said = None
         self.done = None  # (delivered, line) of the last run
         self.counted = None  # the limits.Run of the run at hand
+        self.up = None  # the limits.Up that tells `--status` what this worker does
         wanted = argparse.Namespace(
             task=None, worker=name, wait=None, every=None,
             lease=claims.DEFAULT_LEASE.total_seconds() // 60,
@@ -121,8 +134,13 @@ class _Runner:
     def step(self):
         """Do one run, if there is one to do. Return (delivered, line), or None."""
         self.done = None
-        with limits.reserve(self.worker.values) as self.counted:
-            self._look_and_do()
+        try:
+            with limits.reserve(self.worker.values) as self.counted:
+                self.up.waits_for_task()
+                self._look_and_do()
+        except limits.LimitReached as reached:
+            self.up.waits_for_limit(reached.when)
+            raise
         return self.done
 
     def _look_and_do(self):
@@ -170,9 +188,13 @@ class _Runner:
         minutes = self.worker.values["minutes_per_task"]
         _note(f"{record.task}: the agent works in {folder}; its output goes to {log}")
         self.counted.keep(task=record.task, worker=record.worker, repo=str(self.root))
-        return working.run_agent(
-            self.command, folder, record, text, log, minutes, self.worker.values["save_every"],
-            version=versioning.current_version(), note=_note), log
+        self.up.runs(record.task)
+        try:
+            return working.run_agent(
+                self.command, folder, record, text, log, minutes, self.worker.values["save_every"],
+                version=versioning.current_version(), note=_note), log
+        finally:
+            self.up.waits_for_task()
 
     def _reason(self, outcome):
         return {

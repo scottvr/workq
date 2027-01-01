@@ -74,7 +74,7 @@ It takes one task at random, works in `.workers/alice-1/`, and finishes with a p
 
 3. In the clone, run `python3 -m workq worker --once` for one task. When that has gone well, run `python3 -m workq worker` to keep going.
 
-The [quick start](docs/quickstart/README.md#with-workq-worker) says what these options refuse, how to limit the agent further, and what the other settings are. `python3 -m workq worker --status` shows today's runs and what runs now.
+The [quick start](docs/quickstart/README.md#with-workq-worker) says what these options refuse, how to limit the agent further, and what the other settings are. `python3 -m workq worker --status` shows today's runs, what runs now and which of your workers are up.
 
 ## Keep it going
 
