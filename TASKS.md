@@ -54,7 +54,7 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] When chat is allowed for an IRC entry, `workq settings` also prints the irc-stdio command for it, with the server, port, TLS and channel filled in and quoted safely for a shell. It prints no password, and says which variable has it if `password_env` is set. When chat is not allowed, it prints no command.
   - [x] The Chat section of `CONTRIBUTING.md` and the settings part of `docs/quickstart/README.md` name irc-stdio as the client we use, and say how to get it at a fixed commit that you have read, and how to start it. They say that another client works too, and that chat stays optional.
   - [x] No document names our server's address, and none suggests `--insecure`.
-  - [ ] Tests cover the command with and without TLS, a value with a space or a quote in it, several entries, and chat that is not allowed.
+  - [x] Tests cover the command with and without TLS, a value with a space or a quote in it, several entries, and chat that is not allowed.
 
 
 ## Project
