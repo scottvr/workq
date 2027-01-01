@@ -130,11 +130,11 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [ ] Three tasks in a row that end without a submission stop it, with the reasons. So does an agent that cannot be started. A network that is down does not.
   - [ ] Tests cover each point without waiting in real time.
 
-- [ ] (worker-limits) Keep `workq worker` within its operator's limits.
+- [x] (worker-limits) Keep `workq worker` within its operator's limits.
   Needs: worker-once
   Why: the plan or account belongs to the operator, and so does the decision how much of it a project gets.
   Not part of this: limits in dollars or tokens, which an agent does not report in a common way.
-  Done when:
+  Done when: <!-- workq:wq-5b87d9e8 -->
   - [x] It starts no more than `tasks_per_day` runs on one local day, change requests included. They are counted on this machine, for all workers and all repos of this user together, also across restarts and for two workers that start at the same time.
   - [x] It starts a run only within `hours`. A run that has begun may finish, up to `minutes_per_task`.
   - [x] When a limit is reached, it says which one and when it goes on. With `--once` it ends instead.
