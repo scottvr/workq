@@ -1,0 +1,19 @@
+{
+  "task": "wq-d24e65d4",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "(json-plain) Write out control and invisible characters in `--json` output too. Why: the text output does it since 0.5.5. `--json` escapes the characters below 32, but prints others as they are, such as U+009B, which some terminals take for the start of an escape sequence, and U+202E, which reverses the text after it. Not part of this: the records on `work-queue`, and letters of any language, which stay readable. Done when: every `--json` output writes such characters as JSON escapes, such as `\\u202e`, in one shared function that all commands use. A program that reads the JSON gets exactly the same text as before, and a test shows that.",
+  "base": "05608b6bbbe6937be99f72fb524fa905b6dc882c",
+  "worker": "jmasseo-1",
+  "attempt": "at-4fb85f62",
+  "branch": "workq/wq-d24e65d4/at-4fb85f62",
+  "expires_at": "2027-01-01T10:33:46Z",
+  "deadline": "2027-01-01T13:33:46Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.5.6",
+  "worker_version": "0.5.0+abea844",
+  "version_attempt": "at-4fb85f62"
+}
