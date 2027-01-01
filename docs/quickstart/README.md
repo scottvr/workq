@@ -92,10 +92,15 @@ Both say `enabled = true`, in a table with the same name. This is the operator's
 ```toml
 [chat.main]
 enabled = true
-password_env = "PROJECT_CHAT_PASSWORD"  # only if the server wants a password
+
+# Only if the server wants a password:
+password_env = "PROJECT_CHAT_PASSWORD"
+server = "irc.example.org"  # needed with password_env
 ```
 
 The names must match, while the order of the tables does not matter. A name that the repo's file does not have gives a warning and allows nothing. The operator's table can also give `server`, `port` and `tls` when the repo leaves them out.
+
+**A password goes only to a server that the operator named.** Otherwise, whoever can change the repo's file could have your password sent to a server of their own. So a chat with `password_env` can be used only if your own file also gives its `server`, and if the repo's file does not say something else about `server`, `port` or `tls`. If your file leaves out `port`, that counts as 6697, and if it leaves out `tls`, as `tls = true`. For a server without TLS, put both `tls = false` and its `port` in your own file; the password then crosses the network as it is. If something is missing or differs, the chat is off, and `workq settings` and `workq watch --chat` name the setting and your file. Before you change your file to match, make sure that the new address is right.
 
 **Never put a password or token in either file.** `password_env` is the name of an environment variable that holds the password, for starting a chat client. Only `workq watch --chat` reads that variable, to sign in. workq accepts the key only in the operator's file.
 
