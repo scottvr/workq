@@ -1,6 +1,6 @@
 {
   "task": "wq-46555658",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Chat"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-46555658/at-7fca648c",
   "expires_at": "2027-01-01T03:46:36Z",
   "deadline": "2027-01-01T06:45:25Z",
-  "pr": null,
+  "pr": 196,
   "reason": null,
   "target": "sprint/toward-0.5.0",
   "worker_version": "0.4.0+0c73067",
