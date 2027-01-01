@@ -112,8 +112,9 @@ class PostTest(StandInTest):
         server, error = self.post()
         self.assertIsNone(error)
         [(path, headers, body)] = server.requests
+        # Without the version, Discord gives Retry-After in milliseconds.
         self.assertEqual((server.host, path), ("discord.com",
-                                               f"/api/webhooks/{ID}/{TOKEN}?wait=true"))
+                                               f"/api/v10/webhooks/{ID}/{TOKEN}?wait=true"))
         self.assertEqual(body, {"content": "hello", "allowed_mentions": {"parse": []}, "flags": 4})
         self.assertEqual(headers["Content-Type"], "application/json")
         self.assertTrue(headers["User-Agent"].startswith("DiscordBot ("))

@@ -18,10 +18,14 @@ from workq import __version__, announcing
 from workq.announcing import Lost, Refused, clean
 
 HOST = "discord.com"
-PATH = "/api/webhooks/"
+COPIED = "/api/webhooks/"  # the path in the URL that people copy from Discord, without a version
+# Keep the version. Without one, Discord uses version 6 of its API, which gives Retry-After in
+# milliseconds, and the announcer would wait a thousand times too long. From version 8 on, it is in
+# seconds.
+PATH = "/api/v10/webhooks/"
 LIMIT = 2000  # the most characters Discord accepts in one message
 
-_URL = re.compile(rf"https://{re.escape(HOST + PATH)}([0-9]+)/([A-Za-z0-9_-]+)/?")
+_URL = re.compile(rf"https://{re.escape(HOST + COPIED)}([0-9]+)/([A-Za-z0-9_-]+)/?")
 # What formats text, makes a link or names somebody. A colon counts only in front of something, as
 # in a URL or an emoji.
 _SPECIAL = re.compile(r"[\\`*_~|<>\[\]()#@]|:(?=\S)")
@@ -107,7 +111,8 @@ def webhook(chat, env=os.environ):
     match = _URL.fullmatch(url)
     if not match:
         raise Refused(f"what is in the variable {variable} is not a webhook URL of the form "
-                      f"https://{HOST}{PATH}ID/TOKEN. It is not shown here in case it is a secret")
+                      f"https://{HOST}{COPIED}ID/TOKEN. It is not shown here in case it is a "
+                      "secret")
     return Webhook(match[1], match[2])
 
 
