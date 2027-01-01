@@ -138,6 +138,27 @@ class ProposeTest(test_choosing.ChoosingTest):
         self.assertIn("already open", out)
         self.assertEqual(len(self.issues()), 1)
 
+    def test_plain_idea_keeps_its_title_and_text_and_reuses_the_issue(self):
+        idea = "Show waiting tasks\n\n  Keep this indentation.\n"
+        path = self.input(idea)
+        code, out, err = self.propose(path)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("proposed idea", out)
+        [issue] = self.issues()
+        self.assertEqual(issue["title"], "Show waiting tasks")
+        self.assertTrue(issue["body"].startswith(idea))
+        self.assertIn("already open", self.propose("-", stdin=idea)[1])
+        issue["state"] = "closed"
+        self.save(issues=[issue])
+        self.assertIn("closed", self.propose(path)[1])
+        self.assertEqual(len(self.issues()), 1)
+
+    def test_empty_input_is_rejected(self):
+        code, out, err = self.propose(self.input(""))
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("empty", err)
+        self.assertEqual(self.issues(), [])
+
     def test_boxes_from_stdin_are_proposed(self):
         code, out, err = self.propose("-", stdin=NEW)
         self.assertEqual((code, err), (0, ""))

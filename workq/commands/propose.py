@@ -65,6 +65,8 @@ def run(args):
                   "so it was left alone")
         else:
             print(f"proposal already open as issue #{result.number}")
+    elif not result.count:
+        print(f"proposed idea as issue #{result.number}")
     else:
         print(f"proposed {result.count} task(s) as issue #{result.number}")
     return 0
