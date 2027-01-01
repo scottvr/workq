@@ -241,6 +241,10 @@ Merging the pull request checks the box and puts the ID in `TASKS.md`. The recor
 
 `workq reject PR --reason WHY` does this for the maintainer: it puts the reason on the pull request, closes it, and releases the task, or pauses it with `--pause`. If the pull request was never recorded, it is recorded first, so that nobody takes an expired claim halfway through. It can be run again after a failure.
 
+`workq submit`, run in the attempt's checkout, does everything from checking the box to recording the pull request. It can be run again after a failure.
+
+A maintainer asks a submitted attempt for changes with `workq revise PR --reason TEXT`. That writes the request into the record's `revise` field, leaves the state `submitted`, and comments on the pull request. It refuses, changing nothing, when no claim record names the pull request, or when the pull request is merged or closed. Running it again after a failure asks only once: a pending request with the same reason keeps its id and is not commented again, and an existing comment is recognized by its `workq-revise` marker. A second request before the first is answered keeps both texts, with the new text below the pending one and a new id. The worker pushes to the same branch and answers with `workq submit TASK --attempt ATTEMPT --answers ID`, which marks the request with that `id` `answered: true`. While a request is pending, `workq submit` without its `id` prints it, changes nothing and exits with an error, and so does one that names an older request. If a newer request replaced the named one during the submit, that newer one stays pending and is printed. `workq submit` does not read a description when the pull request already exists. A second `workq revise` after an answer replaces the field with a new request. `workq watch --worker ID` shows an unanswered request with its whole text in `--once`, and in a running watch once when it starts and once for each new id until answered. `workq status` shows that changes were requested.
+
 ### Handing a task over
 
 `workq handover PR --reason WHY` lets another attempt continue a submitted one, whose pull request MUST be open and stays open. The maintainer puts the reason on it and sets the record to `released`, with the reason and `continues`, and with no `revise`. With `--for ID` the same commit [holds](#holds) the task for that worker for 24 hours. It can be run again after a failure. It is not a rejection: a random choice still offers the task to the first worker, and `workq summary` counts the attempt as released.
@@ -252,6 +256,8 @@ The worker that claims the task next MUST merge the branch `workq/<task>/<attemp
 With `takeover_after = HOURS` in a `[takeover]` table of `.workq/settings.toml` on the default branch, a submitted task is on offer once a request for changes to its open pull request has not been answered for that many hours. The time runs from `requested_at`, or from the date of the latest commit on the branch if that is later, so it starts again with each push. It does not run while the pull request waits for a review. Without the setting, nothing is offered.
 
 Another worker takes the task over by writing a new claim over the submitted record, with `continues` as after a handover and `changes` holding the request. Until somebody does, the first worker can still answer. Both change one record, so only one of them succeeds, and the other finds that it does not hold the task. `workq claim TASK` takes a task over. A claim that names no task, and `workq worker`, do so only if the operator's own settings file has `take_over = true` in `[worker]`, which is off by default. The new attempt then goes on as after a handover.
+
+This is a convention and not a wall: whoever can write to the repo can change a record at any time. It keeps workers that follow these rules from waiting for one that is gone, and from taking work that is not.
 
 #### Saying until when a task is not taken over
 
@@ -267,12 +273,6 @@ Some work is best finished by whoever began it. A line in the task keeps it from
 - **A line that cannot be read** keeps the task from being offered until it is repaired. It does not stop other claims of the task. `workq status` reports it, and `workq publish` and `workq propose` refuse it, as they refuse one on the line of a box, where it would be ignored.
 - **A lead can still hand the task over** with `workq handover`.
 - The line is part of the task's `text`, so changing it changes the task.
-
-This is a convention and not a wall: whoever can write to the repo can change a record at any time. It keeps workers that follow these rules from waiting for one that is gone, and from taking work that is not.
-
-`workq submit`, run in the attempt's checkout, does everything from checking the box to recording the pull request. It can be run again after a failure.
-
-A maintainer asks a submitted attempt for changes with `workq revise PR --reason TEXT`. That writes the request into the record's `revise` field, leaves the state `submitted`, and comments on the pull request. It refuses, changing nothing, when no claim record names the pull request, or when the pull request is merged or closed. Running it again after a failure asks only once: a pending request with the same reason keeps its id and is not commented again, and an existing comment is recognized by its `workq-revise` marker. A second request before the first is answered keeps both texts, with the new text below the pending one and a new id. The worker pushes to the same branch and answers with `workq submit TASK --attempt ATTEMPT --answers ID`, which marks the request with that `id` `answered: true`. While a request is pending, `workq submit` without its `id` prints it, changes nothing and exits with an error, and so does one that names an older request. If a newer request replaced the named one during the submit, that newer one stays pending and is printed. `workq submit` does not read a description when the pull request already exists. A second `workq revise` after an answer replaces the field with a new request. `workq watch --worker ID` shows an unanswered request with its whole text in `--once`, and in a running watch once when it starts and once for each new id until answered. `workq status` shows that changes were requested.
 
 ## Finished tasks
 
