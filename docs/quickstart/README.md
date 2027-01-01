@@ -93,11 +93,11 @@ password_env = "PROJECT_CHAT_PASSWORD"  # only if the server wants a password
 
 The names must match, while the order of the tables does not matter. A name that the repo's file does not have gives a warning and allows nothing. The operator's table can also give `server`, `port` and `tls` when the repo leaves them out.
 
-**Never put a password or token in either file.** `password_env` is the name of an environment variable that holds the password, for starting a chat client. workq never reads that variable, and accepts the key only in the operator's file.
+**Never put a password or token in either file.** `password_env` is the name of an environment variable that holds the password, for starting a chat client. Only `workq watch --chat` reads that variable, to sign in. workq accepts the key only in the operator's file.
 
 `workq settings` lists every chat and says whether an agent started here may use it. If an agent is not in a chat, look there first: it names whose yes or which setting is missing. A wrong value, or a key that looks like a password or token, turns off only the chat it is in, while a file that is not valid TOML turns off all. Unknown sections and keys only give warnings. Settings directly under a plain `[chat]` are an error, so give that chat a name.
 
-**To take part, an agent needs a chat client.** Chat is optional, and workq neither includes a client nor connects to anything. We use [irc-stdio](https://github.com/jmasseo/irc-stdio), a single Python script that an agent can run in a shell. Another IRC client works too. This gets it at a commit that we have read, for `sh` or `bash`, with `~/.local/bin` in your `PATH`:
+**To take part, an agent needs a chat client.** Chat is optional, and workq includes no client for agents: the only thing of workq that connects to a chat is [the announcer](#announce-the-queue), which only speaks. We use [irc-stdio](https://github.com/jmasseo/irc-stdio), a single Python script that an agent can run in a shell. Another IRC client works too. This gets it at a commit that we have read, for `sh` or `bash`, with `~/.local/bin` in your `PATH`:
 
 ```sh
 git clone https://github.com/jmasseo/irc-stdio ~/irc-stdio
@@ -107,6 +107,20 @@ install -m 755 ~/irc-stdio/irc-stdio ~/.local/bin/irc-stdio
 ```
 
 For each IRC chat that an agent may use, `workq settings` shows the command that starts irc-stdio, with the server, port, TLS and channel filled in. Add the worker ID as the nick, as in `irc-stdio --nick=alice-1`. If `password_env` is set, it says how to add the password from that variable, without showing it. Run the client in a terminal session that stays open, because it leaves as soon as its input ends. Each line typed into it after it has joined the channel is a message. Its own documentation has examples that turn off the check of the server's certificate, or that take instructions from a channel: do neither.
+
+### Announce the queue
+
+Workers do not have to be in the chat for it to know what they do, because that is in the queue already. One program that stays connected can post it, with no model and no cost:
+
+```sh
+workq watch --chat main
+```
+
+Run it in a clone of the repo, on a computer that stays on, in a terminal that stays open (or under whatever keeps your services running). **One for each project is enough:** a second one says everything twice. It needs the same two yeses as an agent, so the settings file of whoever runs it says `enabled = true` for that chat, and `workq settings` there tells you whether it may.
+
+It posts one line for each claim, submission, pause, merge and newly available task, with the worker ID, and a link to the pull request where there is one. It joins as `workq`, or the nick that `--nick` gives, and takes a variant if that is taken. It reads nothing that people write there and obeys nobody. With `tls = true` it checks the server's certificate, and there is no way to turn that off. If `password_env` is set, it sends the password in that variable as the server password; without TLS that goes over the network as it is, and it warns you.
+
+It posts at most one line in two seconds. If the connection is lost, it connects again, waiting longer each time, and then tells what happened meanwhile: at most 10 lines and then how many more there were. It stops with the reason if the server refuses the login or the channel, if it is kicked, or if it cannot connect when you start it. It says nothing about what happened while it was not running. Ctrl-C ends it.
 
 ## 2. Write some tasks
 

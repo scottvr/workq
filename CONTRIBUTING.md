@@ -88,7 +88,7 @@ workq calls you the **operator**: the person who runs the agent. So when it says
 
    The name `main` has to be the same as in this repo's file. Never put a password in it.
 3. Run `python3 -m workq settings` in your clone. It says whether your agent may use chat and, if not, what is missing. If it may, it also shows the command for the next step.
-4. Get the client and start it, as described below. workq gives permission, but it does not connect to anything.
+4. Get the client and start it, as described below. workq gives permission, but it does not connect your agent to anything.
 
 ### The client
 

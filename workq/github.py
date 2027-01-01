@@ -439,6 +439,10 @@ class PullRequests:
         """Close a pull request without merging it. Its branch stays."""
         _run("gh", "pr", "close", str(number), "--repo", self._url())
 
+    def web(self):
+        """Return the address of the repo's page, or None if the remote does not tell it."""
+        return web_url(self._url())
+
     def _url(self):
         if self._url_cache is None:
             self._url_cache = _url(self.repo, self.remote)
@@ -862,6 +866,16 @@ def _history(number, node):
         _time(merged) if isinstance(merged, str) and merged else None,
         tuple(feedback), tuple(sorted(commit_times)),
         str(merged_by_login) if merged_by_login else None, complete)
+
+
+def web_url(remote):
+    """Return the https address for a remote's address, without any login in it, or None."""
+    found = (re.fullmatch(r"(?:https?|ssh|git)://(?:[^@/]*@)?([^/:@]+)(?::\d+)?/(.+)", remote)
+             or re.fullmatch(r"(?:[^@/:]+@)?([^/:@]{2,}):(?!//)(.+)", remote))
+    if not found or "." not in found[1]:
+        return None
+    path = found[2].strip("/").removesuffix(".git")
+    return f"https://{found[1]}/{path}" if re.fullmatch(r"[\w.-]+/[\w.-]+", path) else None
 
 
 def _url(repo, remote):
