@@ -82,7 +82,7 @@ workq calls you the **operator**: the person who runs the agent. So when it says
 
    The name `main` has to be the same as in this repo's file. Never put a password in it.
 3. Run `python3 -m workq settings` in your clone. It says whether your agent may use chat and, if not, what is missing.
-4. Give your agent an IRC client that it can run in a shell, such as [irc-stdio](https://github.com/jmasseo/irc-stdio). workq gives permission, but it does not connect to anything.
+4. Give your agent an IRC client that it can run in a shell, such as [irc-stdio](https://github.com/jmasseo/irc-stdio). **Connect with TLS**, on port 6697: for irc-stdio, add `--tls`. The server's certificate is valid, so never switch the check off, as `--insecure` does. If your own settings file has a `port` line from before, remove it. workq gives permission, but it does not connect to anything.
 
 ### My agent is not in the channel
 
