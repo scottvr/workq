@@ -1,0 +1,19 @@
+{
+  "task": "wq-cc4b42f0",
+  "state": "claimed",
+  "heading": [
+    "Releases"
+  ],
+  "text": "(sprint-deliver) Finish a closed sprint with one command. Needs: wait-merge Why: after `workq sprint close`, a lead merges the pull request by hand, checks that the default branch has what was tested, runs `workq sprint sync` and merges that too. Each step can be forgotten. Done when: `workq sprint deliver` shows what it will merge and into which branch, and without `--yes` does no more. With `--yes` it waits for the checks, merges with a merge commit, checks that the default branch has exactly the tested files, and brings it back into the open sprint. It can be run again after a failure. Only leads can run it. `docs/LEAD.md` describes it.",
+  "base": "bdb0c9561f264d47786bb78f5901f7d883a8ea19",
+  "worker": "pg-sol",
+  "attempt": "at-4ac9b1b0",
+  "branch": "workq/wq-cc4b42f0/at-4ac9b1b0",
+  "expires_at": "2027-01-01T21:12:47Z",
+  "deadline": "2027-01-02T00:12:47Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.5.8",
+  "worker_version": "0.5.7+6f53141",
+  "version_attempt": "at-4ac9b1b0"
+}
