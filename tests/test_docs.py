@@ -577,7 +577,7 @@ class WorkerPromptTest(unittest.TestCase):
 
     def test_every_rule_given_to_the_agent_is_in_the_manual_prompt(self):
         text = " ".join(self.text().split())
-        missing = [rule for rule in working.RULES if " ".join(rule.split()) not in text]
+        missing = [rule for rule in working.RULES + working.FEEDBACK_RULES if " ".join(rule.split()) not in text]
         self.assertEqual(missing, [], "change working.RULES as docs/BOOTSTRAP.md changed")
 
     def test_the_manual_prompt_has_no_part_that_nobody_has_looked_at(self):

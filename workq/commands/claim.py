@@ -64,7 +64,7 @@ def take(args, show, then):
     if args.every and not args.wait:
         raise claims.ClaimsError("--every needs --wait")
     _notice_update()
-    look = _Look(args, show, then, versioning.current_version())
+    look = Look(args, show, then, versioning.current_version())
     try:
         return _wait(args, look) if args.wait else look.report(look.take())
     except KeyboardInterrupt:
@@ -86,7 +86,7 @@ def _wait(args, look):
             error, messages = failure, [f"cannot look for a task: {failure}"]
         if look.settled:
             return look.report(messages)
-        reason = _VARYING.sub("", "\n".join(messages))
+        reason = same_reason(messages)
         if reason != said:
             look.report(messages)
         if said is None:
@@ -96,7 +96,12 @@ def _wait(args, look):
     return 1 if error else NOTHING_ELIGIBLE
 
 
-class _Look:
+def same_reason(messages):
+    """Return what of the messages stays the same while the reason for them does."""
+    return _VARYING.sub("", "\n".join(messages))
+
+
+class Look:
     """Looks for a task to claim, and remembers what the last look came to."""
 
     def __init__(self, args, show, then, worker_version=None):

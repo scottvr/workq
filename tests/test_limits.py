@@ -70,6 +70,14 @@ class LimitsTest(unittest.TestCase):
         self.start(at(2026, 5, 2, 12), tasks=1)
         self.assertEqual(self.when(at(2026, 5, 1, 12), tasks=1)[1], "05-03 00:00")
 
+    def test_a_run_dated_far_ahead_is_named_and_no_day_is_promised(self):
+        self.start(at(2031, 5, 2, 12), tasks=1)
+        with self.assertRaises(limits.LimitReached) as caught:
+            self.start(at(2026, 5, 1, 12), tasks=1)
+        self.assertIsNone(caught.exception.when)
+        self.assertNotIn("may start at", str(caught.exception))
+        self.assertIn(str(self.folder / "runs.json"), str(caught.exception))
+
     def test_a_run_that_never_started_an_agent_is_not_counted(self):
         self.start(at(2026, 5, 1, 12), keep=False, tasks=1)
         self.start(at(2026, 5, 1, 12), tasks=1)

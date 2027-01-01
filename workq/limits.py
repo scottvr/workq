@@ -23,10 +23,12 @@ class CannotCount(ClaimsError):
 
 
 class LimitReached(ClaimsError):
-    """No run may start now. `when` is the local time from which one may."""
+    """No run may start now. `when` is the local time from which one may, or None if that is
+    further off than is looked for."""
 
-    def __init__(self, reason, when):
-        super().__init__(f"{reason}; the next run may start at {when:%Y-%m-%d %H:%M}")
+    def __init__(self, reason, when, note=""):
+        starts = f"; the next run may start at {when:%Y-%m-%d %H:%M}" if when else ""
+        super().__init__(f"{reason}{starts}{note}")
         self.reason, self.when = reason, when
 
 
@@ -81,7 +83,7 @@ def _today(entries, day, zone):
     return [entry for entry in entries if _local(entry["started"], zone).date() >= day]
 
 
-def blocked(entries, limits, now, zone=None):
+def blocked(entries, limits, now, zone=None, folder=None):
     """Return None if a run may start now, or else the LimitReached that says why not."""
     here = _local(now, zone)
     most, hours = limits["tasks_per_day"], limits["hours"]
@@ -92,7 +94,12 @@ def blocked(entries, limits, now, zone=None):
         reason = f"hours: it is outside {hours}"
     else:
         return None
-    return LimitReached(reason, _next_start(entries, limits, now, zone))
+    note = ""
+    if any(_local(entry["started"], zone).date() > here.date() for entry in entries):
+        path = (folder or state_dir()) / "runs.json"
+        note = ("; a run is dated after today, as after a clock that was set ahead: correct or "
+                f"move {path}")
+    return LimitReached(reason, _next_start(entries, limits, now, zone), note)
 
 
 def _next_start(entries, limits, now, zone):
@@ -105,7 +112,7 @@ def _next_start(entries, limits, now, zone):
                     and len(_today(entries, here.date(), zone)) < limits["tasks_per_day"]):
                 return here
         day += timedelta(days=1)
-    return _local(now + timedelta(days=9), zone)  # only with a clock that was set far back
+    return None  # only with runs dated far ahead
 
 
 def read(folder):
@@ -179,7 +186,7 @@ def reserve(limits, *, folder=None, now=None, zone=None):
     marker = folder / "running" / ident
 
     def add(entries):
-        if reached := blocked(entries, limits, now, zone):
+        if reached := blocked(entries, limits, now, zone, folder):
             raise reached
         entries[:] = [entry for entry in entries if now - entry["started"] < _KEPT
                       or _held(folder / "running" / entry["id"])]
@@ -222,7 +229,7 @@ def status(limits, *, folder=None, now=None, zone=None):
     entries = read(folder)
     today = _today(entries, _local(now, zone).date(), zone)
     going = running(folder, entries)
-    reached = blocked(entries, limits, now, zone)
+    reached = blocked(entries, limits, now, zone, folder)
 
     def line(entry):
         words = [f"{_local(entry['started'], zone):%Y-%m-%d %H:%M}"]

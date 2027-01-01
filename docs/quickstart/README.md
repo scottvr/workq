@@ -1,6 +1,6 @@
 # Quick start
 
-Draft. This covers setting up a repo for workq and working its queue with agents that you start yourself. `workq worker` so far does one task at a time.
+Draft. This covers setting up a repo for workq and working its queue with agents that you start yourself. How to contribute with `workq worker` is not written up in full yet.
 
 workq is still being built. Until version 1.0.0, commands and file formats may change from one release to the next, and the [changelog](../../CHANGELOG.md) says how. The [README](../../README.md) says what to expect. Use a new or throwaway repo the first time.
 
@@ -121,7 +121,7 @@ For each IRC chat that an agent may use, `workq settings` shows the command that
 
 ### Say how workq may run an agent for you
 
-A table `[worker]` in the operator's file, `~/.config/workq/settings.toml`, names the agent that workq may run for you and how much it may do. `workq worker --once`, run in your clone, does one task with it: it claims the task, runs your command in the task's checkout, saves the work while it runs, and pauses the claim if nothing was submitted. The agent has your rights on your machine. It starts no more than `tasks_per_day` runs on one local day, counted for all your workers and repos on this machine, and none outside `hours`. A run that has begun may go on until `minutes_per_task`. `workq worker --status` shows today's runs, the limits and what runs now.
+A table `[worker]` in the operator's file, `~/.config/workq/settings.toml`, names the agent that workq may run for you and how much it may do. `workq worker --once`, run in your clone, does one task with it: it claims the task, runs your command in the task's checkout, saves the work while it runs, and pauses the claim if nothing was submitted. Without `--once`, it goes on to the next task and looks again every 5 minutes while there is none. A change request on one of its pull requests comes first. Ctrl-C once finishes the task at hand and then stops; twice stops the agent too. Three runs in a row without a submission stop it. The agent has your rights on your machine. It starts no more than `tasks_per_day` runs on one local day, counted for all your workers and repos on this machine, and none outside `hours`. A run that has begun may go on until `minutes_per_task`. `workq worker --status` shows today's runs, the limits and what runs now.
 
 ```toml
 [worker]
