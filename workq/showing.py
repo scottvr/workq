@@ -72,7 +72,7 @@ class Attempt:
     branch: str
     claim: Claim | None = None  # its last record, or None if only its pull request is known
     claimed_at: datetime | None = None
-    changed_at: datetime | None = None
+    changed_at: datetime | None = None  # last renewed or, if it no longer runs, when that ended
     replaced: bool = False  # another attempt took the task while this one still held it
     pull: Result | None = None
 
@@ -291,8 +291,12 @@ class Look:
                 for earlier in attempts.values():
                     earlier.replaced |= earlier.claim.state == "claimed"
                 attempts[claim.attempt] = Attempt(claim.attempt, claim.branch, claimed_at=time)
-            attempts[claim.attempt].claim = claim
-            attempts[claim.attempt].changed_at = time
+            attempt = attempts[claim.attempt]
+            # A request for changes, for example, is later than when it was submitted.
+            if (attempt.claim is None or claim.state == "claimed"
+                    or claim.state != attempt.claim.state):
+                attempt.changed_at = time
+            attempt.claim = claim
         found = list(attempts.values())
         for pull in sorted(self.results, key=lambda pull: pull.number):
             owner = next((attempt for attempt in found

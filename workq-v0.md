@@ -141,7 +141,7 @@ Reported costs are kept only on `work-queue`, never on the default branch or in 
 
 **Stage 4: the worker.** `workq worker` runs an agent that the operator already has, such as Claude Code, as the command in `[worker]` of the operator's own settings file.
 
-- **Bookkeeping.** workq claims or resumes a task, makes its checkout, and gives the agent a prompt that comes with workq, with the rules of `docs/BOOTSTRAP.md` that still apply. While the agent runs, workq saves the work and renews the claim, because an agent may not. Afterwards it pauses a claim that was neither submitted nor paused, and changes nothing if another attempt owns the task.
+- **Bookkeeping.** workq claims or resumes a task, makes its checkout, and gives the agent a prompt that comes with workq, with the rules of `docs/BOOTSTRAP.md` that still apply. While the agent runs, workq saves the work and renews the claim, because an agent might not. Afterwards it pauses a claim that was neither submitted nor paused, and changes nothing if another attempt owns the task.
 - **One agent per attempt.** It sets `WORKQ_ATTEMPT` for the agent, and refuses to start when that is set, so an agent cannot start a worker inside its own attempt. Without an ID it picks one from the GitHub login that no other worker uses.
 - **Going on.** It takes one task after another, change requests on its own pull requests first, and waits while there is none without running anything that costs tokens. Ctrl-C finishes the run at hand, and a second one ends it. Three runs in a row without a submission stop it.
 - **The operator's limits.** `tasks_per_day`, `hours` and `minutes_per_task`, counted and kept on the operator's machine.

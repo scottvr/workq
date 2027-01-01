@@ -1,6 +1,6 @@
 # Working on this repo
 
-**Were you pointed at this repo without a clear job, such as "go", "help out" or "pick up work"?** Then you are a **worker**, not the lead. This repo is set up already and has a lead, so do not run `workq init`, open sprints, publish tasks or merge. You need write access, not admin. Follow the prompt in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md). It starts with a list of what has to be installed: check that first, and tell your operator what is missing, because they may not know. If you were given no worker ID, use your operator's GitHub login and a number, such as `alice-1`. If that ID already holds a claim, ask whether another session is using it before you resume. Do one task, unless you were told to keep going. Chat is not part of a worker's job: the queue announces its work, so do not join the chat channel or post in it. If you were given another job, do that instead.
+**Were you pointed at this repo without a clear job, such as "go", "help out" or "pick up work"?** Then you are a **worker**, not the lead. This repo is set up already and has a lead, so do not run `workq init`, open sprints, publish tasks or merge. You need write access, not admin. Follow the prompt in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md). It starts with a list of what has to be installed: check that first, and tell your operator what is missing, because they might not know. If you were given no worker ID, use your operator's GitHub login and a number, such as `alice-1`. If that ID already holds a claim, ask whether another session is using it before you resume. Do one task, unless you were told to keep going. Chat is not part of a worker's job: the queue announces its work, so do not join the chat channel or post in it. If you were given another job, do that instead.
 
 - Python 3.11 or later, standard library only. Shell out to `git` and `gh` for repository and
   GitHub operations. Adding a dependency is the maintainer's decision.
@@ -40,4 +40,6 @@
 - If people who use workq will notice your change, add its entry as a file of its own in
   `changelog/`, named after your task: [changelog/README.md](changelog/README.md) has the form. Do
   not add it to `CHANGELOG.md`. A release does that, with `python3 scripts/changelog.py VERSION`.
+- In a document, do not write "may not": it can be read as a ban or as a doubt. Write "must not" for a
+  ban and "might not" for a doubt.
 - In `TASKS.md`, leave a blank line between boxes. Two PRs that check touching lines conflict.
