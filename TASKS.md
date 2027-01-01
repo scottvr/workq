@@ -41,14 +41,14 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Worker
 
-- [ ] (workers-up) Let `workq worker --status` say which workers are up, also while they wait.
+- [x] (workers-up) Let `workq worker --status` say which workers are up, also while they wait.
   Why: it shows the runs of agents, and a worker that waits has none. So `running now: nothing` means either that a worker waits for a task or that none was started. After a crash or a restart of the machine, an operator cannot tell which, and finds out when a task stays unclaimed.
   Not part of this: workers on other machines, and writing anything about a waiting worker to `work-queue`.
-  Done when:
-  - [ ] `workq worker --status` lists each worker that is up on this machine, for all repos of this user, with its ID and repo, and says whether it runs an agent, waits for a task, or waits for a limit and until when.
-  - [ ] A worker that has ended is not listed, also after a crash, and nobody has to clean up for that.
-  - [ ] `--json` prints the same facts, as it does for `workq status`. Both still change nothing.
-  - [ ] Tests cover each point without waiting in real time.
+  Done when: <!-- workq:wq-d760f7a6 -->
+  - [x] `workq worker --status` lists each worker that is up on this machine, for all repos of this user, with its ID and repo, and says whether it runs an agent, waits for a task, or waits for a limit and until when.
+  - [x] A worker that has ended is not listed, also after a crash, and nobody has to clean up for that.
+  - [x] `--json` prints the same facts, as it does for `workq status`. Both still change nothing.
+  - [x] Tests cover each point without waiting in real time.
 
 - [x] (worker-commands) Let an operator give a worker ID its own agent command.
   Why: `[worker]` holds one `command`, so all workers of one operator on a machine run the same agent and model. I want to run a large model and a smaller one side by side, so that not every task costs what the large one does. With `workq claim TASK --worker ID`, I could then also keep a hard task for the large one. Today that means editing the file between starts. A second settings file through `XDG_CONFIG_HOME` is no way out, because `gh` looks for its login there too.

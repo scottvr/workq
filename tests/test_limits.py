@@ -1,4 +1,6 @@
 """`tasks_per_day` and `hours` of `workq worker`."""
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -143,6 +145,53 @@ class LimitsTest(unittest.TestCase):
         lines = limits.status(values(), folder=self.folder, now=now, zone=UTC)
         self.assertIn("running now: nothing", lines)
         self.assertIn("runs today: 1 of 3", lines)
+
+    def listed(self, now=at(2026, 5, 1, 12)):
+        return limits.status(values(), folder=self.folder, now=now, zone=UTC)
+
+    def files(self):
+        return sorted((path.name, path.read_bytes() if path.suffix == ".json" else None)
+                      for path in (self.folder / "workers").iterdir())
+
+    def test_status_lists_each_worker_that_is_up_and_what_it_does(self):
+        self.assertIn("workers up: none", self.listed())
+        self.assertFalse(self.folder.exists())
+        with limits.up("w1", "/repo/a", folder=self.folder) as first, \
+                limits.up("w2", "/repo/b", folder=self.folder) as second:
+            lines = self.listed()
+            start = lines.index("workers up:")
+            self.assertEqual(lines[start + 1:start + 3], [
+                "  w1  /repo/a  waits for a task", "  w2  /repo/b  waits for a task"])
+            first.runs("wq-1")
+            second.waits_for_limit(at(2026, 5, 2, 0))
+            before = self.files()
+            lines = self.listed()
+            self.assertIn("  w1  /repo/a  runs an agent on wq-1", lines)
+            self.assertIn("  w2  /repo/b  waits for a limit until 2026-05-02 00:00", lines)
+            self.assertEqual(self.files(), before)
+            second.waits_for_limit(None)
+            self.assertIn("  w2  /repo/b  waits for a limit", self.listed())
+        self.assertIn("workers up: none", self.listed())
+        self.assertEqual(self.files(), [])
+
+    def test_a_worker_that_crashed_is_not_listed_and_the_next_one_cleans_up(self):
+        crash = ("import os, sys\nfrom pathlib import Path\nfrom workq import limits\n"
+                 "with limits.up('w1', '/repo', folder=Path(sys.argv[1])):\n    os._exit(1)\n")
+        root = Path(__file__).resolve().parent.parent
+        ended = subprocess.run([sys.executable, "-c", crash, str(self.folder)], cwd=root)
+        self.assertEqual((ended.returncode, len(self.files())), (1, 2))
+        self.assertIn("workers up: none", self.listed())
+        self.assertEqual(len(self.files()), 2)  # `--status` removes nothing
+        with limits.up("w2", "/repo", folder=self.folder):
+            self.assertEqual(len(self.files()), 2)
+        self.assertEqual(self.files(), [])
+
+    def test_a_list_that_cannot_be_written_does_not_stop_a_worker(self):
+        self.folder.mkdir()
+        (self.folder / "workers").write_text("in the way", encoding="utf-8")
+        with limits.up("w1", "/repo", folder=self.folder) as worker:
+            worker.runs("wq-1")
+        self.assertIn("workers up: none", self.listed())
 
     def test_a_count_that_cannot_be_read_starts_nothing(self):
         self.folder.mkdir()

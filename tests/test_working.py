@@ -1,4 +1,5 @@
 """`workq worker --once`, with stand-in agents."""
+import json
 import os
 import signal
 import sys
@@ -9,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests import test_choosing
-from workq import agents, looping, starting, working
+from workq import agents, limits, looping, settings, starting, working
 from workq.claims import GitError, Revision
 from workq.commands import claim as claim_command
 
@@ -338,6 +339,47 @@ class LoopTest(AgentRepo):
         self.assertEqual(self.states(), ["submitted", "submitted"])
         self.assertEqual(len(out.splitlines()), 2)
         self.assertEqual(self.waits, [looping.LOOK_EVERY])
+
+    def up(self):
+        """Return what `--status --json` says of the workers that are up."""
+        code, out, err = self.workq("worker", "--status", "--json")
+        self.assertEqual((code, err), (0, ""))
+        return json.loads(out)["workers"]
+
+    def test_status_says_what_a_worker_does_and_until_when_it_waits(self):
+        seen, run_agent = [], working.run_agent
+
+        def agent(*args, **options):
+            seen.append(limits.facts(settings.WORKER_DEFAULTS)["workers"])
+            return run_agent(*args, **options)
+
+        def wait(seconds):
+            seen.append(limits.facts(settings.WORKER_DEFAULTS)["workers"])
+            raise KeyboardInterrupt
+
+        def work(box, tasks_per_day):
+            seen.clear()
+            self.tasks(box)
+            self.agent("finish", tasks_per_day=tasks_per_day)
+            with mock.patch.object(working, "run_agent", agent), \
+                    mock.patch.object(looping, "sleep", wait):
+                self.workq("worker", "--worker", "w1")
+            self.assertEqual(self.up(), [])
+            return seen
+
+        [[running], [waiting]] = work("- [ ] One.", 5)
+        self.assertEqual((running["state"], running["worker"], running["repo"]),
+                         ("runs-agent", "w1", str(self.repo.resolve())))
+        self.assertIn(running["task"], self.queue.load().claims)
+        self.assertEqual(waiting["state"], "waits-for-task")
+        [[waiting]] = work("- [ ] Two.", 1)
+        self.assertEqual(waiting["state"], "waits-for-limit")
+        self.assertIsNotNone(waiting["until"])
+
+    def test_json_goes_only_with_status(self):
+        code, _, err = self.workq("worker", "--json")
+        self.assertEqual(code, 1)
+        self.assertIn("--json goes with --status", err)
 
     def test_three_runs_in_a_row_without_a_submission_stop_it(self):
         self.tasks(*(f"- [ ] Task {number}." for number in range(4)))
