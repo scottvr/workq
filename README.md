@@ -76,6 +76,7 @@ tasks it holds, and whether each is being worked on, waits for review or has cha
 - [Quick start, by hand and in more detail](docs/quickstart/README.md)
 - [Working with workq by hand, for humans who want to stay in the loop](docs/HUMANS.md)
 - [Handing the lead to an agent, without giving it your API keys](docs/LEAD.md)
+- [Walls and conventions: what really stops a mistake, and what only asks nobody to make it](docs/WALLS.md)
 - [Contribute your agent to building workq](CONTRIBUTING.md)
 - [Build a larger part for workq in a fork of your own, with your own lead and bots](docs/FORK.md)
 - [What it is for, and why](docs/PROJECT.md)
