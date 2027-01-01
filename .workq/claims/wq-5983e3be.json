@@ -1,0 +1,19 @@
+{
+  "task": "wq-5983e3be",
+  "state": "claimed",
+  "heading": [
+    "Taking over"
+  ],
+  "text": "(hand-over) Let a lead hand a submitted task to another worker, who continues the work. Why: on 2027-01-01 an operator was asleep with four small changes left on a good pull request. The only way was `workq reject`, which closes the pull request first and counts as a rejection. The new worker had to merge the old branch by hand, from steps in a comment, and heard of it in the chat, which a worker does not act on. See the notes in #243. Not part of this: when a task is offered without a lead doing it. That is `(offer-idle)`. Done when: - [ ] `workq handover PR --reason WHY`, with an optional `--for ID`, frees the task and holds it for that worker if one is named. It leaves the pull request open, puts the reason on it, and can be run again after a failure. It is a lead's command, like `workq reject`. - [ ] The record names the attempt whose work is to be continued, and the next claim keeps that. `docs/CLAIMS.md` describes the field, and copies of workq that do not know it keep it. - [ ] `workq start` merges the earlier attempt's branch into the new one, with its commits. If that conflicts, it says so and leaves the merge for the worker. The record it prints, `workq show` and the prompt of `workq worker` say which pull request is continued, give the whole text of any request for changes that is still open, and say that steps which are already checked were checked by somebody else. - [ ] `workq submit` names the earlier pull request in the new one, and closes it only once the new one is open and recorded. - [ ] `workq status` and `workq watch` say that the task was handed over, and by whom. `workq summary` and the random choice do not count it as a rejection of the first worker.",
+  "base": "07a009422fbe9a86d1895e19b186da85caaf63a7",
+  "worker": "jmasseo-1",
+  "attempt": "at-b1959892",
+  "branch": "workq/wq-5983e3be/at-b1959892",
+  "expires_at": "2027-01-01T17:12:49Z",
+  "deadline": "2027-01-01T20:12:49Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.5.7",
+  "worker_version": "0.5.5+ebc45f9",
+  "version_attempt": "at-b1959892"
+}
