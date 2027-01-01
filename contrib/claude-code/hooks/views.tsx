@@ -125,7 +125,9 @@ function table(draw: Draw, heads: string[], rows: any[][], stretch = heads.lengt
     : words(draw, numbers[at] ? row[at]!.padStart(widths[at]!) : row[at],
       { ...style, mono: true, width: widths[at] })))
   const top = heads.map((head, at) => numbers[at] && at !== stretch ? head.padStart(widths[at]!) : head)
-  return [drawn(top, { dimColor: true }), ...cells.map(row => drawn(row, {}))]
+  const left = heads.filter((_, at) => !kept.includes(at))
+  return [drawn(top, { dimColor: true }), ...cells.map(row => drawn(row, {})),
+    left.length && Line(draw, [words(draw, `no room for: ${left.join(', ')}`, { dimColor: true })])]
 }
 
 function next(draw: Draw, command: any) {

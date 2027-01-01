@@ -129,7 +129,8 @@ test('every look has a plain view of the same facts, in any width', async ($, on
     const all = await shown($, it, name)
     for (const part of SHOWN[name] ?? []) expect(`${name}: ${all}`).toContain(part)
     expect(all).not.toContain('[object')
-    await shown($, it, name, 'mobile', 24)
+    const narrow = await shown($, it, name, 'mobile', 24)
+    if (name === 'summary') expect(narrow).toContain('no room for: ')
   }
 })
 
