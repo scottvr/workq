@@ -343,11 +343,12 @@ def _there(folder, names):
 
 
 def run_agent(command, folder, claim, text, log, minutes, save_every, *, version=None,
-              note=print):
+              note=print, hide=()):
     """Run the agent for the claim, saving as it goes, and return its agents.Outcome."""
     saver = Saver(folder, claim, save_every * MINUTE, version, note)
     return agents.run(command, folder, text, log, claim.attempt, timeout=minutes * MINUTE,
-                      tick=saver, interval=min(LOOK_EVERY, save_every * MINUTE), report=note)
+                      tick=saver, interval=min(LOOK_EVERY, save_every * MINUTE), report=note,
+                      hide=hide)
 
 
 def settle(folder, claim, reason, *, version=None, note=print):

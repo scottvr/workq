@@ -33,14 +33,15 @@ class Outcome:
 
 
 def run(command, folder, prompt, log, attempt, *, timeout, tick=None, interval=60.0,
-        report=None, grace=GRACE):
+        report=None, grace=GRACE, hide=()):
     """Run `command`, a list, in `folder` and return its Outcome.
 
     It reads `prompt` from standard input, and what it prints goes to the new file `log`, which
     only the operator can read. While it runs, `tick` is called every `interval` seconds, on a
     thread of its own; if it fails, `report` is told and the run goes on. After `timeout` seconds,
     or on Ctrl-C, the command is asked to end, and after `grace` seconds it is ended. Whatever it
-    started is ended with it, also when it ends by itself.
+    started is ended with it, also when it ends by itself. The environment variables that `hide`
+    names are left out of the command's environment.
     """
     if ATTEMPT in os.environ:
         raise AgentError(f"{ATTEMPT} is set, so this already runs for an agent, and an agent does "
@@ -61,7 +62,7 @@ def run(command, folder, prompt, log, attempt, *, timeout, tick=None, interval=6
             try:
                 process = family.start(command, cwd=folder, stdin=stdin, stdout=output,
                                        stderr=subprocess.STDOUT,
-                                       env={**os.environ, ATTEMPT: attempt})
+                                       env={**_environment(hide), ATTEMPT: attempt})
             except (OSError, ValueError) as error:
                 os.close(output)
                 os.unlink(log)
@@ -83,6 +84,14 @@ def run(command, folder, prompt, log, attempt, *, timeout, tick=None, interval=6
                 seconds = time.monotonic() - started
                 ticks.wait(report)
     return Outcome(ended, process.returncode, seconds)
+
+
+def _environment(hide):
+    """Return this process's environment without the variables that `hide` names."""
+    # Windows does not tell capital and small letters apart in these names.
+    same = str.upper if os.name == "nt" else str
+    hidden = {same(name) for name in hide}
+    return {name: value for name, value in os.environ.items() if same(name) not in hidden}
 
 
 def _end(family, process, grace, report):

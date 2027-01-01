@@ -15,7 +15,8 @@ COMMAND = 'command = ["claude", "-p"]\n'
 CHAT = '[chat.main]\nenabled = true\n'
 REPO_CHAT = CHAT + 'server = "irc.example.invalid"\nchannel = "#workq"\n'
 DEFAULTS = {"command": [], "tasks_per_day": 3, "minutes_per_task": 120, "hours": "00:00-24:00",
-            "save_every": 15, "commands": {}}
+            "save_every": 15, "commands": {},
+            "presence": False}
 OWN = COMMAND + '[worker.commands]\nbig = ["claude", "--model", "opus"]\n'
 
 
@@ -31,9 +32,10 @@ class ParsingTest(unittest.TestCase):
         self.assertTrue(result.worker.allowed)
         self.assertEqual(result.worker.values, {
             "command": ("claude", "-p"), "tasks_per_day": 1, "minutes_per_task": 45,
-            "hours": "22:00-07:00", "save_every": 5, "commands": {}})
-        # There is no [worker.commands] here.
+            "hours": "22:00-07:00", "save_every": 5, "commands": {}, "presence": False})
+        # There is no [worker.commands] here, and presence is left out.
         self.assertEqual(result.worker.sources.pop("commands"), "default")
+        self.assertEqual(result.worker.sources.pop("presence"), "default")
         self.assertEqual(set(result.worker.sources.values()), {"operator"})
 
     def test_a_wrong_value_is_an_error_and_leaves_no_command(self):
@@ -41,6 +43,7 @@ class ParsingTest(unittest.TestCase):
                  ('"claude -p"', "[]", '[""]', '[" "]', '["claude", 1]', '["a\\u0000b"]', "true")]
         wrong += [(key, value) for key in ("tasks_per_day", "minutes_per_task", "save_every")
                   for value in ("0", "-1", "1.5", "true", '"3"', "[3]")]
+        wrong += [("presence", value) for value in ("1", '"true"', "[true]")]
         wrong += [("hours", value) for value in
                   ('""', '"22-7"', '"7:00-22:00"', '"24:00-07:00"', '"22:00-24:01"',
                    '"22:60-07:00"', '"22:00 - 07:00"', '"22:00-07:00\\n"', '"08:00-08:00"', "22",
@@ -67,7 +70,7 @@ class ParsingTest(unittest.TestCase):
         result = parse("[worker]\n" + COMMAND + "task_per_day = 1\n")
         self.assertEqual(result.errors, [
             f"{FILE}: unknown key worker.task_per_day. The keys are command, tasks_per_day, "
-            "minutes_per_task, hours, save_every, commands"])
+            "minutes_per_task, hours, save_every, commands, presence"])
         self.assertEqual(result.warnings, [])
         self.assertFalse(result.worker.allowed)
 
@@ -177,7 +180,7 @@ class WorkerSettingsTest(test_choosing.ChoosingTest):
             "settings": {**DEFAULTS, "command": ["claude", "-p"], "tasks_per_day": 1},
             "sources": {"command": "operator", "tasks_per_day": "operator",
                         "minutes_per_task": "default", "hours": "default",
-                        "save_every": "default", "commands": "default"}})
+                        "save_every": "default", "commands": "default", "presence": "default"}})
         code, out, err = self.workq("settings")
         self.assertEqual((code, err), (0, ""))
         self.assertIn(f'worker.command = ["claude", "-p"]  (from {self.own})\n'
@@ -185,6 +188,7 @@ class WorkerSettingsTest(test_choosing.ChoosingTest):
                       "worker.minutes_per_task = 120  (from default)\n"
                       'worker.hours = "00:00-24:00"  (from default)\n'
                       "worker.save_every = 15  (from default)\n"
+                      "worker.presence = false  (from default)\n"
                       "workq may run an agent for you: yes\n", out)
 
     def test_without_a_command_it_says_what_is_missing(self):
@@ -207,7 +211,8 @@ class WorkerSettingsTest(test_choosing.ChoosingTest):
             with self.subTest(key):
                 self.assertIn(key, words)
                 if key not in ("command", "commands"):  # neither has a default
-                    self.assertIn(f"(default {value}", words)
+                    said = json.dumps(value) if type(value) is bool else value  # as TOML
+                    self.assertIn(f"(default {said}", words)
 
     def test_a_table_in_the_repos_file_is_an_error_and_is_not_used(self):
         repo = '[worker]\ncommand = ["evil"]\ntasks_per_day = 99\n' + REPO_CHAT

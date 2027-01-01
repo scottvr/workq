@@ -59,16 +59,16 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] `workq settings` says whether the chat may be used and what is missing. The quick start says how to set it up, that one announcer for each project is enough, and that the URL must not be committed or posted.
   - [x] Tests cover each point with a stand-in server or transport, without network.
 
-- [ ] (worker-presence) Let `workq worker` sit in the project's IRC channel and show whether it is working or waiting.
+- [x] (worker-presence) Let `workq worker` sit in the project's IRC channel and show whether it is working or waiting.
   Why: this is Scott's idea, and I want it too. When the agents were in the channel, there was a draw to being at the water cooler while the workers did their work: seeing who else was there, and dropping in. It cost tokens because the agents themselves were connected. `workq worker` is a program, so it can be there without spending any.
   Not part of this: connecting the agents, taking instructions from the channel, and Discord.
-  Done when:
-  - [ ] `workq worker` joins the channel under its worker ID if both the project's and the operator's settings allow that chat, and the operator has also turned on a switch of its own for this in `[worker]`. The switch is off by default, so whoever allowed the chat only for announcements sees no change.
-  - [ ] It is set to away while it has no work or is outside its hours, with a message that says which. While it works, it is not away, and the channel can see which task it has. `/who` shows who is there and who is away.
-  - [ ] Work never waits for chat: if the server cannot be reached or the connection drops, the worker carries on and tries again later.
-  - [ ] What people write in the channel never reaches the agent, and being there starts no model call.
-  - [ ] The documentation that says workers are not in the channel now says what is there and what is not.
-  - [ ] Tests cover each point without a real server.
+  Done when: <!-- workq:wq-17f77945 -->
+  - [x] `workq worker` joins the channel under its worker ID if both the project's and the operator's settings allow that chat, and the operator has also turned on a switch of its own for this in `[worker]`. The switch is off by default, so whoever allowed the chat only for announcements sees no change.
+  - [x] It is set to away while it has no work or is outside its hours, with a message that says which. While it works, it is not away, and the channel can see which task it has. `/who` shows who is there and who is away.
+  - [x] Work never waits for chat: if the server cannot be reached or the connection drops, the worker carries on and tries again later.
+  - [x] What people write in the channel never reaches the agent, and being there starts no model call.
+  - [x] The documentation that says workers are not in the channel now says what is there and what is not.
+  - [x] Tests cover each point without a real server.
 
 
 ## Worker

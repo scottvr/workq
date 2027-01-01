@@ -171,6 +171,9 @@ class News:
 class Connection:
     """One connection to the server, from the greeting to the channel."""
 
+    realname = "workq watch"
+    farewell = "workq watch ended"
+
     def __init__(self, target, nick, clock=time.monotonic):
         self.target = target
         self.wanted = self.nick = nick
@@ -202,7 +205,7 @@ class Connection:
         if target.password:
             self.send(f"PASS :{target.password}")
         self.send(f"NICK {self.nick}")
-        self.send("USER workq 0 * :workq watch")
+        self.send(f"USER workq 0 * :{self.realname}")
 
     def send(self, line):
         try:
@@ -283,7 +286,7 @@ class Connection:
         if self.sock is None:
             return
         try:
-            self.sock.sendall(b"QUIT :workq watch ended\r\n")
+            self.sock.sendall(f"QUIT :{self.farewell}\r\n".encode())
         except OSError:
             pass
         self.sock.close()

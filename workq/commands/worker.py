@@ -6,8 +6,8 @@ import os
 import sys
 from datetime import datetime, timedelta, timezone
 
-from workq import (agents, claims, limits, looping, settings, standing, starting, versioning,
-                   working)
+from workq import (agents, claims, limits, looping, presence, settings, standing, starting,
+                   versioning, working)
 from workq.commands import claim, reporting_errors, text
 from workq.github import GitHubError, PullRequests, login
 from workq.visibility import say
@@ -59,7 +59,8 @@ def run(args):
                                  "and an agent does not start a worker")
     queue = claims.Queue(".")
     queue.check_clone()
-    worker = working.settings_of(settings.build_settings(queue))
+    current = settings.build_settings(queue)
+    worker = working.settings_of(current)
     root = starting.project_root(".")
 
     def command_of(name):
@@ -74,25 +75,28 @@ def run(args):
         return {record.worker for record in queue.load().claims.values() if record.state in OPEN}
 
     def runner_for(name):
-        return _Runner(root, name, command or command_of(name), worker, looping.Stop(_note))
+        return _Runner(root, name, command or command_of(name), worker, looping.Stop(_note),
+                       hide=current.chat_secrets)
 
     if args.once:
         try:
             with limits.reserve(worker.values) as counted:
                 with working.worker_id(root, args.worker, login, used) as name, \
-                        limits.up(name, str(root)) as up:
+                        limits.up(name, str(root)) as up, \
+                        presence.of(current, worker.values, name, _note) as there:
                     _note(f"worker {name}")
                     runner = runner_for(name)
-                    runner.counted, runner.up = counted, up
+                    runner.counted, runner.up, runner.presence = counted, up, there
                     return runner.once()
         except limits.LimitReached as reached:
             _note(str(reached))
             return claim.NOTHING_ELIGIBLE
     with working.worker_id(root, args.worker, login, used) as name, \
-            limits.up(name, str(root)) as up:
+            limits.up(name, str(root)) as up, \
+            presence.of(current, worker.values, name, _note) as there:
         _note(f"worker {name}")
         runner = runner_for(name)
-        runner.up = up
+        runner.up, runner.presence = up, there
         with runner.stop.listening():
             try:
                 stopped = looping.keep_going(runner.step, runner.stop, _note)
@@ -120,14 +124,16 @@ def _status(as_json):
 class _Runner:
     """What one worker does, one run at a time."""
 
-    def __init__(self, root, name, command, worker, stop):
+    def __init__(self, root, name, command, worker, stop, *, hide=()):
         self.root, self.name, self.command, self.worker = root, name, command, worker
         self.stop = stop
+        self.hide = hide  # the variables with chat secrets, which the agent does not get
         self.tried = set()  # change requests that got a run, whether it answered them or not
         self.said = None
         self.done = None  # (delivered, line) of the last run
         self.counted = None  # the limits.Run of the run at hand
         self.up = None  # the limits.Up that tells `--status` what this worker does
+        self.presence = None  # the presence.Presence that shows it in the chat
         wanted = argparse.Namespace(
             task=None, worker=name, wait=None, every=None,
             lease=claims.DEFAULT_LEASE.total_seconds() // 60,
@@ -144,10 +150,11 @@ class _Runner:
         self.done = None
         try:
             with limits.reserve(self.worker.values) as self.counted:
-                self.up.waits_for_task()
+                self._waits()
                 self._look_and_do()
         except limits.LimitReached as reached:
             self.up.waits_for_limit(reached.when)
+            self.presence.limited(reached.reason, self.worker.values["hours"])
             raise
         return self.done
 
@@ -197,12 +204,17 @@ class _Runner:
         _note(f"{record.task}: the agent works in {folder}; its output goes to {log}")
         self.counted.keep(task=record.task, worker=record.worker, repo=str(self.root))
         self.up.runs(record.task)
+        self.presence.works(record.task, record.text)
         try:
             return working.run_agent(
                 self.command, folder, record, text, log, minutes, self.worker.values["save_every"],
-                version=versioning.current_version(), note=_note), log
+                version=versioning.current_version(), note=_note, hide=self.hide), log
         finally:
-            self.up.waits_for_task()
+            self._waits()
+
+    def _waits(self):
+        self.up.waits_for_task()
+        self.presence.waits()
 
     def _reason(self, outcome):
         return {
