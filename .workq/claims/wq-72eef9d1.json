@@ -1,0 +1,19 @@
+{
+  "task": "wq-72eef9d1",
+  "state": "claimed",
+  "heading": [
+    "Releases"
+  ],
+  "text": "(release-script) Release workq with one command. Needs: sprint-deliver Why: only the lead's private scripts know all the steps. Not part of this: releases of other projects, which have their own ways. Done when: - [ ] `python3 scripts/release.py VERSION` shows where the release stands and the next step, and changes nothing. - [ ] With `--prepare` it makes the pull request with the changelog and the version. With `--publish`, after the sprint is delivered, it tags the tested commit and makes the GitHub release with the entry of the changelog, with links that work there. - [ ] It refuses if the tests did not pass on that very commit, and can be run again after a failure. - [ ] `CONTRIBUTING.md` lists the steps of a release, so that another lead can do one.",
+  "base": "c8dbea038455c07c4294600f919db7b78cb10dcc",
+  "worker": "pg-sonnet",
+  "attempt": "at-643b79d7",
+  "branch": "workq/wq-72eef9d1/at-643b79d7",
+  "expires_at": "2027-01-01T21:45:16Z",
+  "deadline": "2027-01-02T00:45:16Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.5.8",
+  "worker_version": "0.5.7+6f53141",
+  "version_attempt": "at-643b79d7"
+}
