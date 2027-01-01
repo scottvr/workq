@@ -16,6 +16,7 @@ def register(subparsers):
                     "task. If that fails, paid calls are refused.")
     parser.set_defaults(run=run_list)
     parser.workq_mutates = False
+    parser.workq_glance = []
     actions = parser.add_subparsers(title="actions", metavar="ACTION")
     refresh = actions.add_parser(
         "refresh", help="read the published prices and show what changed",

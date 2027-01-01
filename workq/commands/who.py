@@ -43,6 +43,8 @@ def register(subparsers):
     parser.add_argument("--json", action="store_true", help="print the same facts as JSON")
     parser.set_defaults(run=run)
     parser.workq_mutates = False
+    parser.workq_glance = []
+    parser.workq_overview = 2
 
 
 @reporting_errors

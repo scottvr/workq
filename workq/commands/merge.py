@@ -39,6 +39,7 @@ def register(subparsers):
                              "squashing; the checks are the same")
     parser.set_defaults(run=run)
     parser.workq_mutates = True
+    parser.workq_glance = None
 
 
 def _number(value):

@@ -37,6 +37,7 @@ def register(subparsers):
     add_arguments(parser)
     parser.set_defaults(run=run)
     parser.workq_mutates = True
+    parser.workq_glance = None
 
 
 def add_arguments(parser):

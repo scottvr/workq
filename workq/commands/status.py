@@ -32,6 +32,8 @@ def register(subparsers):
                       help="print one line per task, cut to the width of a terminal")
     parser.set_defaults(run=run)
     parser.workq_mutates = False
+    parser.workq_glance = ["--table"]
+    parser.workq_overview = 1
 
 
 @reporting_errors

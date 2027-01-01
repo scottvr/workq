@@ -19,6 +19,7 @@ def register(subparsers):
                         help="what the worker should change")
     parser.set_defaults(run=run)
     parser.workq_mutates = True
+    parser.workq_glance = None
 
 
 def _number(value):

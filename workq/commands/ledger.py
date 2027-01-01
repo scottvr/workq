@@ -20,6 +20,7 @@ def register(subparsers):
                       help="print the list cut to the width of a terminal")
     parser.set_defaults(run=run_list, parser=parser)
     parser.workq_mutates = False
+    parser.workq_glance = ["--table"]
     actions = parser.add_subparsers(title="actions", metavar="ACTION")
     settle = actions.add_parser(
         "settle", help="record what a call cost",
@@ -34,7 +35,8 @@ def register(subparsers):
 def run_list(args):
     ledger = Ledger()
     try:
-        reservations = ledger.unsettled()
+        # A ledger that is not there holds nothing, and looking does not make one.
+        reservations = ledger.unsettled() if ledger.path.exists() else []
     except LedgerError as error:
         return _fail(error)
     if args.reverse:

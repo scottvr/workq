@@ -41,6 +41,7 @@ def register(subparsers):
                         help="the most to spend on these checks, counting all earlier ones")
     parser.set_defaults(run=run)
     parser.workq_mutates = True
+    parser.workq_glance = None
 
 
 def run(args):
