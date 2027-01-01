@@ -1,6 +1,6 @@
 {
   "task": "wq-cc4b42f0",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Releases"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-cc4b42f0/at-4ac9b1b0",
   "expires_at": "2027-01-01T21:12:47Z",
   "deadline": "2027-01-02T00:12:47Z",
-  "pr": null,
+  "pr": 264,
   "reason": null,
   "target": "sprint/toward-0.5.8",
   "worker_version": "0.5.7+6f53141",
