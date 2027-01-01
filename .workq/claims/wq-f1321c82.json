@@ -20,6 +20,6 @@
     "id": "rv-18c3f85c",
     "reason": "irc-stdio can present a client certificate since commit b1f5aa3d0d7b2387889899330cc79ac1d886dce5. Name that commit in CONTRIBUTING.md and docs/quickstart/README.md, say that it has --cert and --key instead of that it cannot, and add --fixed-nick to the example command and to what happens when a nick is taken. Details are in my comment on the PR.",
     "requested_at": "2027-01-01T02:48:19Z",
-    "answered": false
+    "answered": true
   }
 }
