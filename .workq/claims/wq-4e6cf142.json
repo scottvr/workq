@@ -1,0 +1,19 @@
+{
+  "task": "wq-4e6cf142",
+  "state": "claimed",
+  "heading": [
+    "Leading"
+  ],
+  "text": "(no-gap) Open the next sprint while the last one is being delivered. Why: between `workq sprint close` and the merge to the default branch nobody can claim anything, so the merge has to wait for the maintainer, or the workers do. A late fix in the release is treated like any hotfix: it goes into the release, and from there into the next sprint. Not part of this: two sprints that take claims at the same time. Done when: - [ ] `workq sprint open NAME` works while the last sprint's delivery pull request is open. The new sprint starts at that pull request's head, unclaimed tasks are in it, and new claims go there at once. - [ ] Paused tasks, holds and the history of the closed sprint stay as they are, and `workq sprint` shows both the delivery that is waiting and the open sprint. - [ ] After the delivery is merged, one command opens a pull request that brings the default branch into the open sprint, late fixes included. Run again, it changes nothing. `workq sprint` says when it is needed. - [ ] The docs say to merge a delivery with a merge commit and why: after a squash, Git does not know the changes as the same. If it was squashed anyway, the command still works or says what to do. - [ ] If the delivery is closed without merging, `workq sprint` says so and what to do, and nothing is lost. - [ ] Tests cover each point, among them a late fix that touches a file which the next sprint has changed too. `workq-v0.md` and `docs/LEAD.md` describe the new order.",
+  "base": "332049100b290ca263c4d867ce4de3730fe57272",
+  "worker": "jmasseo-1",
+  "attempt": "at-7cb6595d",
+  "branch": "workq/wq-4e6cf142/at-7cb6595d",
+  "expires_at": "2027-01-01T03:27:38Z",
+  "deadline": "2027-01-01T06:27:38Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.5.0",
+  "worker_version": "0.4.0+0c73067",
+  "version_attempt": "at-7cb6595d"
+}
