@@ -52,7 +52,7 @@ On GitHub, a fork starts without issues and without running workflows:
    - The rules are in docs/FORK.md, under "Rules for every bot".
    ```
 
-If your clone has no `docs/FORK.md`, because you forked before workq 0.6.0, save this page there. The bots need its rules.
+If your clone has no `docs/FORK.md`, because you forked before workq 0.5.5, save this page there. The bots need its rules.
 
 Then push all of it, and check:
 

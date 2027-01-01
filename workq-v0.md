@@ -30,7 +30,7 @@ workq worker --repo owner/project --daily-usd 3 --per-task-usd 0.75
 workq status
 ```
 
-So far `workq worker` works through the queue, or does one task with `--once`: it runs the agent that the operator named in `[worker]`, with a prompt that comes with workq, and does not apply the dollar limits above. It keeps the `tasks_per_day` and `hours` of `[worker]`, counted on the operator's machine. It picks a worker ID from the GitHub login unless given one. It looks for an eligible task, picks one at random and runs one attempt at a time. A worker with workq's own loop, which keeps the dollar limits, is a later step. Status runs in a clone of the repo, like the claim commands, and joins the target branch's checkboxes, live claims, and submitted PRs. An add command is optional. Editing Markdown must always suffice.
+So far `workq worker` works through the queue, or does one task with `--once`: it runs the agent that the operator named in `[worker]`, with a prompt that comes with workq, and does not apply the dollar limits above. It keeps the `tasks_per_day` and `hours` of `[worker]`, counted on the operator's machine. It picks a worker ID from the GitHub login unless given one. It looks for an eligible task, picks one at random and runs one attempt at a time. Dollar limits are [a later milestone](#the-way-to-10). Status runs in a clone of the repo, like the claim commands, and joins the target branch's checkboxes, live claims, and submitted PRs. An add command is optional. Editing Markdown must always suffice.
 
 **Steps.** Boxes nested in another box are ordered steps of one task. One worker does them all under one claim, and delivers them in one pull request. This is for work whose parts build on each other, where a second worker would first have to learn what the first one knew. Steps go one level deep. The rules are in [docs/CLAIMS.md](docs/CLAIMS.md#tasks-and-steps).
 
@@ -109,7 +109,6 @@ Reported costs are kept only on `work-queue`, never on the default branch or in 
 - **Isolation.** Each attempt has a checkout of its own, which `workq start` and `workq worker` make. But the agent runs with the operator's rights, and only chat secrets are kept out of its environment.
 - **Dollar limits and costs.** The ledger, the prices and both API adapters exist, and only `workq check-backend` uses them. `workq worker` limits tasks, hours and minutes, and does not know what an agent costs. Nobody's costs are reported, so nothing under "Sharing costs" exists yet.
 - **Local policy.** The operator's own settings file has the agent's command and the limits. It has no list of trusted repos or task publishers.
-- **workq's own loop,** which calls a model through an adapter.
 - **The [release exercise](#release-exercise)** with two people.
 
 **Built beyond the first plan,** because using workq showed the need:
@@ -148,12 +147,27 @@ Reported costs are kept only on `work-queue`, never on the default branch or in 
 - **The operator's limits.** `tasks_per_day`, `hours` and `minutes_per_task`, counted and kept on the operator's machine.
 - **No isolation and no cost limit.** The agent has the operator's rights, and workq cannot tell or limit what it spends. The documents say so plainly, and how to limit the agent in its own settings.
 
-**Later.**
+**Dropped:** a loop of workq's own that calls a model through an adapter. The agents that people already have do that better. The adapters stay for `workq check-backend`.
 
-- workq's own loop, which calls a model through one of its adapters and keeps every call within the caps, checking prices before each task and reporting costs as described above. Needs the isolated checkout of stage 3.
-- Dollar limits, per task and per day.
-- Isolation, such as a container as an option.
-- Revise `docs/ENLIST.md` and finish `docs/quickstart/`, tested by an agent that has seen neither.
+**Later:** dollar limits and isolation, as the next section says. Also revise `docs/ENLIST.md` and finish `docs/quickstart/`, tested by an agent that has seen neither.
+
+## The way to 1.0
+
+1.0 keeps one promise: **a small group that trusts each other can let their agents work on one project for a week, each within their own limits, without anybody having to repair the queue by hand.**
+
+Each milestone is a question, and its version is released when a real test has answered it. Everything smaller goes into point releases. This is a frame: the tasks of a milestone are planned when it is next.
+
+| Version | Question | What answers it |
+|---|---|---|
+| 0.6.0 | Does it recover by itself? | The [release exercise](#release-exercise): two people with `workq worker` on two machines, one of them with Windows |
+| 0.7.0 | What does it cost, and what do we get for it? | Each attempt reports its model, tokens and cost, and what nobody knows is shown as unknown. Dollar limits per task and per day hold. Models are compared on the same tasks |
+| 0.8.0 | Can it be left alone? | Isolation as an option, a list of trusted repos and task publishers, and a night in which neither the owner nor a lead steps in |
+| 0.9.0 | Can others do it? | A group that had no part in building workq sets it up from the documents alone and uses it for a week |
+| 1.0.0 | Can people rely on it? | Nothing new since 0.9. The claim format, the settings, the `--json` output and the commands stay compatible from here on |
+
+workq does not make an agent's calls. So for 0.7.0 it can refuse to start the next task, and can stop a running one only if the agent reports its usage as it goes. In the release exercise for 0.6.0, the cap that one worker reaches is therefore `tasks_per_day` or `minutes_per_task`.
+
+After 0.7.0, contributors may state an offer, such as an amount of tokens between 8 and midnight, for the lead to plan with. Contracts with consequences wait until after 1.0, and start with a look at formats that exist already.
 
 ## Backlog
 
@@ -164,8 +178,8 @@ Ideas that are not published yet, roughly in order. The names are not final. The
 
 ## Release exercise
 
-Building through the queue tests the protocol. This tests the software, with real budgets. Two people run `workq worker` on separate machines, with their own GitHub accounts, backends and caps.
+Building through the queue tests the protocol. This tests the software, with real budgets. Two people run `workq worker` on separate machines, with their own GitHub accounts, agents and limits.
 
-They compete for one task, then take separate tasks. Stop one mid-task, recover its claim, and verify that the returning worker respects the new owner. Let one reach its cap. Merge one result and close another. Check the boxes on the default branch, PR history, claims, and local ledgers against what happened.
+They compete for one task, then take separate tasks. Stop one mid-task, recover its claim, and verify that the returning worker respects the new owner. Let one reach its cap. Merge one result and close another. Check the boxes on the default branch, PR history, claims, and each operator's local records against what happened.
 
 [docs/DOGFOOD.md](docs/DOGFOOD.md) records every time someone had to intervene between publishing a task and reviewing its result, and why, from the first task onward. Use those interruptions to choose the next feature. Defer an explicit contract between repo owners and contributors (for example, whether the owner or the worker sets each timer), priorities, per-task model requirements, Issues integration, webhooks/pub-sub, and a hosted scheduler until there is a concrete need.
