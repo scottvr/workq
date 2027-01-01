@@ -6,6 +6,25 @@ workq follows [Semantic Versioning](https://semver.org). Until 1.0.0, any new ve
 
 What is not released yet is in [changelog/](changelog/), one small file for each change. Read those files to see what the next version will bring, and what you will have to do.
 
+## 0.5.8
+
+Released on 2027-01-01. The dashboard for Claude Code now comes with workq and shows the same facts in several layouts, and leads can merge, deliver and release without watching the checks.
+
+**What you have to do:**
+
+- **If you have the dashboard for Claude Code:** update workq and run `workq dashboard install`. It replaces `workq-pane@workq-contrib`, whose folder is gone. Then start Claude Code again. Which views you had switched between designed and plain is forgotten.
+- **If you have the dashboard for Claude Code:** run `workq dashboard install` after updating workq, and start Claude Code again.
+
+**What is new:**
+
+- **Waiting for checks:** `workq merge PR --commit SHA --wait` waits until every check is done and then merges as without it, and `workq publish FILE --wait` merges its own pull request in the same way. Both say what they wait for, stop at once if a check fails, the head changes or the branch conflicts, and give up after 60 minutes, or as many as `--timeout MINUTES` says.
+- **The dashboard comes with workq:** the dashboard for Claude Code is now in every installed workq, and not only in a clone. `workq dashboard install` installs it or brings it up to date, `workq dashboard` shows how it stands, and `workq dashboard remove` takes it out. It runs the workq that installed it, so that does not have to be on your path.
+- **More ways to see a look:** the switch in the dashboard now offers each layout that fits the look on screen, out of board, cards, bars, checklist and table, and plain. Click a name to choose it. Your choice is kept for each look.
+- **Sprint delivery:** Leads can preview a closed sprint's delivery with `workq sprint deliver`.
+  Add `--yes` to wait for checks, merge, verify the tested files and sync the next open sprint.
+
+Claim format: unchanged.
+
 ## 0.5.7
 
 Released on 2027-01-01. You see at a glance how the project stands, in the terminal and beside your conversation in Claude Code, and work that somebody left behind no longer blocks the rest.
