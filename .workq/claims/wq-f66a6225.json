@@ -1,6 +1,6 @@
 {
   "task": "wq-f66a6225",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Checks"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-f66a6225/at-aff0732e",
   "expires_at": "2027-01-01T07:47:49Z",
   "deadline": "2027-01-01T10:47:49Z",
-  "pr": null,
+  "pr": 211,
   "reason": null,
   "target": "sprint/toward-0.6.0",
   "worker_version": "0.5.0+abea844",
