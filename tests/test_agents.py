@@ -161,6 +161,20 @@ class AgentTest(unittest.TestCase):
         self.assertEqual((outcome.ended, outcome.status), ("interrupted", 0))
         self.assertIn("asked", self.log.read_text())
 
+    def test_each_process_is_asked_to_end_only_once(self):
+        # 10 leads the group, 11 is in it, and 12 has left it. 13 is not the command's.
+        table = {10: (1, 10), 11: (10, 10), 12: (11, 12), 13: (1, 13)}
+        family, asked = agents._Session("at-1"), []
+        family.group = 10
+        with mock.patch.object(agents, "_processes", return_value=table), \
+                mock.patch.object(family, "_marked", return_value=False), \
+                mock.patch.object(agents.os, "killpg", create=True,
+                                  side_effect=lambda group, _: asked.append(("group", group))), \
+                mock.patch.object(agents.os, "kill",
+                                  side_effect=lambda pid, _: asked.append(("process", pid))):
+            family.ask()
+        self.assertEqual(asked, [("group", 10), ("process", 12)])
+
 
 if __name__ == "__main__":
     unittest.main()
