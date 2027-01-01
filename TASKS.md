@@ -17,13 +17,13 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Not part of this: the records on `work-queue`, and letters of any language, which stay readable.
   Done when: every `--json` output writes such characters as JSON escapes, such as `\u202e`, in one shared function that all commands use. A program that reads the JSON gets exactly the same text as before, and a test shows that. <!-- workq:wq-d24e65d4 -->
 
-- [ ] (plain-ideas) Let `workq propose` take an idea in plain words.
+- [x] (plain-ideas) Let `workq propose` take an idea in plain words.
   Why: it refuses a file without checkboxes, so somebody who only wants to say what they miss has to write a finished task, or open the issue by hand. On 2027-01-01 an operator's agent kept adding boxes to its proposals although the operator asked it not to, and the operator rewrote one by hand.
   Not part of this: turning an idea into tasks. The lead does that.
-  Done when:
-  - [ ] A file without any box is proposed as an idea: its first line becomes the issue's title and the text stays as written. Running the command again reuses the issue, as it does now. An empty file is an error. A file with boxes is checked and proposed as before.
-  - [ ] `workq propose` lists ideas beside the other proposals and says which is which. With `--show N` the text of an idea is printed safely, and `workq publish` refuses it with a message that says it has no task yet.
-  - [ ] `workq propose --help` and CONTRIBUTING.md say that an idea in plain words is enough.
+  Done when: <!-- workq:wq-9493fb9c -->
+  - [x] A file without any box is proposed as an idea: its first line becomes the issue's title and the text stays as written. Running the command again reuses the issue, as it does now. An empty file is an error. A file with boxes is checked and proposed as before.
+  - [x] `workq propose` lists ideas beside the other proposals and says which is which. With `--show N` the text of an idea is printed safely, and `workq publish` refuses it with a message that says it has no task yet.
+  - [x] `workq propose --help` and CONTRIBUTING.md say that an idea in plain words is enough.
 
 
 ## Project

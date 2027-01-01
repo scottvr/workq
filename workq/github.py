@@ -534,8 +534,10 @@ class Issues:
 
     def list_closed(self, search):
         """Return closed issues matching the GitHub search `search`."""
+        # GitHub search can omit HTML comments, so inspect bodies for ideas.
+        query = ["--search", search] if search else []
         output = _run("gh", "issue", "list", "--repo", self._url(), "--state", "closed",
-                      "--search", search, "--limit", str(_LIMIT), "--json", "number,title")
+                      *query, "--limit", str(_LIMIT), "--json", "number,title,body")
         try:
             items = json.loads(output)
             if not isinstance(items, list):
@@ -549,7 +551,10 @@ class Issues:
                 number, title = item["number"], item["title"]
                 if not isinstance(number, int) or not isinstance(title, str):
                     raise TypeError("issue number or title is wrong")
-                found.append(Issue(number, title, "", ""))
+                body = item.get("body") or ""
+                if not isinstance(body, str):
+                    raise TypeError("issue body is wrong")
+                found.append(Issue(number, title, body, ""))
             return found
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             raise GitHubError(f"cannot read the output of gh issue list: {error!r}") from error

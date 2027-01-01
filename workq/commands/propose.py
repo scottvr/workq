@@ -1,4 +1,4 @@
-"""`workq propose`: suggest tasks in a GitHub issue without publishing them."""
+"""`workq propose`: suggest an idea or tasks in a GitHub issue."""
 import argparse
 import sys
 
@@ -8,17 +8,19 @@ from workq.commands import reporting_errors
 
 def register(subparsers):
     parser = subparsers.add_parser(
-        "propose", help="suggest tasks in a GitHub issue, or list and show proposals",
-        description="With FILE, or - for standard input, check the unchecked boxes as `workq "
-                    "publish` does and open one GitHub issue that holds them. It never changes "
+        "propose", help="suggest an idea or tasks in a GitHub issue, or list and show proposals",
+        description="An idea in plain words is enough. Give FILE, or - for standard input. "
+                    "Without boxes, the first line becomes the issue title. With boxes, "
+                    "check them as `workq publish` does and open one issue for the tasks. "
+                    "It never changes "
                     "TASKS.md, and running it again reuses the issue instead of opening a second. "
                     "Without FILE, list open proposals with their authors and whether they may "
-                    "write to the repo. With --show N, print the boxes of issue N safely so they "
-                    "can be edited or passed to `workq publish -`.")
+                    "write to the repo. With --show N, print the proposal text safely. "
+                    "Task proposals can be passed to `workq publish -`.")
     parser.add_argument("file", nargs="?", metavar="FILE",
-                        help="a Markdown file of tasks, or - for stdin")
+                        help="an idea or Markdown tasks, or - for stdin")
     parser.add_argument("--show", type=_number, metavar="N",
-                        help="print the boxes of proposal issue N")
+                        help="print the text of proposal issue N")
     parser.set_defaults(run=run)
     parser.workq_mutates = True
     parser.workq_glance = []
@@ -42,7 +44,7 @@ def run(args):
         issue, may_write = proposing.proposal_issue(".", args.show)
         print(f"proposal #{issue.number} by {proposing.safe_line(issue.author)} "
               f"({proposing.access_label(may_write)})", file=sys.stderr)
-        text = proposing.safe_body(issue.body)
+        text = proposing.safe_body(proposing.proposal_text(issue))
         sys.stdout.write(text)
         if not text.endswith("\n"):
             sys.stdout.write("\n")
@@ -54,7 +56,7 @@ def run(args):
             return 0
         for item in proposals:
             print(f"#{item.number}  {item.author} ({proposing.access_label(item.may_write)})  "
-                  f"{item.title}")
+                  f"{item.kind}  {item.title}")
         return 0
     result = proposing.propose(".", args.file)
     if result.closed:
@@ -65,6 +67,8 @@ def run(args):
                   "so it was left alone")
         else:
             print(f"proposal already open as issue #{result.number}")
+    elif not result.count:
+        print(f"proposed idea as issue #{result.number}")
     else:
         print(f"proposed {result.count} task(s) as issue #{result.number}")
     return 0

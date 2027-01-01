@@ -138,6 +138,44 @@ class ProposeTest(test_choosing.ChoosingTest):
         self.assertIn("already open", out)
         self.assertEqual(len(self.issues()), 1)
 
+    def test_plain_idea_keeps_its_title_and_text_and_reuses_the_issue(self):
+        idea = "Show waiting tasks\n\n  Keep this indentation.\n"
+        path = self.input(idea)
+        code, out, err = self.propose(path)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("proposed idea", out)
+        [issue] = self.issues()
+        self.assertEqual(issue["title"], "Show waiting tasks")
+        self.assertTrue(issue["body"].startswith(idea))
+        self.assertIn("already open", self.propose("-", stdin=idea)[1])
+        issue["state"] = "closed"
+        self.save(issues=[issue])
+        self.assertIn("closed", self.propose(path)[1])
+        self.assertEqual(len(self.issues()), 1)
+
+    def test_list_show_and_publish_an_idea(self):
+        self.propose("-", stdin="More detail\n\nShow the reason.\n")
+        self.propose("-", stdin=NEW)
+        issues = self.issues()
+        issues[0]["body"] = issues[0]["body"].replace("reason", "reason\x1b[31m")
+        self.save(issues=issues)
+        code, out, err = self.propose()
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("idea  More detail", out)
+        self.assertIn("tasks  [workq-proposal", out)
+        code, out, err = self.propose("--show", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(out, "More detail\n\nShow the reason [31m.\n")
+        code, out, err = self.workq("publish", self.input(out), "--dry-run")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("no task yet", err)
+
+    def test_empty_input_is_rejected(self):
+        code, out, err = self.propose(self.input(""))
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("empty", err)
+        self.assertEqual(self.issues(), [])
+
     def test_boxes_from_stdin_are_proposed(self):
         code, out, err = self.propose("-", stdin=NEW)
         self.assertEqual((code, err), (0, ""))
