@@ -4,10 +4,11 @@ The rules are under "Handing a task over" in `docs/CLAIMS.md`. The pull request 
 next attempt has opened its own, which `workq submit` then closes. The record is changed last, in
 one commit with the hold, so after a failure the whole thing can be run again.
 """
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 
-from workq import holds
-from workq.claims import ClaimsError, Handover, LostRace
+from workq import holds, settings
+from workq.claims import TIME_FORMAT, Claim, ClaimsError, Handover, LostRace
 from workq.rejecting import owner
 
 
@@ -24,6 +25,9 @@ def hand_over(queue, pulls, number, reason, *, by, worker=None, note=lambda mess
     snapshot = queue.load()
     done = next((claim for claim in snapshot.claims.values()
                  if claim.continues is not None and claim.continues.pr == number), None)
+    if done is not None and done.continues.taken_over:
+        raise CannotHandOver(f"{done.continues.by} took over PR {number}, so there is nothing to "
+                             f"hand over; {done.task} is {done.state}. Nothing was changed")
     if done is not None:
         note(f"PR {number} was already handed over, by {done.continues.by}; nothing was changed")
         return done
@@ -82,6 +86,49 @@ def _comment(task, reason, worker):
             f"this pull request{held}. It stays open until the next one is open.")
 
 
+def offers(queue, claims, pulls, now):
+    """Return the Offers among `claims`, by task ID.
+
+    A task is on offer when a request for changes to its open pull request has not been answered for
+    the hours in the repo's settings, counted from the request or from the latest commit on the
+    branch, whichever is later.
+    """
+    asked = [claim for claim in claims if claim.state == "submitted"
+             and claim.revise is not None and not claim.revise.answered]
+    hours = settings.read_takeover(queue) if asked else None
+    if hours is None:
+        return {}
+    tips = queue.results(asked)
+    times = queue.commit_times(list(tips.values()))
+    found = {}
+    for claim in asked:
+        pushed = times.get(tips.get(claim.attempt))
+        start = max(filter(None, [claim.revise.requested_at, pushed]))
+        since = start + timedelta(hours=hours)
+        if since <= now and any(number == claim.pr for number, _ in pulls.all_open(claim.task)):
+            found[claim.task] = Offer(claim, since, hours)
+    return found
+
+
+@dataclass(frozen=True)
+class Offer:
+    """A submitted task that another worker may take over."""
+
+    claim: Claim
+    since: datetime
+    hours: int
+
+    def note(self):
+        return (f"on offer since {self.since.strftime(TIME_FORMAT)}: `workq claim "
+                f"{self.claim.task}` takes it over")
+
+    def handover(self, worker):
+        """Return what the record of the attempt by `worker` continues."""
+        reason = f"the request for changes was not answered for {self.hours} hours"
+        return Handover(self.claim.attempt, self.claim.worker, self.claim.pr, reason, worker,
+                        self.claim.revise.reason, taken_over=True)
+
+
 def describe(queue, claim):
     """Say what an attempt that continues another one has to know, or return None."""
     handover = claim.continues
@@ -94,7 +141,8 @@ def describe(queue, claim):
         work = ("`workq start` merges its work into yours. Steps that are already checked were "
                 "checked by somebody else: check each before you rely on it.")
     text = (f"This task continues PR #{handover.pr}, by {handover.worker} ({handover.attempt}), "
-            f"which {handover.by} handed over: {handover.reason}\n{work}")
+            f"which {handover.by} {'took over' if handover.taken_over else 'handed over'}: "
+            f"{handover.reason}\n{work}")
     if handover.changes:
         text += f"\nThe request for changes that is still open:\n\n{handover.changes}"
     return text

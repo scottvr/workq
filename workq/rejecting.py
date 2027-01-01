@@ -22,13 +22,16 @@ def reject(queue, pulls, number, reason, *, pause=False, note=lambda message: No
     `note` is told what was already done.
     """
     pull = pulls.get(number)
-    claim = owner(queue.load(), pull)
+    snapshot = queue.load()
     state = "paused" if pause else "released"
-    if claim.handed_over and claim.continues.pr == number and pull.state != "merged":
-        # Nobody has claimed it since, so the handover can still be taken back.
+    claim = next((claim for claim in snapshot.claims.values() if claim.state == "released"
+                  and claim.continues is not None and claim.continues.pr == number), None)
+    if claim is not None and pull.state != "merged":
+        # The task is free and this work is still to be continued, whoever had it last.
         _close(pulls, pull, _comment(claim, reason, pause), note)
         return retrying(lambda: queue.withdraw_handover(claim.task, claim.attempt, number,
                                                         reason, pause=pause))
+    claim = owner(snapshot, pull)
     if claim.state in ("paused", "released"):
         return _settled(claim, pull, state, note)
     if claim.state == "claimed":

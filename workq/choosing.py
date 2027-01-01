@@ -2,10 +2,11 @@
 import secrets
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
 from workq.claims import (DEFAULT_DEADLINE, DEFAULT_LEASE, TIME_FORMAT, ClaimsError,
                           DeadlinePassed, LostRace, NotAvailable, NotOwner, Queue)
-from workq import floors, holds
+from workq import floors, handing_over, holds, settings
 from workq.completed import COMPLETED
 from workq.github import GitHubError, PullRequests
 from workq.needs import check_needs
@@ -33,6 +34,7 @@ class Survey:
     holds: dict = field(default_factory=dict)  # by line of the box, the hold that covers it
     active_holds: list = field(default_factory=list)  # every hold that has not expired
     too_old: set[int] = field(default_factory=set)  # lines of the boxes that need a newer workq
+    offered: dict = field(default_factory=dict)  # by line of the box, the Offer to take it over
 
 
 def survey(queue, snapshot, pulls, now=None):
@@ -106,6 +108,7 @@ def survey(queue, snapshot, pulls, now=None):
             result.eligible = [task for task in result.eligible if task not in new]
             result.refused += [(task, reason) for task in new]
             result.refused.sort(key=lambda refusal: refusal[0].line)
+    _find_offers(result, queue, pulls, now)
     for task in tasks:
         if task.checked:
             continue
@@ -114,6 +117,30 @@ def survey(queue, snapshot, pulls, now=None):
         if hold is not None:
             result.holds[task.line] = hold
     return result
+
+
+def _find_offers(found, queue, pulls, now):
+    """Note which refused tasks another worker may take over, and say so in their reasons."""
+    claims = {line: claim for line, claim in found.records.items()
+              if line not in found.unclear and claim.target in (None, found.target)}
+    try:
+        offers = handing_over.offers(queue, claims.values(), pulls,
+                                     now or datetime.now(timezone.utc))
+    except GitHubError:
+        return  # nobody can tell that the pull request is still open
+    found.offered = {line: offers[claim.task] for line, claim in claims.items()
+                     if claim.task in offers}
+    found.refused = [(task, f"{reason}; {found.offered[task.line].note()}"
+                      if task.line in found.offered else reason)
+                     for task, reason in found.refused]
+
+
+def _apply_offers(found, worker):
+    """Move the tasks on offer to `found.eligible`, except those of `worker` itself."""
+    offered = [task for task, _ in found.refused
+               if (offer := found.offered.get(task.line)) and offer.claim.worker != worker]
+    found.eligible = sorted(found.eligible + offered, key=lambda task: task.line)
+    found.refused = [(task, reason) for task, reason in found.refused if task not in offered]
 
 
 def claim_task(repo, worker, *, task=None, lease=DEFAULT_LEASE, deadline=DEFAULT_DEADLINE,
@@ -159,6 +186,8 @@ def claim_task(repo, worker, *, task=None, lease=DEFAULT_LEASE, deadline=DEFAULT
             on_held(resumed, renewed)
             return None, resumed
         found = survey(queue, snapshot, PullRequests(repo), now)
+        if found.offered and (task is not None or settings.read_take_over()):
+            _apply_offers(found, worker)
         _apply_floors(found, worker_version)
         _apply_holds(found, worker)
         if task is None:
@@ -206,12 +235,14 @@ def claim_task(repo, worker, *, task=None, lease=DEFAULT_LEASE, deadline=DEFAULT
             chosen_id = record.task if record else None
         hold = found.holds.get(chosen.line)
         change = (lambda configuration: holds.remove_hold(configuration, hold)) if hold else None
+        offer = found.offered.get(chosen.line)
         try:
             # The survey found no open pull request for a task whose claim has expired.
             return found, queue.claim(snapshot, chosen.heading, chosen.text, found.base, worker,
                                       task=chosen.id, target=found.target, lease=lease,
                                       deadline=deadline, take_expired=True, now=now,
-                                      change_config=change, worker_version=worker_version)
+                                      change_config=change, worker_version=worker_version,
+                                      takeover=offer.handover(worker) if offer else None)
         except LostRace as error:
             error.task = chosen.text
             error.task_id = chosen_id

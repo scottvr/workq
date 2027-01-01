@@ -21,6 +21,8 @@ args = sys.argv[1:]
 if args[:2] == ["api", "user"]:
     print(json.dumps({{"login": "carol"}}) if "--jq" not in args else "carol")
     sys.exit()
+if args[0] == "api":
+    sys.exit()  # no comments or reviews
 pulls = json.loads((here / "gh.json").read_text())
 options = dict(zip(args[2::2], args[3::2]))
 def save():
@@ -58,7 +60,9 @@ WHY = "Its worker is away."
 ASKED = "Shorten the title.\n\nAnd test it."
 
 
-class HandingOverTest(test_choosing.ChoosingTest):
+class HandingOver(test_choosing.ChoosingTest):
+    """A submitted task, and what to do with it. The tests are in the classes below."""
+
     def setUp(self):
         super().setUp()
         link_program(self.bin / "gh", FAKE_GH)
@@ -104,6 +108,8 @@ class HandingOverTest(test_choosing.ChoosingTest):
         finally:
             self.repo = repo
 
+
+class HandingOverTest(HandingOver):
     def test_the_task_is_freed_and_held_and_the_pull_request_stays_open(self):
         self.submitted()
         code, out, err = self.handover("--for", "alice")

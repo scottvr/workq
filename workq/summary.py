@@ -271,6 +271,12 @@ def _attempts(versions, now):
         if claim.pr is not None:
             attempt.pr = claim.pr
         attempt.latest = claim
+    # An attempt that was taken over was given up by its worker, whatever its record last said.
+    for _, claim in versions:
+        if claim is not None and claim.continues is not None and claim.continues.taken_over:
+            taken = by_id.get(claim.continues.attempt)
+            if taken is not None and taken.latest.state == "submitted":
+                taken.released = True
     for index, attempt in enumerate(order):
         final = attempt.latest
         submitted = attempt.submitted_at is not None
