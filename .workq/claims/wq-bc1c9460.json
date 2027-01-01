@@ -1,6 +1,6 @@
 {
   "task": "wq-bc1c9460",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Commands"
   ],
@@ -11,9 +11,9 @@
   "branch": "workq/wq-bc1c9460/at-5df77b89",
   "expires_at": "2027-01-01T18:19:48Z",
   "deadline": "2027-01-01T21:19:48Z",
-  "pr": null,
+  "pr": 254,
   "reason": null,
   "target": "sprint/toward-0.5.7",
-  "worker_version": "0.5.5+ebc45f9",
+  "worker_version": "0.5.6+3605a7e",
   "version_attempt": "at-5df77b89"
 }
