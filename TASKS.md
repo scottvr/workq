@@ -74,11 +74,11 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Why: after `workq sprint close`, a lead merges the pull request by hand, checks that the default branch has what was tested, runs `workq sprint sync` and merges that too. Each step can be forgotten.
   Done when: `workq sprint deliver` shows what it will merge and into which branch, and without `--yes` does no more. With `--yes` it waits for the checks, merges with a merge commit, checks that the default branch has exactly the tested files, and brings it back into the open sprint. It can be run again after a failure. Only leads can run it. `docs/LEAD.md` describes it. <!-- workq:wq-cc4b42f0 -->
 
-- [ ] (release-script) Release workq with one command.
+- [x] (release-script) Release workq with one command.
   Needs: sprint-deliver
   Why: only the lead's private scripts know all the steps.
   Not part of this: releases of other projects, which have their own ways.
-  Done when:
+  Done when: <!-- workq:wq-72eef9d1 -->
   - [x] `python3 scripts/release.py VERSION` shows where the release stands and the next step, and changes nothing.
   - [x] With `--prepare` it makes the pull request with the changelog and the version. With `--publish`, after the sprint is delivered, it tags the tested commit and makes the GitHub release with the entry of the changelog, with links that work there.
   - [x] It refuses if the tests did not pass on that very commit, and can be run again after a failure.
