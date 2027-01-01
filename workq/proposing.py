@@ -6,11 +6,15 @@ from dataclasses import dataclass
 from workq import publishing, templates
 from workq.claims import ClaimsError, Queue
 from workq.completed import COMPLETED
-from workq.github import GitHubError, Issues
+from workq.github import GitHubError, Issues, TooManyIssues
 from workq.tasks import parse_tasks, shorten
 
 MARKER = re.compile(r"^\[workq-proposal ([0-9a-f]{12})\] ")
-IDEA = re.compile(r"\n\n<!-- workq-idea ([0-9a-f]{12}) -->\s*\Z")
+# An edit on GitHub can give an issue's text other line endings.
+IDEA = re.compile(r"(?:\r\n|\r|\n){2}<!-- workq-idea ([0-9a-f]{12}) -->\s*\Z")
+_HEADING = re.compile(r"^#{1,6}(?:\s+|$)")
+_TITLE_LIMIT = 256  # what GitHub takes
+_SEARCH_LIMIT = 200  # room for `in:title` in the 256 characters of a GitHub search
 _UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
 
 
@@ -47,7 +51,8 @@ def propose(repo, source):
         title = marker + shorten(incoming[0].task.text, 60)
         body = text
     else:
-        title = text.removeprefix("\ufeff").splitlines()[0].strip()
+        line = text.removeprefix("\ufeff").splitlines()[0].strip()
+        title = shorten(_HEADING.sub("", line), _TITLE_LIMIT)
         if not title:
             raise ProposeError("the first line of an idea must give its title")
         body = f"{text}\n\n<!-- workq-idea {digest} -->"
@@ -68,8 +73,10 @@ def propose(repo, source):
         return Proposed(existing.number, already=True, edited=not same_text(proposal_text(existing), text),
                         count=len(incoming))
     try:
-        search = f"workq-proposal {digest} in:title" if incoming else None
-        closed_issues = issues.list_closed(search)
+        closed_issues = issues.list_closed(
+            f"workq-proposal {digest} in:title" if incoming else _title_search(title))
+    except TooManyIssues:
+        closed_issues = []  # looking for a closed copy is a courtesy, and must not stop an idea
     except GitHubError as error:
         raise _translate(error) from error
     closed = next((issue for issue in closed_issues if matches(issue)), None)
@@ -81,6 +88,21 @@ def propose(repo, source):
     except GitHubError as error:
         raise _translate(error) from error
     return Proposed(number, already=False, edited=False, count=len(incoming))
+
+
+def _title_search(title):
+    """A GitHub search for the issues whose titles have the words of `title`, or None."""
+    words = re.findall(r"\w+", title)
+    if title.endswith("..."):
+        words = words[:-1]  # shortening can cut the last word in two
+    query = ""
+    for word in words:
+        # In capitals, AND, OR and NOT would be read as operators.
+        longer = f"{query}{word.lower()} "
+        if len(longer) > _SEARCH_LIMIT:
+            break
+        query = longer
+    return f"{query}in:title" if query else None
 
 
 def proposal_text(issue):

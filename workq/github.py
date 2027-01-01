@@ -19,6 +19,10 @@ class GitHubError(Exception):
     """GitHub could not be asked, or refused."""
 
 
+class TooManyIssues(GitHubError):
+    """There are more issues than one listing returns."""
+
+
 class NotOffered(GitHubError):
     """The plan of the repo does not have what was asked for, such as branch protection."""
 
@@ -533,7 +537,7 @@ class Issues:
             raise GitHubError(f"cannot read the output of gh issue list: {error!r}") from error
 
     def list_closed(self, search):
-        """Return closed issues matching the GitHub search `search`."""
+        """Return closed issues matching the GitHub search `search`, or all of them if it is None."""
         # GitHub search can omit HTML comments, so inspect bodies for ideas.
         query = ["--search", search] if search else []
         output = _run("gh", "issue", "list", "--repo", self._url(), "--state", "closed",
@@ -543,7 +547,7 @@ class Issues:
             if not isinstance(items, list):
                 raise TypeError("issues is not a list")
             if len(items) >= _LIMIT:
-                raise GitHubError("there are too many closed issues to check them all")
+                raise TooManyIssues("there are too many closed issues to check them all")
             found = []
             for item in items:
                 if not isinstance(item, dict):

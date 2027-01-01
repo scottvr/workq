@@ -10,12 +10,13 @@ def register(subparsers):
     parser = subparsers.add_parser(
         "propose", help="suggest an idea or tasks in a GitHub issue, or list and show proposals",
         description="An idea in plain words is enough. Give FILE, or - for standard input. "
-                    "Without boxes, the first line becomes the issue title. With boxes, "
+                    "Without boxes, the first line becomes the issue title, without the # of "
+                    "a heading, and is shortened if it is very long. With boxes, "
                     "check them as `workq publish` does and open one issue for the tasks. "
                     "It never changes "
                     "TASKS.md, and running it again reuses the issue instead of opening a second. "
-                    "Without FILE, list open proposals with their authors and whether they may "
-                    "write to the repo. With --show N, print the proposal text safely. "
+                    "Without FILE, list open proposals with their authors and whether they have "
+                    "write access to the repo. With --show N, print the proposal text safely. "
                     "Task proposals can be passed to `workq publish -`.")
     parser.add_argument("file", nargs="?", metavar="FILE",
                         help="an idea or Markdown tasks, or - for stdin")
