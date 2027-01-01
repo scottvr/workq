@@ -426,7 +426,7 @@ class RevisingTest(test_submitting.SubmittingTest):
         self.assertEqual(saved["revise"]["future"], {"kept": [1, 2]})
         self.assertTrue(saved["revise"]["answered"])
 
-    def test_old_records_load_and_new_field_round_trips(self):
+    def test_a_record_has_a_request_only_once_changes_are_requested(self):
         claim = self.start_submitted()
         old = json.loads(claim.to_json())
         old.pop("revise", None)

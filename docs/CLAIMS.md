@@ -26,18 +26,18 @@ The exact format and rules for claims, for anyone writing a worker or acting as 
 }
 ```
 
-Write it as JSON with two-space indentation, the fields in this order, and a final newline.
+Write it as JSON with two-space indentation, the fields in this order, and a final newline. Every record has all of these fields, with `null` for a `pr` or `reason` that there is none of. Only `revise`, described below, is there in some records and not in others.
 
 - **task**: `wq-` and 8 random hex digits. Kept for the life of the task. In `TASKS.md` it appears as `<!-- workq:wq-3f9a1c2e -->`, normally at the end of the task's own text. It counts anywhere in the task outside code and outside its [steps](#tasks-and-steps).
 - **heading**, **text**, **base**: the locator. `heading` is the list of headings above the box, outermost first, leaving out level-1 (`#`) headings. `text` is the whole list item, including any indented paragraphs and plain bullets beneath it, without its box or ID comment, with each run of whitespace, including line breaks, as one space. [Steps](#tasks-and-steps) are part of it, each where it stands, with its bullet or number and its box always written `[ ]`, even when it is checked.
 - **attempt**: `at-` and 8 random hex digits, new for every claim. The result branch is `workq/<task>/<attempt>`.
 - **expires_at**: when the lease runs out unless renewed, in UTC. It shows that the worker is alive. The default lease is 60 minutes. Never later than `deadline`.
-- **deadline**: when the attempt can no longer renew, in UTC. It limits a worker that is alive but not finishing. Set once, when the task is claimed, by default 4 hours later. Records written before this field existed lack it. They have no deadline, and none is added until the task is claimed again.
+- **deadline**: when the attempt can no longer renew, in UTC. It limits a worker that is alive but not finishing. Set once, when the task is claimed, by default 4 hours later.
 - **pr**: the pull request number once submitted.
 - **reason**: why a task was paused or released.
-- **target**: the branch the task was read from, `base` belongs to, and the pull request goes to. Set once, when the task is claimed. Records written before this field existed lack it. Their target is the default branch, and none is added until the task is claimed again.
-- **worker_version**, **version_attempt**: the output of `workq --version` when a worker changes its own claim, and the attempt that version belongs to. A maintainer changing a record leaves them alone. Records written before these fields existed lack them; a version whose `version_attempt` is a different attempt counts as unknown, as does text that is not a version label. "Behind main" is only as fresh as the last `git fetch` or `git pull` in the clone, because workq's own fetches do not move `origin/main` (or `origin/HEAD`).
-- **revise**: the latest request for changes to a submitted attempt, if there is one. It is an object with `id` (`rv-` and 8 random hex digits), `reason`, `requested_at` in UTC, and `answered`, which becomes true when `workq submit --answers ID` names the request. A request arriving while one is pending puts its text below the pending text with a new `id`; asking the same reason again while it is pending changes nothing. Records without such a request lack this field. The claim format gained this optional field; records from earlier versions stay valid, and earlier versions keep the field when they change a record. Fields added inside `revise` by a newer version are kept too.
+- **target**: the branch the task was read from, `base` belongs to, and the pull request goes to. Set once, when the task is claimed.
+- **worker_version**, **version_attempt**: the output of `workq --version` when a worker changes its own claim, and the attempt that version belongs to. A maintainer changing a record leaves them alone. A worker without workq writes `0.0.0+unknown` and its attempt. A version whose `version_attempt` is a different attempt counts as unknown, as does text that is not a version label. "Behind main" is only as fresh as the last `git fetch` or `git pull` in the clone, because workq's own fetches do not move `origin/main` (or `origin/HEAD`).
+- **revise**: the latest request for changes to a submitted attempt, if there is one. It is an object with `id` (`rv-` and 8 random hex digits), `reason`, `requested_at` in UTC, and `answered`, which becomes true when `workq submit --answers ID` names the request. A request arriving while one is pending puts its text below the pending text with a new `id`; asking the same reason again while it is pending changes nothing. Leave it out until changes are requested: its absence is what says that there is no request, so never put in a stand-in. A version of workq that does not know the field keeps it when it changes a record, and fields added inside `revise` by a newer version are kept too.
 
 A record may have fields that are not listed here, written by a newer version. Keep them, after the listed ones, whenever you change the record.
 
@@ -138,7 +138,7 @@ Without this line, every version may take the task. **Versions of workq from bef
 - **A line that cannot be read** stops claims of its task until it is fixed, and of no other task. `workq publish` and `workq propose` refuse such a line, and one on the line of a box, where it would be ignored.
 - The line is part of the task's `text`, so changing it changes the task.
 
-`workq status` and `workq show` name the minimum. They, `workq review` and `workq merge` warn if the claim's `worker_version` is older, missing, or left by another attempt. That is only a warning: the result can still be merged.
+`workq status` and `workq show` name the minimum. They, `workq review` and `workq merge` warn if the claim's `worker_version` is older, unknown, or left by another attempt. That is only a warning: the result can still be merged.
 
 ## Holds
 

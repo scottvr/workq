@@ -114,10 +114,10 @@ class Claim:
     attempt: str
     branch: str
     expires_at: datetime
-    deadline: datetime | None = None  # None in records written before there were deadlines
+    deadline: datetime | None = None  # every new claim has one
     pr: int | None = None
     reason: str | None = None
-    target: str | None = None  # None in records written before there were targets
+    target: str | None = None  # every new claim has one
     worker_version: str | None = None  # the workq version reported by the worker
     version_attempt: str | None = None  # the attempt that version belongs to
     revise: Revision | None = None  # the latest request for changes, if any
@@ -145,7 +145,9 @@ class Claim:
     def from_json(cls, text):
         """Parse a record, raising ValueError if it does not follow the documented format.
 
-        `deadline` and `target` may be missing. Fields this version does not know are kept in `unknown`.
+        A record that lacks a field in `_ADDED` is still read, so that a queue with an incomplete
+        record keeps working. Only `revise` is meant to be left out. Fields
+        this version does not know are kept in `unknown`.
         """
         data = json.loads(text)
         required = [name for name in _FIELDS if name not in _ADDED]
@@ -192,7 +194,7 @@ class Claim:
 
 
 _FIELDS = tuple(field.name for field in fields(Claim) if field.name != "unknown")
-_ADDED = ("deadline", "target", "worker_version", "version_attempt", "revise")  # older records lack
+_ADDED = ("deadline", "target", "worker_version", "version_attempt", "revise")  # may be None
 
 
 @dataclass(frozen=True)

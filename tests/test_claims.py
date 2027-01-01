@@ -96,7 +96,7 @@ class RecordDataTest(unittest.TestCase):
                                now=LATER)
         self.assertEqual(json.loads(new.to_json())["target"], "main")
 
-    def test_a_record_without_a_target_loads_and_gains_none(self):
+    def test_an_incomplete_record_without_a_target_still_loads(self):
         record = make_claim()
         claim = Claim.from_json(record.to_json())
         self.assertIsNone(claim.target)
@@ -104,7 +104,7 @@ class RecordDataTest(unittest.TestCase):
                           now=NOW + timedelta(minutes=5))
         self.assertNotIn("target", json.loads(renewed.to_json()))
 
-    def test_a_record_without_a_deadline_loads_and_has_no_limit(self):
+    def test_an_incomplete_record_without_a_deadline_still_loads(self):
         record = json.loads(make_claim().to_json())
         del record["deadline"]
         claim = Claim.from_json(json.dumps(record))

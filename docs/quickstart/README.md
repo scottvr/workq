@@ -59,7 +59,7 @@ If the files went straight to your default branch, run `git pull` to get them.
 
 The protection applies to you too, so from now on you change the default branch through pull requests that you merge yourself. It does not control who may merge. Raise the number of required approvals on GitHub if your contributors should not merge their own work.
 
-GitHub may not offer branch protection for a private repo on a free plan. `workq init` says so and does the rest. workq works without it, but then nothing stops a mistaken push to either branch. If you upgrade the plan or make the repo public later, run it again.
+GitHub might not offer branch protection for a private repo on a free plan. `workq init` says so and does the rest. workq works without it, but then nothing stops a mistaken push to either branch. If you upgrade the plan or make the repo public later, run it again.
 
 ### Settings
 
