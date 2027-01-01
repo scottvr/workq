@@ -1,13 +1,17 @@
 """`workq worker --once`, with stand-in agents."""
 import os
+import signal
 import sys
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
 from tests import test_choosing
-from workq import starting, working
+from workq import agents, looping, starting, working
+from workq.claims import GitError, Revision
+from workq.commands import claim as claim_command
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -39,6 +43,16 @@ elif mode == "lose":
     snapshot = queue.load()
     old = snapshot.claims[task]
     queue.claim(snapshot, old.heading, old.text, old.base, "bob", task=task, target=old.target)
+elif mode == "answer":
+    asked = re.search(r"^Change request: (\\S+)$", text, re.MULTILINE)
+    if asked:
+        queue.answer_revision(task, attempt, 5, revision_id=asked[1])
+    else:
+        queue.submit(task, attempt, 6)
+elif mode == "slow":
+    while not os.path.exists(sys.argv[2] + ".go"):
+        time.sleep(0.05)
+    queue.submit(task, attempt, 5)
 elif mode == "waits-for-a-save":
     while True:
         queue = Queue(".")
@@ -51,7 +65,9 @@ elif mode == "waits-for-a-save":
 """
 
 
-class WorkerTest(test_choosing.ChoosingTest):
+class AgentRepo(test_choosing.ChoosingTest):
+    """A repo with a stand-in agent."""
+
     def setUp(self):
         super().setUp()
         (self.root / "agent.py").write_text(AGENT, encoding="utf-8")
@@ -84,6 +100,10 @@ class WorkerTest(test_choosing.ChoosingTest):
 
     def saved(self, claim, path="work.txt"):
         return self.queue.read_file(self.queue.fetch_branch(claim.branch, fresh=True), path)
+
+
+class WorkerTest(AgentRepo):
+    """`workq worker --once`."""
 
     def test_an_agent_that_finishes(self):
         code, out, err = self.work("finish")
@@ -148,7 +168,7 @@ class WorkerTest(test_choosing.ChoosingTest):
         self.assertFalse(self.prompt_file.exists())
 
     def test_what_is_missing_is_said_before_a_task_is_taken(self):
-        cases = [("is built so far", 2, ()), ("names no agent", 1, ("--once",))]
+        cases = [("names no agent", 1, ("--once",))]
         for message, status, options in cases:
             with self.subTest(message=message):
                 code, _, err = self.workq("worker", *options)
@@ -218,6 +238,147 @@ class WorkerTest(test_choosing.ChoosingTest):
         lock.unlink()
         self.assertTrue(saver.save())
         self.assertEqual(self.saved(claim), "half\n")
+
+
+class LoopTest(AgentRepo):
+    """`workq worker` without `--once`."""
+
+    def setUp(self):
+        super().setUp()
+        self.waits = []
+        patch = mock.patch.object(looping, "sleep", self.nothing_left)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def nothing_left(self, seconds):
+        """Stand in for the wait between two looks: note it, and stop the worker there."""
+        self.waits.append(seconds)
+        raise KeyboardInterrupt
+
+    def loop(self, mode):
+        self.agent(mode)
+        return self.workq("worker", "--worker", "w1")
+
+    def states(self):
+        return sorted(claim.state for claim in self.queue.load().claims.values())
+
+    def asked(self, reason="Do better."):
+        """A submitted claim of w1 with a change request on its open PR."""
+        claim = self.hold("One.", worker="w1", base=self.queue.fetch_branch("trunk"))
+        claim = self.write(claim, state="submitted", pr=5, revise=Revision(
+            id="rv-0000000a", reason=reason, requested_at=datetime.now(timezone.utc).replace(
+                microsecond=0), answered=False))
+        self.push(claim.branch, "work.txt", "first\n")
+        self.pulls((5, claim.branch, "open"))
+        return claim
+
+    def test_it_goes_on_to_the_next_task_and_looks_again_when_there_is_none(self):
+        self.tasks("- [ ] One.", "- [ ] Two.")
+        code, out, err = self.loop("finish")
+        self.assertEqual(code, 130, err)
+        self.assertEqual(self.states(), ["submitted", "submitted"])
+        self.assertEqual(len(out.splitlines()), 2)
+        self.assertEqual(self.waits, [looping.LOOK_EVERY])
+
+    def test_three_runs_in_a_row_without_a_submission_stop_it(self):
+        self.tasks(*(f"- [ ] Task {number}." for number in range(4)))
+        code, _, err = self.loop("fail")
+        self.assertEqual(code, 1, err)
+        self.assertEqual(self.states(), ["paused"] * 3)
+        self.assertEqual(err.count("without submitting"), 3)
+        self.assertIn("3 runs in a row", err)
+        self.assertEqual(self.waits, [])
+
+    def test_a_network_that_is_down_does_not_stop_it(self):
+        take, failures = claim_command.Look.take, [GitError("no network")] * 4
+
+        def flaky(look):
+            if failures:
+                raise failures.pop()
+            return take(look)
+
+        def wait(seconds):
+            self.waits.append(seconds)
+            if len(self.waits) > 4:
+                raise KeyboardInterrupt
+
+        with mock.patch.object(claim_command.Look, "take", flaky), \
+                mock.patch.object(looping, "sleep", wait):
+            code, _, err = self.loop("finish")
+        self.assertEqual(code, 130, err)
+        self.assertEqual(err.count("will try again: no network"), 4)
+        self.assertEqual(self.states(), ["submitted"])
+
+    def test_an_agent_that_cannot_be_started_stops_it(self):
+        self.tasks("- [ ] One.", "- [ ] Two.")
+        with mock.patch.object(working, "run_agent", side_effect=agents.AgentError("cannot")):
+            code, _, err = self.loop("finish")
+        self.assertEqual(code, 1, err)
+        self.assertEqual(self.states(), ["paused"])
+
+    def test_a_change_request_comes_before_a_new_task(self):
+        self.tasks("- [ ] One.", "- [ ] Two.")
+        claim = self.asked("Name it better.\nAnd test it.")
+        code, out, err = self.loop("answer")
+        self.assertEqual(code, 130, err)
+        first, second = out.splitlines()
+        self.assertIn(f"{claim.task}: answered rv-0000000a on PR 5", first)
+        self.assertIn("submitted as PR 6", second)
+        self.assertTrue(self.queue.load().claims[claim.task].revise.answered)
+
+    def test_the_change_request_is_in_the_prompt_and_stays_open_unless_the_agent_answers(self):
+        claim = self.asked("Name it better.\nAnd test it.")
+        self.tasks("- [ ] One.")
+        code, out, err = self.loop("fail")
+        self.assertEqual(code, 130, err)
+        self.assertIn("rv-0000000a on PR 5 is not answered", out)
+        self.assertEqual(len(out.splitlines()), 1)  # it is not tried a second time
+        after = self.queue.load().claims[claim.task]
+        self.assertEqual((after.state, after.revise.answered), ("submitted", False))
+        prompt = self.prompt_file.read_text(encoding="utf-8")
+        for part in ("> Name it better.\n> And test it.", "--answers rv-0000000a",
+                     "Never push to the default branch"):
+            self.assertIn(part, prompt)
+
+    def test_a_change_request_on_a_closed_pull_request_gets_no_run(self):
+        claim = self.asked()
+        self.pulls((5, claim.branch, "closed"))
+        code, out, err = self.loop("answer")
+        self.assertEqual((code, out), (130, ""), err)
+
+    def test_it_goes_on_with_the_claim_it_holds(self):
+        held = self.hold("One.", worker="w1", base=self.queue.fetch_branch("trunk"))
+        code, _, err = self.loop("finish")
+        self.assertEqual(code, 130, err)
+        self.assertEqual((self.claim().attempt, self.claim().state), (held.attempt, "submitted"))
+
+    def interrupted(self, mode, times):
+        """Run the loop, and press Ctrl-C `times` while the agent runs."""
+        def press(saver):
+            if not pressed:
+                pressed.append(True)
+                for _ in range(times):
+                    signal.raise_signal(signal.SIGINT)
+                    time.sleep(0.5)
+                Path(f"{self.prompt_file}.go").touch()
+
+        pressed = []
+        self.tasks("- [ ] One.", "- [ ] Two.")
+        with mock.patch.object(working.Saver, "__call__", press), \
+                mock.patch.object(working, "LOOK_EVERY", 0.2):
+            return self.loop(mode)
+
+    def test_ctrl_c_once_finishes_the_task_and_then_stops(self):
+        code, _, err = self.interrupted("slow", 1)
+        self.assertEqual(code, 0, err)
+        self.assertIn("stopping after this task", err)
+        self.assertEqual(self.states(), ["submitted"])
+
+    def test_ctrl_c_twice_stops_the_agent_and_pauses_the_claim(self):
+        code, _, err = self.interrupted("hang", 2)
+        self.assertEqual(code, 0, err)
+        claim = self.claim()
+        self.assertEqual((claim.state, claim.reason), ("paused", "its operator stopped the worker"))
 
 
 if __name__ == "__main__":
