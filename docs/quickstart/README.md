@@ -121,7 +121,7 @@ For each IRC chat that an agent may use, `workq settings` shows the command that
 
 ### Say how workq may run an agent for you
 
-A table `[worker]` in the operator's file, `~/.config/workq/settings.toml`, names the agent that workq may run for you and how much it may do. `workq worker --once`, run in your clone, does one task with it: it claims the task, runs your command in the task's checkout, saves the work while it runs, and pauses the claim if nothing was submitted. The agent has your rights on your machine. It does not apply `tasks_per_day` or `hours` yet.
+A table `[worker]` in the operator's file, `~/.config/workq/settings.toml`, names the agent that workq may run for you and how much it may do. `workq worker --once`, run in your clone, does one task with it: it claims the task, runs your command in the task's checkout, saves the work while it runs, and pauses the claim if nothing was submitted. The agent has your rights on your machine. It starts no more than `tasks_per_day` runs on one local day, counted for all your workers and repos on this machine, and none outside `hours`. A run that has begun may go on until `minutes_per_task`. `workq worker --status` shows today's runs, the limits and what runs now.
 
 ```toml
 [worker]

@@ -148,7 +148,7 @@ class WorkerTest(test_choosing.ChoosingTest):
         self.assertFalse(self.prompt_file.exists())
 
     def test_what_is_missing_is_said_before_a_task_is_taken(self):
-        cases = [("is built so far", 2, ()), ("names no agent", 1, ("--once",))]
+        cases = [("give --once or --status", 2, ()), ("names no agent", 1, ("--once",))]
         for message, status, options in cases:
             with self.subTest(message=message):
                 code, _, err = self.workq("worker", *options)
@@ -196,6 +196,25 @@ class WorkerTest(test_choosing.ChoosingTest):
             working.Saver(folder, claim, 3600, note=self.fail)()
         self.assertGreater(self.claim().expires_at, soon + timedelta(minutes=30))
         self.assertFalse(self.queue.has_branch(claim.branch))
+
+    def test_a_limit_ends_it_and_status_shows_the_run(self):
+        code, _, err = self.work("finish", tasks_per_day=1)
+        self.assertEqual(code, 0, err)
+        self.tasks("- [ ] One.", "- [ ] Two.")
+        code, out, err = self.work("finish", tasks_per_day=1)
+        self.assertEqual((code, out), (3, ""), err)
+        self.assertIn("tasks_per_day: 1 runs were started today", err)
+        self.assertEqual(len(self.queue.load().claims), 1)
+        code, out, err = self.workq("worker", "--status")
+        self.assertEqual(code, 0, err)
+        self.assertIn("runs today: 1 of 1", out)
+        self.assertIn(f"{self.claim().task}  w1", out)
+
+    def test_nothing_to_claim_is_not_counted(self):
+        self.hold("One.", worker="bob")
+        self.work("finish", tasks_per_day=1)
+        _, out, _ = self.workq("worker", "--status")
+        self.assertIn("runs today: 0 of 1", out)
 
     def test_the_command_in_the_prompt_runs_this_copy_of_workq(self):
         result = working.subprocess.run(f"{working.own_command()} --version", shell=True,
