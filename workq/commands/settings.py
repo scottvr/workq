@@ -54,7 +54,10 @@ def register(subparsers):
                     "[worker.commands] may give a worker ID a "
                     "command of its own, which that worker runs in place of command. With presence = "
                     "true (default false), workq worker also sits in the IRC channel that both "
-                    "files allow, and shows whether it works or waits. An error in it, such as an unknown key, "
+                    "files allow, and shows whether it works or waits. With take_over = true (default "
+                    "false), a claim that names no task may take over one that is on offer, which "
+                    "the repository file allows with takeover_after, in hours, in a table "
+                    "[takeover]. An error in it, such as an unknown key, "
                     "turns off only the worker. In the repository file, [worker] is an error and is not used. The command changes nothing "
                     "and sends nothing to chat.")
     parser.add_argument("--json", action="store_true", help="print the same facts as JSON")
@@ -72,6 +75,7 @@ def run(args):
     else:
         _render(result)
         _render_worker(result)
+        _render_takeover(result)
         if lead is not None:
             _render_lead(lead)
     for warning in result.warnings:
@@ -154,6 +158,16 @@ def _render_worker(result):
     else:
         answer = f"no (missing: command (set it in {worker.operator_file}))"
     print(f"workq may run an agent for you: {answer}")
+
+
+def _render_takeover(result):
+    print()
+    source = f"{settings.REPO_PATH} on {result.default_branch}"
+    if result.takeover_after is None:
+        print(f"tasks on offer: none, because {source} sets no takeover_after")
+    else:
+        print(f"tasks on offer: after {result.takeover_after} hours without an answer to a "
+              f"request for changes  (from {source})")
 
 
 def _render_webhook(chat):

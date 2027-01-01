@@ -39,6 +39,10 @@ class ProposalSummary:
     may_write: bool | None
     kind: str
 
+    def to_data(self):
+        return {"number": self.number, "kind": self.kind, "title": self.title,
+                "author": self.author, "may_write": self.may_write}
+
 
 def propose(repo, source):
     """Open one issue holding the idea or tasks in `source`, or return the one already open."""
@@ -118,8 +122,11 @@ def proposal_kind(issue):
     return None
 
 
-def list_proposals(repo):
-    """Return the open issues that look like workq proposals."""
+def list_proposals(repo, *, access=True):
+    """Return the open issues that look like workq proposals.
+
+    Without `access`, it does not ask whether their authors may write to the repo.
+    """
     issues = Issues(repo)
     _check_issues_enabled(issues)
     try:
@@ -132,14 +139,14 @@ def list_proposals(repo):
         kind = proposal_kind(issue)
         if kind is None:
             continue
-        if issue.author not in access_cache:
+        if access and issue.author not in access_cache:
             try:
                 access_cache[issue.author] = issues.may_write(issue.author)
             except GitHubError:
                 access_cache[issue.author] = None
         summaries.append(ProposalSummary(
             issue.number, safe_line(issue.title), safe_line(issue.author),
-            access_cache[issue.author], kind))
+            access_cache.get(issue.author), kind))
     return summaries
 
 

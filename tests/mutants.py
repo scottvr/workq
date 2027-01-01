@@ -24,7 +24,12 @@ class Mutation:
 
 
 MUTATIONS = (
-    Mutation("workq/who.py", 'return "rejected", False', 'return "rejected", True',
+    Mutation("workq/choosing.py", "claim.attempt in submitted and not claim.handed_over",
+             "claim.attempt in submitted",
+             ("tests.test_handing_over.HandingOverTest.test_it_is_not_a_rejection_of_the_first_worker",),
+             "handing a task over is not a rejection"),
+    Mutation("workq/who.py", 'return ("handed-over" if claim.handed_over else "rejected"), False',
+             'return ("handed-over" if claim.handed_over else "rejected"), True',
              ("tests.test_who.ListTest.test_a_maintainer_is_not_taken_for_the_worker",),
              "a rejection is not something the worker did"),
     Mutation("workq/who.py", "own = own and claimed_by.get(claim.attempt, change.email) == change.email",
@@ -42,10 +47,19 @@ MUTATIONS = (
              'method = "--squash"',
              ("tests.test_merge.MergeCommitTest.test_merges_the_exact_commit_after_passing_checks",),
              "asking for a merge commit must never squash"),
-    Mutation("workq/claims.py", 'if held.state in ("submitted", "paused"):',
-             'if held.state in ("submitted", "paused", "released"):',
+    Mutation("workq/claims.py", 'if held.state == "paused" or held.state == "submitted" and not taken:',
+             'if held.state in ("paused", "released") or held.state == "submitted" and not taken:',
              ("tests.test_claims.ClaimRulesTest.test_who_may_take_a_task_in_each_state",),
              "released records must be claimable"),
+    Mutation("workq/claims.py", 'if held.state == "paused" or held.state == "submitted" and not taken:',
+             'if held.state == "paused":',
+             ("tests.test_taking_over.TakingOverTest.test_two_cannot_both_take_it",
+              "tests.test_claims.ClaimRulesTest.test_who_may_take_a_task_in_each_state"),
+             "a submitted task is only taken over when its request is unanswered"),
+    Mutation("workq/choosing.py", "offer.claim.worker != worker", "offer.claim.worker",
+             ("tests.test_taking_over.TakingOverTest."
+              "test_without_a_name_only_a_worker_whose_operator_allows_it_takes_it",),
+             "the first worker does not take over their own task"),
     Mutation("workq/claims.py", 'if held.state == "claimed" and not held.expired(now):',
              'if held.state == "claimed" and held.expired(now):',
              ("tests.test_claims.ClaimRulesTest.test_who_may_take_a_task_in_each_state",),
@@ -192,11 +206,14 @@ MUTATIONS = (
              ("tests.test_floors.MergeTest."
               "test_an_older_worker_gives_a_warning_and_the_merge_goes_through",),
              'an older worker gives a warning and does not stop a merge'),
-    Mutation("workq/publishing.py", 'in floors.unreadable(task) + floors.misplaced(task)]',
-             'in ()]',
+    Mutation("workq/publishing.py", 'in floors.unreadable(task) + floors.misplaced(task)\n',
+             'in []\n',
              ("tests.test_floors.PublishTest."
               "test_lines_that_do_not_work_are_named_and_a_good_one_is_published",),
              'a line that would not work is not published'),
+    Mutation("workq/handing_over.py", "since = max(since, pinned[claim.task])", "pass",
+             ("tests.test_takeover_pin.PinnedOfferTest.test_it_is_not_offered_before_the_date",),
+             "a pinned task is not offered before its date"),
     # Publishing rules.
     Mutation("workq/templates.py", "if number and (tasklib._NEEDS.match(line) or tasklib._FLOOR.match(line)):",
              "if False:",

@@ -15,7 +15,8 @@ COMMAND = 'command = ["claude", "-p"]\n'
 CHAT = '[chat.main]\nenabled = true\n'
 REPO_CHAT = CHAT + 'server = "irc.example.invalid"\nchannel = "#workq"\n'
 DEFAULTS = {"command": [], "tasks_per_day": 3, "minutes_per_task": 120, "hours": "00:00-24:00",
-            "save_every": 15, "look_every": 5, "commands": {}, "presence": False}
+            "save_every": 15, "look_every": 5, "commands": {}, "presence": False,
+            "take_over": False}
 OWN = COMMAND + '[worker.commands]\nbig = ["claude", "--model", "opus"]\n'
 
 
@@ -32,10 +33,11 @@ class ParsingTest(unittest.TestCase):
         self.assertEqual(result.worker.values, {
             "command": ("claude", "-p"), "tasks_per_day": 1, "minutes_per_task": 45,
             "hours": "22:00-07:00", "save_every": 5, "look_every": 2, "commands": {},
-            "presence": False})
-        # There is no [worker.commands] here, and presence is left out.
+            "presence": False, "take_over": False})
+        # There is no [worker.commands] here, and presence and take_over are left out.
         self.assertEqual(result.worker.sources.pop("commands"), "default")
         self.assertEqual(result.worker.sources.pop("presence"), "default")
+        self.assertEqual(result.worker.sources.pop("take_over"), "default")
         self.assertEqual(set(result.worker.sources.values()), {"operator"})
 
     def test_a_wrong_value_is_an_error_and_leaves_no_command(self):
@@ -71,7 +73,8 @@ class ParsingTest(unittest.TestCase):
         result = parse("[worker]\n" + COMMAND + "task_per_day = 1\n")
         self.assertEqual(result.errors, [
             f"{FILE}: unknown key worker.task_per_day. The keys are command, tasks_per_day, "
-            "minutes_per_task, hours, save_every, look_every, commands, presence"])
+            "minutes_per_task, hours, save_every, look_every, commands, presence, "
+            "take_over"])
         self.assertEqual(result.warnings, [])
         self.assertFalse(result.worker.allowed)
 
@@ -182,7 +185,8 @@ class WorkerSettingsTest(test_choosing.ChoosingTest):
             "sources": {"command": "operator", "tasks_per_day": "operator",
                         "minutes_per_task": "default", "hours": "default",
                         "save_every": "default", "look_every": "default",
-                        "commands": "default", "presence": "default"}})
+                        "commands": "default", "presence": "default",
+                        "take_over": "default"}})
         code, out, err = self.workq("settings")
         self.assertEqual((code, err), (0, ""))
         self.assertIn(f'worker.command = ["claude", "-p"]  (from {self.own})\n'
@@ -192,6 +196,7 @@ class WorkerSettingsTest(test_choosing.ChoosingTest):
                       "worker.save_every = 15  (from default)\n"
                       "worker.look_every = 5  (from default)\n"
                       "worker.presence = false  (from default)\n"
+                      "worker.take_over = false  (from default)\n"
                       "workq may run an agent for you: yes\n", out)
 
     def test_without_a_command_it_says_what_is_missing(self):

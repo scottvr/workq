@@ -37,4 +37,9 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Documents
 
+## Taking over
+
+
+## Dashboard
+
 <!-- end of tasks -->

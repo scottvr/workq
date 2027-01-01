@@ -1,82 +1,88 @@
-// A pane that shows what workq prints. What the queue means, which commands to look at and in which
-// order is for `workq commands --json` to say, so no other command is named here.
+// A dashboard of what workq knows. Which commands to look at, in which order and how to get their
+// facts is for `workq commands --json` to say. How they are drawn is in views.tsx.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Look, Section, View } from '../types'
+import type { Found, Look } from '../types'
+import { clean, draw, firstStyle, hasDesign, span } from './views'
+import type { Style } from './views'
 
 const PANE = 'workq'
 const FORMAT = 1
 const MINUTE = 60_000
+const NOTHING: Found = { started: 0, at: 0, facts: '', text: '', error: '' }
 
-type Choices = Record<string, boolean>
-
-const view = atom({ plugin: 'workq-pane', key: 'view' } as const,
-  { all: false, sections: [], error: '' } as View, { shape: 'view-1' })
 const looks = atom({ plugin: 'workq-pane', key: 'looks' } as const,
-  {} as Record<string, Look>, { shape: 'looks-1' })
-const choices = atom({ plugin: 'workq-pane', key: 'choices' } as const,
-  {} as Choices, { shape: 'choices-1' })
-
-const isOpen = (section: Section, chosen: Choices) => chosen[section.name] ?? section.first
-const shown = ({ all, sections }: View) => sections.filter(section => all || section.first)
+  { looks: [], error: '' } as { looks: Look[]; error: string }, { shape: 'looks-2' })
+const found = atom({ plugin: 'workq-pane', key: 'found' } as const,
+  {} as Record<string, Found>, { shape: 'found-1' })
+const current = atom({ plugin: 'workq-pane', key: 'current' } as const, '' as string, { shape: 'current-1' })
+// Which looks the person has switched between their design and the plain view. Later sessions keep it.
+const styles = atom({ plugin: 'workq-pane', key: 'styles' } as const, {} as Record<string, Style>, { shape: 'styles-1' })
+const now = atom({ plugin: 'workq-pane', key: 'now' } as const, 0 as number, { shape: 'now-1' })
 
 let workq: readonly string[] = ['workq']
-let isLooking = false
+const looking = new Set<string>()
 
 function run($: EngineInterface, args: readonly string[]) {
   // Without the variable, Python writes to a pipe in the code page of Windows.
   return $.process.run([...workq, ...args], { timeoutMs: 50_000, env: { PYTHONIOENCODING: 'utf-8' } })
 }
 
-async function readCommands($: EngineInterface): Promise<Pick<View, 'sections' | 'error'>> {
+async function readLooks($: EngineInterface): Promise<{ looks: Look[]; error: string }> {
   try {
     const { exitCode, stdout, stderr } = await run($, ['commands', '--json'])
     if (exitCode !== 0) throw new Error(stderr.trim() || `exit code ${exitCode}`)
-    const { format, commands } = JSON.parse(stdout)
-    if (format !== FORMAT) throw new Error(`this pane reads format ${FORMAT}, not ${format}`)
+    const { format, commands } = clean(JSON.parse(stdout))
+    if (format !== FORMAT) throw new Error(`this dashboard reads format ${FORMAT}, not ${format}`)
     const looked = commands.filter((one: any) => Array.isArray(one.glance))
-    if (!looked.length) throw new Error('no command has a glance, so this workq may be too old')
-    const first = looked.filter((one: any) => one.overview != null)
-      .sort((a: any, b: any) => a.overview - b.overview)
-    const others = looked.filter((one: any) => one.overview == null)
-    const sections = [...first, ...others].map(({ name, glance, overview }: any) =>
-      ({ name, glance, line: ['workq', name, ...glance].join(' '), first: overview != null }))
-    return { sections, error: '' }
+    if (!looked.length) throw new Error('no command has a glance, so this workq is too old: update it')
+    const place = (one: any) => one.overview ?? Infinity
+    looked.sort((a: any, b: any) => place(a) === place(b) ? 0 : place(a) - place(b))
+    return { error: '', looks: looked.map(({ name, help, glance, data, overview }: any) =>
+      ({ name, help: help ?? '', glance, data: Array.isArray(data) ? data : null, first: overview != null })) }
   } catch (error) {
-    return { sections: [], error: `workq commands --json\n${(error as Error).message}` }
+    return { looks: [], error: `The list of commands cannot be read, with \`${workq.join(' ')} commands --json\`: ${
+      clean((error as Error)?.message ?? String(error))}` }
   }
 }
 
-// The only place that looks: one command after another, and only what the pane shows open.
-async function lookAtWhatIsDue($: EngineInterface) {
-  if (isLooking) return
-  isLooking = true
+const isShown = async ($: EngineInterface) =>
+  (await $.ui.panes()).some(pane => pane.id === PANE && pane.isShown)
+
+/** Ask workq for the facts of the look on screen. What was found before stays if that fails. */
+async function look($: EngineInterface) {
+  const name = await read($, current)
+  if (!name || looking.has(name)) return
+  looking.add(name)
   try {
-    for (const { line } of shown(await read($, view))) {
-      if (!(await $.ui.panes()).some(pane => pane.id === PANE && pane.isShown)) return
-      // Read again, because the last look took a while and somebody may have clicked.
-      const section = shown(await read($, view)).find(one => one.line === line)
-      if (!section || !isOpen(section, await read($, choices))) continue
-      const started = await $.clock.now()
-      const last = (await read($, looks))[line]
-      if (last && started - last.started < MINUTE) continue
-      await update($, looks, all => ({ ...all, [line]: { at: 0, text: '', ...last, started } }))
-      const text = await run($, [section.name, ...section.glance]).then(
-        ({ exitCode, stdout, stderr }) =>
-          (stdout + stderr).trimEnd() || (exitCode ? `exit code ${exitCode}` : ''),
-        error => String(error?.message ?? error))
-      await update($, looks, all => ({ ...all, [line]: { started, at: started, text } }))
-    }
+    if (!await isShown($)) return
+    const started = await $.clock.now()
+    if (started - await read($, now) >= 10_000) await update($, now, () => started)
+    const one = (await read($, looks)).looks.find(each => each.name === name)
+    if (!one) return
+    const before = (await read($, found))[name] ?? NOTHING
+    if (before.started && started - before.started < MINUTE) return
+    await update($, found, all => ({ ...all, [name]: { ...before, started } }))
+    const after = await run($, [name, ...(one.data ?? one.glance)]).then(
+      ({ exitCode, stdout, stderr }): Found => {
+        const error = exitCode ? stderr.trim() || (one.data && stdout.trim() ? '' : `exit code ${exitCode}`) : ''
+        if (!one.data) {
+          return stdout.trim() || !error ? { started, at: started, facts: '', text: clean(stdout.trimEnd()), error: clean(error) }
+            : { ...before, started, error: clean(error) }
+        }
+        try {
+          return { started, at: started, facts: JSON.stringify(clean(JSON.parse(stdout))), text: '', error: clean(error) }
+        } catch {
+          return { ...before, started, error: clean(error) || 'it did not answer with JSON' }
+        }
+      },
+      (error): Found => ({ ...before, started, error: clean(String(error?.message ?? error)) }))
+    await update($, found, all => ({ ...all, [name]: after }))
+    await update($, now, () => started)
   } finally {
-    isLooking = false
+    looking.delete(name)
   }
-}
-
-async function toggle($: EngineInterface, section: Section) {
-  const now = await update($, choices, all => ({ ...all, [section.name]: !isOpen(section, all) }))
-  const kept = (await $.store.get('choices') ?? {}) as Choices
-  await $.store.set('choices', { ...kept, [section.name]: now[section.name] })
 }
 
 export const register: Register = (on, options) => {
@@ -84,49 +90,72 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
-      name: 'workq', description: 'Show the workq queue in a pane', argumentHint: '[--all]',
+      name: 'workq', description: 'Show how the project in this folder stands', argumentHint: '[LOOK]',
     })
-    $.clock.every(1000, () => void lookAtWhatIsDue($))
+    $.clock.every(1000, () => void look($))
     return next(e)
   })
 
   on('command.run', { command: 'workq' }, async ($, e) => {
-    const args = e.args.trim()
-    if (args !== '' && args !== '--all') return { text: 'Usage: /workq [--all]' }
-    const kept = (await $.store.get('choices') ?? {}) as Choices
-    await update($, choices, () => kept)
-    const found = await readCommands($)
-    await update($, view, () => ({ all: args === '--all', ...found }))
+    const list = await readLooks($)
+    await update($, looks, () => list)
+    const kept = await $.store.get('styles')
+    await update($, styles, () => (kept && typeof kept === 'object' ? kept : {}) as Record<string, Style>)
+    const names = list.looks.map(one => one.name)
+    const asked = e.args.trim()
+    if (asked && names.length && !names.includes(asked)) {
+      return { text: `There is no look named ${clean(asked)}. There are: ${names.join(', ')}` }
+    }
+    await update($, current, () => asked && names.includes(asked) ? asked : names[0] ?? '')
     const opened = await $.ui.open({ id: PANE, title: 'workq' })
-    return { text: opened.isPlaced ? 'The workq pane is open.' : `No pane: ${opened.reason}` }
+    return { text: opened.isPlaced ? 'The workq dashboard is open.' : `No dashboard: ${opened.reason}` }
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Button, Text } = $.ui.resolve(e)
-    const now = await read($, view)
-    const seen = await read($, looks)
-    const chosen = await read($, choices)
-    const printed = (text: string) => text.split(/\r?\n/).map(line =>
-      <Text mono wrap="truncate-end" maxLines={1}>{line || ' '}</Text>)
-
+    const ui = $.ui.resolve(e)
+    const { Box, Button, Text } = ui
+    const list = await read($, looks)
+    const name = await read($, current)
+    const seen = (await read($, found))[name] ?? NOTHING
+    const time = await read($, now)
+    const style = (await read($, styles))[name] ?? firstStyle(name)
+    const restyle = async () => {
+      const chosen = { ...await read($, styles), [name]: style === 'plain' ? 'designed' : 'plain' } as Record<string, Style>
+      await update($, styles, () => chosen)
+      await $.store.set('styles', chosen)
+    }
+    const columns = Math.max(20, e.props.bodyColumns ?? 60)
+    const go = (to: string) => to !== name && list.looks.some(one => one.name === to)
+      ? () => void update($, current, () => to) : undefined
+    const tab = (one: Look) => (
+      <Button key={`tab ${one.name}`} plain dimColor={one.name !== name} onPress={go(one.name) ?? (() => {})}>
+        {one.name === name ? `[${one.name}]` : ` ${one.name} `}
+      </Button>
+    )
+    // The main looks and the one on screen. `commands` lists the others, so it stands for them.
+    const hasMore = list.looks.some(one => one.name === 'commands')
+    const tabs = list.looks.filter(one => one.first || one.name === name || !hasMore)
+    const more = go('commands')
+    const age = time - seen.at
     return (
-      <Box flexDirection="column">
-        {now.error && printed(now.error)}
-        {shown(now).map(section => {
-          const open = isOpen(section, chosen)
-          const look = seen[section.line]
-          return (
-            <Box flexDirection="column" marginBottom={open ? 1 : 0}>
-              <Button key={section.name} plain onPress={() => toggle($, section)}>
-                {`${open ? '▾' : '▸'} ${section.line}`}
-              </Button>
-              {open && <Text dimColor>
-                {look?.at ? new Date(look.at).toTimeString().slice(0, 8) : 'looking'}
-              </Text>}
-              {open && look?.at ? printed(look.text) : null}
-            </Box>
-          )
-        })}
+      <Box flexDirection="column" width={columns}>
+        {list.error && <Text color="error" wrap="wrap">{list.error}</Text>}
+        <Box flexDirection="row" flexWrap="wrap">
+          {tabs.map(tab)}
+          {more && <Button key="more" plain dimColor onPress={more}>{' more ›'}</Button>}
+        </Box>
+        {!list.error && <Box flexDirection="row" gap={2}>
+          <Text dimColor>{!seen.at ? seen.error ? 'nothing to show' : 'looking…'
+            : age < MINUTE ? 'up to date' : `from ${span(age)} ago`}</Text>
+          {seen.facts && hasDesign(name) && <Button key="style" plain dimColor onPress={restyle}>
+            {style === 'plain' ? ' designed [plain]' : '[designed] plain '}
+          </Button>}
+        </Box>}
+        {seen.error && <Text color="warning" wrap="wrap" maxLines={4}>{`! ${seen.error}`}</Text>}
+        <Text> </Text>
+        {seen.facts ? draw(name, style, JSON.parse(seen.facts), { ui, columns, at: Math.max(time, seen.at), go })
+          : seen.text ? seen.text.split('\n').map(one =>
+            <Text mono wrap="truncate-end" maxLines={1}>{one || ' '}</Text>) : null}
       </Box>
     )
   })

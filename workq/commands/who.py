@@ -11,12 +11,13 @@ from workq.tasks import shorten
 from workq.visibility import say, to_json
 from workq.who import CHANGES_REQUESTED, RECENT, WORKING, who_is_here
 
-_DONE = {"claimed": "claimed {task}", "renewed": "renewed {task}",
+DONE = {"claimed": "claimed {task}", "renewed": "renewed {task}",
          "submitted": "submitted {task} as PR {pr}",
          "answered": "answered the changes requested to PR {pr} ({task})",
          "paused": "paused {task}", "released": "released {task}",
          "changes-requested": "requested changes to PR {pr} ({task})",
-         "rejected": "rejected PR {pr} ({task})"}
+         "rejected": "rejected PR {pr} ({task})",
+         "handed-over": "handed over PR {pr} ({task})"}
 
 
 def register(subparsers):
@@ -43,7 +44,7 @@ def register(subparsers):
     parser.set_defaults(run=run)
     parser.workq_mutates = False
     parser.workq_glance = []
-    parser.workq_overview = 2
+    parser.workq_overview = 3
 
 
 @reporting_errors
@@ -69,7 +70,7 @@ def _show(found, hours):
         who = (f"{person.worker} ({login})" if person.worker
                else f"{person.name} ({login}, not as a worker)")
         last = person.last
-        done = _DONE.get(last.kind, "{message}").format(task=last.task, pr=last.pr,
+        done = DONE.get(last.kind, "{message}").format(task=last.task, pr=last.pr,
                                                         message=last.message)
         say(f"{who}: {done}, {length(found.checked_at - last.time)} ago")
         for held in person.holds:

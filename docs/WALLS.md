@@ -48,3 +48,19 @@ To make the third wall higher, set a number of required approvals or required ch
 **Say what has to be true at the end.** A rule can be followed to the letter and still miss what you meant. "No workers in this checkout" is also satisfied by workers somewhere else. "No workers are running" is not.
 
 **If you find a convention that is called a wall, here or anywhere in workq, that is a bug.** [Report it](https://github.com/scottvr/workq/issues).
+
+## What we decided for building workq, and why
+
+Every convention should be somebody's decision, also when the decision is to leave it as it is. These are ours for this repo, from 2027-01-01. They are no advice for yours.
+
+**We accept for now that the lead agent works under the maintainer's account on their computer, with their GitHub login and admin rights.** So nothing but the agent's instructions keeps it from merging to `main` without the maintainer, and nothing but those keeps it out of the rest of that computer. Moving it first would hold up the tool that we build workq with. The group is small, and what goes wrong in the repo can mostly be put right. You can't easily build the scaffold while standing on the finished building.
+
+This is the way from here to walls. Each step counts only once the ones before it are done:
+
+1. **A user account, container or virtual machine for the agents** that cannot read the maintainer's files, keychain or GitHub login. Without it, a login of their own changes nothing, because the other one is still within reach.
+2. **A GitHub login of their own** with write access and no admin rights, and no other login in that place. What needs admin rights today, such as protecting the branch of a new sprint, then needs the maintainer or another way.
+3. **A required approval for `main`** that only the maintainer can give.
+
+Required checks for `main` can come at any time. Until step 2 is done, they stop mistakes, but not an agent that turns them off.
+
+We take these steps when they no longer hold up the work, and at the latest with the isolation of 0.8.0. Before this page recommends a sandbox or a virtual machine by name, we try it ourselves.

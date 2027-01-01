@@ -5,6 +5,7 @@ import re
 import sys
 
 from workq import standing, versioning
+from workq import handing_over
 from workq.claims import TIME_FORMAT, ClaimsError, Queue
 from workq.commands import reporting_errors
 from workq.github import PullRequests
@@ -35,7 +36,7 @@ def register(subparsers):
     parser.set_defaults(run=run, parser=parser)
     parser.workq_mutates = False
     parser.workq_glance = ["--table"]
-    parser.workq_overview = 4
+    parser.workq_overview = 5
 
 
 @reporting_errors
@@ -50,7 +51,7 @@ def run(args):
     if args.json:
         print(to_json(found.to_data()))
     elif args.task:
-        _show_task(found)
+        _show_task(queue, found)
         _show_orders(queue)
     elif args.table:
         _show_table(found)
@@ -82,10 +83,15 @@ def _show_table(listing):
                  for task in listing.tasks], cut=("TASK",))
 
 
-def _show_task(task):
+def _show_task(queue, task):
     say(f"{task.id}: {task.state}")
     if task.reason:
         say(f"  {task.reason}")
+    latest = max((attempt for attempt in task.attempts if attempt.claim),
+                 key=lambda attempt: attempt.claimed_at, default=None)
+    continued = handing_over.describe(queue, latest.claim) if latest else None
+    if continued:
+        say("\n" + continued)
     if task.finished:
         done = task.finished
         say(f"  {_pr(done.pr)}, {_date(done.merged_at)}, {done.worker or 'worker unknown'} "

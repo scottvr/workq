@@ -5,7 +5,7 @@ Eligibility comes from `workq/choosing.py`, so this never disagrees with `workq 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from workq import floors, versioning
+from workq import floors, pins, versioning
 from workq.choosing import describe_lost, survey, without_box
 from workq.claims import TIME_FORMAT, Claim
 from workq.completed import TASKS
@@ -34,6 +34,7 @@ class Entry:
     unrecorded_pr: int | None = None  # open from the claim's own branch, but not in its record
     steps_done: int | None = 0  # None if the result branch no longer has the task as claimed
     steps_on_branch: bool = False  # whether they were counted there, not on the target
+    on_offer_since: datetime | None = None  # when another worker could first take it over
 
     @property
     def minimum(self):
@@ -86,8 +87,10 @@ def read_status(queue, pulls, now=None, snapshot=None, *, every_push=False):
         reason = reasons.get(task.line)
         if reason is None:
             hold = found.holds.get(task.line)
-            status.tasks.append(Entry(AVAILABLE, hold.reason() if hold else _why_free(claim),
-                                      task, claim))
+            why = hold.reason() if hold else _why_free(claim)
+            if hold and claim is not None and claim.handed_over:
+                why = f"{why}; {_why_free(claim)}"
+            status.tasks.append(Entry(AVAILABLE, why, task, claim))
         elif task.line in found.waiting:
             status.tasks.append(Entry(WAITING, reason, task, claim))
         elif claim is None or task.line in found.unclear:
@@ -113,7 +116,8 @@ def read_status(queue, pulls, now=None, snapshot=None, *, every_push=False):
         for label in misplaced_needs(task, labels(found.tasks)):
             status.problems.append(f"line {task.line}: its box line has \"Needs: {label}\", which "
                                    "is ignored there; put \"Needs:\" on a line of its own")
-        status.problems += [f"line {line}: {message}" for line, message in floors.misplaced(task)]
+        status.problems += [f"line {line}: {message}" for line, message in floors.misplaced(task)
+                            + pins.unreadable(task) + pins.misplaced(task)]
     # The survey may have reported some of these already, and twin boxes share a record.
     status.problems = list(dict.fromkeys(status.problems))
     running = [entry for entry in status.tasks + status.elsewhere
@@ -135,6 +139,9 @@ def read_status(queue, pulls, now=None, snapshot=None, *, every_push=False):
             entry.branch_changed_at = commit_times.get(results[entry.claim.attempt])
     for entry in status.tasks + status.elsewhere:
         entry.steps_done = _done(entry.task)
+    for entry in status.tasks:
+        offer = found.offered.get(entry.task.line)
+        entry.on_offer_since = offer.since if offer else None
     stepped_results = [(entry, results[entry.claim.attempt]) for entry in stepped
                        if entry.claim.attempt in results]
     if stepped_results:
@@ -168,6 +175,8 @@ def _why_free(claim):
         return None
     if claim.state == "claimed":
         return f"the claim by {claim.worker} has expired"
+    if claim.handed_over:
+        return f"{claim.reason}; PR {claim.continues.pr} is to be continued"
     return f"released: {claim.reason}" if claim.reason else "released"
 
 
@@ -194,7 +203,8 @@ def _check_pulls(entry, pulls, status, now):
             if entry.state == CLAIMED and claim.expired(now):
                 entry.state = IN_REVIEW
                 entry.reason = f"{claim.task} has an expired claim, but PR {number} is open"
-        else:
+        elif (claim.continues is None or number != claim.continues.pr
+              or claim.state == "submitted"):
             status.problems.append(f"PR {number} for {claim.task} is open, but it is not from the "
                                    f"latest attempt, {claim.attempt}")
     if claim.state == "submitted" and not own:
@@ -215,6 +225,8 @@ def _entry_data(entry):
             "steps": len(task.steps), "steps_done": entry.steps_done,
             "steps_on_branch": entry.steps_on_branch, "minimum_version": entry.minimum,
             "version_warning": entry.version_warning, "claim": None}
+    if entry.on_offer_since:
+        data["on_offer_since"] = _time(entry.on_offer_since)
     if claim:
         label = versioning.reported_version(claim)
         data["claim"] = {
@@ -229,6 +241,8 @@ def _entry_data(entry):
             **versioning.version_data(label, claimed=claim.state == "claimed")}
         data["changes_requested"] = (
             claim.revise.reason if claim.revise is not None and not claim.revise.answered else None)
+        if claim.continues is not None:
+            data["claim"]["continues"] = claim.continues.to_data()
     return data
 
 

@@ -14,6 +14,7 @@ REPO_PATH = ".workq/settings.toml"
 TLS_PORT = 6697
 # The most characters in a channel name that workq makes, with its #.
 CHANNEL_LIMIT = 64
+_MOST_HOURS = 24 * 365
 # With `tls` on, the default port is TLS_PORT. The default channel of an IRC chat is named after the
 # GitHub repo, as `_repo_channel` does it.
 DEFAULTS = {
@@ -197,6 +198,7 @@ WORKER_DEFAULTS = {
     "look_every": 5,
     "commands": {},
     "presence": False,
+    "take_over": False,
 }
 _COMMAND_EXAMPLE = 'command = ["claude", "-p"]'
 _ID_EXAMPLE = 'alice-1 = ["claude", "-p"]'
@@ -258,6 +260,7 @@ class Settings:
     chats: list = field(default_factory=list)
     lead: Lead | None = None  # None if the repo's file has no [lead] table
     worker: Worker | None = None  # None if the operator's file has no [worker] table
+    takeover_after: int | None = None  # hours; None if nothing is offered
     warnings: list = field(default_factory=list)
     errors: list = field(default_factory=list)
     # The names of the variables that the operator's file gives a chat's password or webhook in.
@@ -273,6 +276,7 @@ class Settings:
                         for chat in self.chats for key, source in chat.sources.items()},
             "chat": {chat.name: chat.to_data() for chat in self.chats},
             "worker": self.worker.to_data() if self.worker else None,
+            "takeover_after": self.takeover_after,
             "warnings": list(self.warnings),
             "errors": list(self.errors),
         }
@@ -289,6 +293,7 @@ class _File:
     lead: Lead | None = None
     worker: Worker | None = None
     chat_secrets: tuple = ()
+    takeover_after: int | None = None  # hours, from the repo's [takeover] table
 
     @classmethod
     def broken(cls, error):
@@ -309,6 +314,23 @@ def read_lead(queue):
         return None, None  # the default branch has no commits, so it holds no settings
     repo, _ = _read_repo(queue, branch)
     return branch, repo.lead
+
+
+def read_takeover(queue):
+    """Return after how many hours the repo puts an unanswered request on offer, or None."""
+    repo, _ = _read_repo(queue, queue.default_branch())
+    return repo.takeover_after
+
+
+def read_take_over(env=None):
+    """Whether the operator's own file lets their workers take a task over without being told."""
+    path = operator_path(env)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+    worker = _parse_file(text, str(path), operator=True).worker
+    return worker is not None and worker.values["take_over"]
 
 
 def lead_in(text):
@@ -372,6 +394,7 @@ def build_settings(queue, *, env=None):
         repo_present=repo_present,
         lead=repo.lead,
         worker=operator.worker,
+        takeover_after=repo.takeover_after,
         chat_secrets=operator.chat_secrets,
         operator_present=op_present,
         operator_path=op_label,
@@ -482,6 +505,9 @@ def _parse_text(text, display, *, operator):
         if key == "lead" and not operator:
             _parse_lead(result, value, display)
             continue
+        if key == "takeover" and not operator:
+            _parse_takeover(result, value, display)
+            continue
         if key == "worker":
             if operator:
                 _parse_worker(result, value, display)
@@ -565,6 +591,26 @@ def _parse_lead(result, table, display):
     result.lead = Lead(errors=tuple(errors)) if errors else Lead(logins=tuple(logins))
 
 
+def _parse_takeover(result, table, display):
+    example = "takeover_after = 24"
+    if not isinstance(table, dict):
+        result.errors.append(f"{display}: takeover must be a table, [takeover], with {example}")
+        return
+    for key, value in table.items():
+        if key != "takeover_after":
+            result.errors += _secret_errors({key: value}, "takeover", display)
+            if not _looks_secret(key):
+                result.warnings.append(f"{display}: unknown key takeover.{key} ignored")
+    hours = table.get("takeover_after")
+    if hours is None:
+        return
+    if type(hours) is not int or not 1 <= hours <= _MOST_HOURS:
+        result.errors.append(f"{display}: takeover.takeover_after must be a number of hours from "
+                             f"1 to {_MOST_HOURS}, such as {example}. Nothing is offered")
+        return
+    result.takeover_after = hours
+
+
 def _worker(display, values, errors=()):
     return Worker(values={**WORKER_DEFAULTS, **values},
                   sources={key: "operator" if key in values else "default"
@@ -630,7 +676,7 @@ def _validate_worker(key, value):
         if not isinstance(value, str) or parse_hours(value) is None:
             return ('must be a start and a different end in local time, such as "22:00-07:00", '
                     f'and "{WORKER_DEFAULTS["hours"]}" for the whole day')
-    elif key == "presence":
+    elif key in ("presence", "take_over"):
         if type(value) is not bool:
             return f"must be a boolean, not {type(value).__name__}"
     elif type(value) is not int:

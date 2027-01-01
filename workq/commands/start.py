@@ -1,7 +1,8 @@
 """`workq start`: claim a task, or resume the one held, and give it a checkout."""
+import os
 import sys
 
-from workq import starting
+from workq import handing_over, starting
 from workq.claims import ClaimsError, Queue
 from workq.commands import claim, reporting_errors
 from workq.visibility import escaped, say
@@ -37,6 +38,9 @@ def run(args):
     def check_out(queue, record):
         stays = f"the claim on {record.task} stays; run the same command again to carry on"
         try:
+            continued = handing_over.describe(queue, record)
+            if continued:
+                say(continued, file=sys.stderr, flush=True)
             claim.show_orders(queue)
             folder = starting.make_checkout(queue, root, record, note=_note)
         except (ClaimsError, OSError) as error:
@@ -45,10 +49,19 @@ def run(args):
         except KeyboardInterrupt:
             _note(f"stopped: {stays}")
             return claim.INTERRUPTED
-        say(folder, flush=True)
+        _print_folder(folder)
         return 0
 
     return claim.take(args, show, check_out)
+
+
+def _print_folder(folder):
+    """Print the folder as it is, for a script to use, unlike what is written for a person."""
+    try:
+        print(folder, flush=True)
+    except UnicodeEncodeError:  # the output's encoding cannot say it, so give the system's bytes
+        sys.stdout.buffer.write(os.fsencode(folder) + b"\n")
+        sys.stdout.buffer.flush()
 
 
 def _note(message):

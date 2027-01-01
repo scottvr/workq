@@ -163,7 +163,7 @@ Each milestone is a question, and its version is released when a real test has a
 |---|---|---|
 | 0.6.0 | Does it recover by itself? | The [release exercise](#release-exercise): two people with `workq worker` on two machines, one of them with Windows |
 | 0.7.0 | What does it cost, and what do we get for it? | Each attempt reports its model, tokens and cost, and what nobody knows is shown as unknown. Dollar limits per task and per day hold. Models are compared on the same tasks |
-| 0.8.0 | Can it be left alone? | Isolation as an option, a list of trusted repos and task publishers, and a night in which neither the owner nor a lead steps in |
+| 0.8.0 | Can it be left alone? | Isolation as an option, which workq's own lead and workers use too, a list of trusted repos and task publishers, and a night in which neither the owner nor a lead steps in |
 | 0.9.0 | Can others do it? | A group that had no part in building workq sets it up from the documents alone and uses it for a week |
 | 1.0.0 | Can people rely on it? | Nothing new since 0.9. The claim format, the settings, the `--json` output and the commands stay compatible from here on |
 

@@ -103,7 +103,7 @@ class CommandsTest(unittest.TestCase):
         commands = catalog.describe()["commands"]
         placed = sorted((command["overview"], command["name"]) for command in commands
                         if command["overview"] is not None)
-        self.assertEqual(placed, [(1, "status"), (2, "who"), (3, "worker"), (4, "show")])
+        self.assertEqual(placed, [(1, "overview"), (2, "status"), (3, "who"), (4, "worker"), (5, "show")])
         self.assertEqual(len({number for number, _ in placed}), len(placed))
         for command in commands:
             if command["overview"] is not None:
