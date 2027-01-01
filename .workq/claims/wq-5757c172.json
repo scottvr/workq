@@ -1,6 +1,6 @@
 {
   "task": "wq-5757c172",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Worker"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-5757c172/at-dfb1e305",
   "expires_at": "2027-01-01T04:05:43Z",
   "deadline": "2027-01-01T07:05:43Z",
-  "pr": null,
+  "pr": 198,
   "reason": null,
   "target": "sprint/toward-0.5.0",
   "worker_version": "0.4.0+0c73067",
