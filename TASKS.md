@@ -81,7 +81,7 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Why: `server`, `port` and `tls` in the repo's settings overrule the operator's. Whoever can change that file could point `workq watch --chat` at a server of their own, and it would send the password of whoever runs it there, or send it without TLS.
   Not part of this: logging in with a certificate, and chats without a password.
   Done when:
-  - [ ] A chat with `password_env` can be used only if the operator's own file also gives its `server`, and the chat's server, port and TLS are what that file says. A `port` or `tls` that the operator leaves out counts as the port for TLS and as `tls = true`.
+  - [x] A chat with `password_env` can be used only if the operator's own file also gives its `server`, and the chat's server, port and TLS are what that file says. A `port` or `tls` that the operator leaves out counts as the port for TLS and as `tls = true`.
   - [ ] Otherwise the chat is off, for `workq watch --chat` and for the command that `workq settings` shows. Both name the setting that is missing or differs, and the operator's file.
   - [ ] A password goes out without TLS only if the operator's own file says `tls = false`, and `workq watch --chat` still warns then.
   - [ ] A chat without `password_env` behaves as before.

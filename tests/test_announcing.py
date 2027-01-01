@@ -205,7 +205,8 @@ def settings(**changes):
     values = {"protocol": "irc", "server": "irc.example.org", "port": 6697, "tls": True,
               "channel": "#q", "password_env": "", "enabled": True, "use": "announce", **changes}
     yes = values.pop("operator_yes", True)
-    return Settings("main", chats=[Entry("main", values, {}, True, yes, [], "repo", "own")])
+    own = values.pop("own", {key: values[key] for key in ("server", "port", "tls")})
+    return Settings("main", chats=[Entry("main", values, {}, True, yes, [], "repo", "own", own)])
 
 
 class TargetTest(unittest.TestCase):
