@@ -1,6 +1,6 @@
 {
   "task": "wq-a9c4297f",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Dashboard"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-a9c4297f/at-e0647b25",
   "expires_at": "2027-01-01T20:41:24Z",
   "deadline": "2027-01-01T23:41:24Z",
-  "pr": null,
+  "pr": 262,
   "reason": null,
   "target": "sprint/toward-0.5.8",
   "worker_version": "0.5.6+3605a7e",
