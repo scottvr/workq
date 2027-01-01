@@ -10,6 +10,7 @@ from unittest import mock
 
 from tests import test_choosing
 from tests.repos import git
+from workq.github import _owner_and_name
 
 DEFAULTS = {"enabled": False, "use": "announce", "protocol": "irc", "server": "",
             "port": 6667, "tls": False, "channel": "", "password_env": ""}
@@ -301,6 +302,88 @@ thing = 1
         self.repo_settings('[chat.main]\nenabled = true\nchannel = "#workq"\n')
         code, data, _ = self.data()
         self.assertTrue(data["chat"]["main"]["allowed"])
+
+    def push_to(self, url):
+        """Make the clone push to `url`, which nothing here does. It still fetches locally."""
+        git(self.repo, "remote", "set-url", "--push", "origin", url)
+
+    def test_an_irc_chat_without_a_channel_is_named_after_the_repo_it_pushes_to(self):
+        self.push_to("https://github.com/Some-Lead/My.Project.git")
+        self.repo_settings('[chat.main]\nenabled = true\nserver = "i.invalid"\n')
+        self.operator_settings("[chat.main]\nenabled = true\n")
+        code, data, err = self.data()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(data["settings"]["chat"]["main"]["channel"], "#some-lead_my.project")
+        self.assertEqual(data["sources"]["chat.main.channel"], "default")
+        self.assertTrue(data["chat"]["main"]["allowed"])
+        code, out, err = self.settings()
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn('chat.main.channel = "#some-lead_my.project"  (from default)\n', out)
+        self.assertEqual(self.commands(out), [["irc-stdio", "--host=i.invalid", "--port=6667",
+                                               "--channel=#some-lead_my.project"]])
+        self.assertEqual(self.gh_calls(), [])
+
+    def test_a_channel_in_the_settings_overrides_the_name_of_the_repo(self):
+        self.push_to("https://github.com/lead/project.git")
+        self.repo_settings('[chat.main]\nchannel = "#Ours"\n[chat.other]\n'
+                           '[chat.matrix]\nprotocol = "matrix"\n')
+        data = self.data()[1]
+        self.assertEqual({name: chat["channel"] for name, chat in data["settings"]["chat"].items()},
+                         {"main": "#Ours", "other": "#lead_project", "matrix": ""})
+        self.assertEqual(data["sources"]["chat.main.channel"], "repo")
+
+    def test_the_name_of_the_repo_is_read_from_every_form_of_its_url(self):
+        for url in ("https://github.com/Lead/a.b_c-d.git", "https://github.com/Lead/a.b_c-d",
+                    "https://github.com/Lead/a.b_c-d/", "https://me:pw@github.com/Lead/a.b_c-d.git",
+                    "ssh://git@github.com/Lead/a.b_c-d.git",
+                    "ssh://git@ssh.github.com:443/Lead/a.b_c-d.git",
+                    "git@github.com:Lead/a.b_c-d.git", "git@github.com:/Lead/a.b_c-d",
+                    "work-github:Lead/a.b_c-d.git"):
+            with self.subTest(url=url):
+                self.assertEqual(_owner_and_name(url), ("Lead", "a.b_c-d"))
+        for url in ("/srv/project.git", "/project.git", "../lead/project.git", "lead/project",
+                    "file:///lead/project.git", "C:/lead/project.git", "C:\\lead\\project",
+                    "https://github.com/project.git", "https://example.org/a/lead/project.git",
+                    "https://github.com/lead/two words", ""):
+            with self.subTest(url=url):
+                self.assertIsNone(_owner_and_name(url))
+
+    def test_a_name_of_more_than_64_characters_is_an_error_and_is_not_cut(self):
+        table = '[chat.{0}]\nenabled = true\nserver = "i.invalid"\n'
+        self.repo_settings(table.format("main") + table.format("named") + 'channel = "#ours"\n'
+                           + "[chat.off]\n")
+        self.operator_settings("[chat.main]\nenabled = true\n[chat.named]\nenabled = true\n")
+        longest = f"#lead_{'p' * 58}"
+        self.assertEqual(len(longest), 64)
+        self.push_to(f"https://github.com/lead/{'p' * 58}.git")
+        code, data, err = self.data()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(data["settings"]["chat"]["main"]["channel"], longest)
+        self.assertEqual(self.allowed(data), {"main": True, "named": True, "off": False})
+
+        self.push_to(f"https://github.com/lead/{'p' * 59}.git")
+        code, data, err = self.data()
+        self.assertEqual(code, 1)
+        self.assertEqual(len(data["errors"]), 1, data["errors"])
+        for part in (".workq/settings.toml on trunk", "chat.main.channel", f"{longest}p",
+                     "65 characters", "set `channel`"):
+            self.assertIn(part, data["errors"][0])
+        self.assertIn(data["errors"][0], err)
+        self.assertEqual({name: chat["channel"] for name, chat in data["settings"]["chat"].items()},
+                         {"main": "", "named": "#ours", "off": ""})
+        self.assertEqual(self.allowed(data), {"main": False, "named": True, "off": False})
+        self.assertEqual(data["chat"]["main"]["wrong"], ["repo"])
+        code, out, _ = self.settings()
+        self.assertEqual(code, 1)
+        self.assertIn("may use chat.main: no (error in .workq/settings.toml on trunk", out)
+        self.assertEqual([command[-1] for command in self.commands(out)], ["--channel=#ours"])
+
+    def test_a_table_with_another_error_is_not_also_asked_for_a_channel(self):
+        self.push_to(f"https://github.com/lead/{'p' * 100}.git")
+        self.repo_settings('[chat.main]\nenabled = true\nchannel = "#ours"\nport = 0\n')
+        code, data, _ = self.data()
+        self.assertEqual((code, len(data["errors"])), (1, 1))
+        self.assertIn("chat.main.port", data["errors"][0])
 
     def test_relative_xdg_config_home_is_ignored(self):
         self.repo_settings("[chat.main]\nenabled = true\nserver = \"irc.example.invalid\"\n"

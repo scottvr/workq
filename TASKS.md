@@ -32,6 +32,16 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [ ] If the delivery is closed without merging, `workq sprint` says so and what to do, and nothing is lost.
   - [ ] Tests cover each point, among them a late fix that touches a file which the next sprint has changed too. `workq-v0.md` and `docs/LEAD.md` describe the new order.
 
+- [ ] (version-floor) Let a task ask for a minimum version of workq.
+  Why: some tasks need a new command or new rules, and for others an older workq is fine. Versions before this one do not know the line and ignore it, so it holds only from the release that has it.
+  Not part of this: a minimum for a whole repo, and updating workq by itself.
+  Done when:
+  - [ ] A line of its own in the task, such as `Workq: 0.5.0 or later`, sets the minimum. Without it, every version may take the task, as today.
+  - [ ] `workq claim` and `workq start` pass over such a task if they are older, and refuse it with the needed version and how to update if it was named. Versions are compared as numbers, so that 0.10.0 is later than 0.9.0, and the part after `+` does not count. A worker can still resume and finish a task that it holds.
+  - [ ] `workq status` and `workq show` name the minimum. They, `workq review` and `workq merge` warn if the claim's `worker_version` is older or missing, and the merge still goes through.
+  - [ ] `workq publish` and `workq propose` refuse a line that cannot be read, or one on the box line, and name the line. In a task that is already published, a line that cannot be read stops claims of that task only, and `workq status` says why.
+  - [ ] Tests cover each point. `docs/CLAIMS.md`, `docs/LEAD.md` and the quickstart describe the line, and say that older versions ignore it.
+
 
 ## Documentation
 
@@ -49,13 +59,13 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] Without `--chat`, `workq watch` behaves as before. Tests use a local stand-in for the server and need no network.
   - [x] `docs/quickstart/README.md` says how to run it, and that one per project is enough.
 
-- [ ] (chat-channel-name) Name the chat channel after the repo unless the settings say otherwise.
+- [x] (chat-channel-name) Name the chat channel after the repo unless the settings say otherwise.
   Why: a server can serve several projects, and `#OWNER_REPO` needs no agreement.
-  Done when:
-  - [ ] An IRC chat without `channel` uses `#OWNER_REPO` from the GitHub repo that workers push to, in lower case. `workq settings` shows it as a default. `channel` still overrides it.
-  - [ ] A name longer than 64 characters is an error that asks for `channel`, and is not cut.
-  - [ ] The docs say that the name of a private repo then shows on the server. This repo's own file sets `channel` as it does today.
-  - [ ] Tests cover each point.
+  Done when: <!-- workq:wq-7a12b4fc -->
+  - [x] An IRC chat without `channel` uses `#OWNER_REPO` from the GitHub repo that workers push to, in lower case. `workq settings` shows it as a default. `channel` still overrides it.
+  - [x] A name longer than 64 characters is an error that asks for `channel`, and is not cut.
+  - [x] The docs say that the name of a private repo then shows on the server. This repo's own file sets `channel` as it does today.
+  - [x] Tests cover each point.
 
 - [ ] (workers-off-chat) Take chat out of a worker's job.
   Needs: watch-chat
@@ -64,5 +74,17 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [ ] The prompt in `docs/BOOTSTRAP.md` no longer has a worker join, announce or choose a nick, and says that the queue announces its work. `AGENTS.md` says the same.
   - [ ] `docs/LEAD.md` says that a lead may join to answer people, still without giving or taking orders there.
   - [ ] The Chat section of `CONTRIBUTING.md` is about the announcements and about leads, and says what a contributor whose agent is in the channel today has to do.
+  - [ ] `CONTRIBUTING.md` and the quickstart say what is supported: announcements only, which the lead's side sends with `workq watch --chat`. Nothing stops an operator from connecting workers too, for example with irc-stdio, but that is at their own risk. Then they should connect with TLS and a client certificate, which on some servers, such as Ergo, can also log the agent in to its NickServ account, so that it needs no password.
+
+- [ ] (chat-password-server) Send a chat password only to a server that the operator named.
+  Needs: watch-chat
+  Why: `server`, `port` and `tls` in the repo's settings overrule the operator's. Whoever can change that file could point `workq watch --chat` at a server of their own, and it would send the password of whoever runs it there, or send it without TLS.
+  Not part of this: logging in with a certificate, and chats without a password.
+  Done when:
+  - [ ] A chat with `password_env` can be used only if the operator's own file also gives its `server`, and the chat's server, port and TLS are what that file says. A `port` or `tls` that the operator leaves out counts as the port for TLS and as `tls = true`.
+  - [ ] Otherwise the chat is off, for `workq watch --chat` and for the command that `workq settings` shows. Both name the setting that is missing or differs, and the operator's file.
+  - [ ] A password goes out without TLS only if the operator's own file says `tls = false`, and `workq watch --chat` still warns then.
+  - [ ] A chat without `password_env` behaves as before.
+  - [ ] Tests cover each point, among them a repo file that changes after the operator has said yes. The quickstart describes the rule, and the changelog says under "What you have to do" what to add to one's own file.
 
 <!-- end of tasks -->

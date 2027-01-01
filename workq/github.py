@@ -8,6 +8,11 @@ from datetime import datetime
 from urllib.parse import quote
 
 _LIMIT = 1000
+_OWNER_AND_NAME = r"(?P<owner>[A-Za-z0-9._-]+)/+(?P<name>[A-Za-z0-9._-]+?)(?:\.git)?/*"
+_SERVER_URL = re.compile(r"(?:https?|ssh|git)://(?:[^/\s]*@)?(?P<host>[^/\s@]+?)(?::\d*)?/"
+                         + _OWNER_AND_NAME, re.IGNORECASE)
+# `git@github.com:OWNER/NAME.git`. A host of one letter would be a drive of Windows.
+_SSH_ADDRESS = re.compile(r"(?:[^@/:\s]+@)?(?P<host>[^@/:\s]{2,}):/?" + _OWNER_AND_NAME)
 
 
 class GitHubError(Exception):
@@ -870,12 +875,24 @@ def _history(number, node):
 
 def web_url(remote):
     """Return the https address for a remote's address, without any login in it, or None."""
-    found = (re.fullmatch(r"(?:https?|ssh|git)://(?:[^@/]*@)?([^/:@]+)(?::\d+)?/(.+)", remote)
-             or re.fullmatch(r"(?:[^@/:]+@)?([^/:@]{2,}):(?!//)(.+)", remote))
-    if not found or "." not in found[1]:
+    found = _SERVER_URL.fullmatch(remote) or _SSH_ADDRESS.fullmatch(remote)
+    if not found or "." not in found["host"]:
         return None
-    path = found[2].strip("/").removesuffix(".git")
-    return f"https://{found[1]}/{path}" if re.fullmatch(r"[\w.-]+/[\w.-]+", path) else None
+    return f"https://{found['host']}/{found['owner']}/{found['name']}"
+
+
+def pushed_repo(repo, remote="origin"):
+    """Return the (owner, name) of the GitHub repo that the clone at `repo` pushes to, or None.
+
+    They are read from the URL, so GitHub is not asked. None if that is not the URL of a repo on a
+    server, such as the path of a folder.
+    """
+    return _owner_and_name(_run("git", "-C", repo, "remote", "get-url", "--push", remote).strip())
+
+
+def _owner_and_name(url):
+    found = _SERVER_URL.fullmatch(url) or _SSH_ADDRESS.fullmatch(url)
+    return (found["owner"], found["name"]) if found else None
 
 
 def _url(repo, remote):

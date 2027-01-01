@@ -73,10 +73,14 @@ protocol = "irc"        # default "irc"
 server = "irc.example.org"  # default unset
 tls = true              # default false
 port = 6697             # default 6667, or 6697 with tls = true
-channel = "#project"    # default unset
+channel = "#project"    # default "#OWNER_REPO", the name of the GitHub repo
 ```
 
 Each chat is a table with a name of your choice, a word or a number, such as `[chat.main]` or `[chat.2]`. For a second chat, add a second table.
+
+**Without `channel`, an IRC chat uses `#OWNER_REPO`**, in lower case, such as `#alice_parser` for `github.com/alice/parser`. The name comes from the GitHub repo that your clone pushes to. If it has more than 64 characters, `workq settings` reports an error and the chat stays off until you set `channel`. After you rename or move the repo, a clone that still has the old URL also has the old name, so update it with `git remote set-url origin URL`, or set `channel`.
+
+**If your repo is private, its name then shows on the chat server**, where people without access to the repo may see it. Set `channel` to something else if they should not.
 
 **Each chat needs two yeses:** one from the project and one from each operator, the person who runs an agent.
 
