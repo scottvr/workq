@@ -20,6 +20,6 @@
     "id": "rv-e2ac1f65",
     "reason": "Leave the variables that password_env and webhook_env name out of the agent's environment: with presence, the operator sets the chat password where the agent starts, and the agent can read it. Test it with the stand-in agent. Details are in my comment on the PR.",
     "requested_at": "2027-01-01T08:28:55Z",
-    "answered": false
+    "answered": true
   }
 }
