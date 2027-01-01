@@ -124,6 +124,57 @@ class Lead:
         return login.casefold() in {name.casefold() for name in self.logins}
 
 
+# The operator's `[worker]` table. Without `command` there is no agent to run.
+WORKER_DEFAULTS = {
+    "command": (),
+    "tasks_per_day": 3,
+    "minutes_per_task": 120,
+    "hours": "00:00-24:00",
+    "save_every": 15,
+}
+_COMMAND_EXAMPLE = 'command = ["claude", "-p"]'
+_HOURS = re.compile(r"([01][0-9]|2[0-3]):([0-5][0-9])-(?:([01][0-9]|2[0-3]):([0-5][0-9])|24:00)")
+
+
+@dataclass(frozen=True)
+class Worker:
+    """The operator's `[worker]` table. With errors it has only defaults, and so no command."""
+    values: dict
+    sources: dict
+    operator_file: str
+    errors: tuple = ()
+
+    @property
+    def allowed(self):
+        return not self.errors and bool(self.values["command"])
+
+    def to_data(self):
+        return {"allowed": self.allowed, "wrong": bool(self.errors),
+                "settings": {**self.values, "command": list(self.values["command"])},
+                "sources": dict(self.sources)}
+
+
+def parse_hours(text):
+    """Return the start and end of `HH:MM-HH:MM` in minutes after midnight, or None if wrong.
+
+    An end before the start is on the next day. The whole day is 00:00-24:00, so an end that equals
+    the start is wrong, because it could mean all day or never.
+    """
+    match = _HOURS.fullmatch(text)
+    if not match:
+        return None
+    start = int(match[1]) * 60 + int(match[2])
+    end = 24 * 60 if match[3] is None else int(match[3]) * 60 + int(match[4])
+    return None if start == end else (start, end)
+
+
+def within_hours(hours, time):
+    """Return whether the local `time` is in `hours`, which include their start and not their end."""
+    start, end = parse_hours(hours)
+    now = time.hour * 60 + time.minute
+    return start <= now < end if start < end else now >= start or now < end
+
+
 @dataclass
 class Settings:
     default_branch: str
@@ -132,6 +183,7 @@ class Settings:
     operator_path: str = ""
     chats: list = field(default_factory=list)
     lead: Lead | None = None  # None if the repo's file has no [lead] table
+    worker: Worker | None = None  # None if the operator's file has no [worker] table
     warnings: list = field(default_factory=list)
     errors: list = field(default_factory=list)
 
@@ -144,6 +196,7 @@ class Settings:
             "sources": {f"chat.{chat.name}.{key}": source
                         for chat in self.chats for key, source in chat.sources.items()},
             "chat": {chat.name: chat.to_data() for chat in self.chats},
+            "worker": self.worker.to_data() if self.worker else None,
             "warnings": list(self.warnings),
             "errors": list(self.errors),
         }
@@ -158,6 +211,7 @@ class _File:
     warnings: list = field(default_factory=list)
     errors: list = field(default_factory=list)
     lead: Lead | None = None
+    worker: Worker | None = None
 
     @classmethod
     def broken(cls, error):
@@ -231,6 +285,8 @@ def build_settings(queue, *, env=None):
     unmatched = [] if repo.unreadable else [
         f"{op_label}: [chat.{name}] allows nothing, because {repo_label} has no [chat.{name}]"
         for name in orphans]
+    if operator.unreadable:
+        operator.worker = _worker(op_label, {}, operator.errors)
     chats = [_resolve(name, repo, operator, repo_label, op_label)
              for name in [*repo.chats, *orphans]]
     channel_errors = _name_channels(chats, queue)
@@ -238,6 +294,7 @@ def build_settings(queue, *, env=None):
         default_branch=branch,
         repo_present=repo_present,
         lead=repo.lead,
+        worker=operator.worker,
         operator_present=op_present,
         operator_path=op_label,
         chats=chats,
@@ -314,6 +371,9 @@ def _parse_file(text, display, *, operator):
         if key == "lead" and not operator:
             _parse_lead(result, value, display)
             continue
+        if key == "worker" and operator:
+            _parse_worker(result, value, display)
+            continue
         result.errors += _secret_errors({key: value}, "", display)
         if _looks_secret(key):
             continue
@@ -371,6 +431,51 @@ def _parse_lead(result, table, display):
                           f"spaces, such as {example}")
     result.errors += errors
     result.lead = Lead(errors=tuple(errors)) if errors else Lead(logins=tuple(logins))
+
+
+def _worker(display, values, errors=()):
+    return Worker(values={**WORKER_DEFAULTS, **values},
+                  sources={key: "operator" if key in values else "default"
+                           for key in WORKER_DEFAULTS},
+                  operator_file=display, errors=tuple(errors))
+
+
+def _parse_worker(result, table, display):
+    values, errors = {}, []
+    if not isinstance(table, dict):
+        errors.append(f"{display}: worker must be a table, [worker], with {_COMMAND_EXAMPLE}")
+        table = {}
+    for key, value in table.items():
+        errors += _secret_errors({key: value}, "worker", display)
+        if key not in WORKER_DEFAULTS:
+            if not _looks_secret(key):
+                result.warnings.append(f"{display}: unknown key worker.{key} ignored")
+        elif problem := _validate_worker(key, value):
+            errors.append(f"{display}: worker.{key} {problem}")
+        else:
+            values[key] = tuple(value) if key == "command" else value
+    result.errors += errors
+    result.worker = _worker(display, {} if errors else values, errors)
+
+
+def _validate_worker(key, value):
+    """Return what is wrong with the value, without repeating it, or None."""
+    if key == "command":
+        if not isinstance(value, list) or not all(isinstance(word, str) for word in value):
+            return f"must be a list of strings, the program and its options, such as {_COMMAND_EXAMPLE}"
+        if not value or not value[0].strip():
+            return f"must start with the name of a program, such as {_COMMAND_EXAMPLE}"
+        if any("\0" in word for word in value):
+            return "must not hold a null character"
+    elif key == "hours":
+        if not isinstance(value, str) or parse_hours(value) is None:
+            return ('must be a start and a different end in local time, such as "22:00-07:00", '
+                    f'and "{WORKER_DEFAULTS["hours"]}" for the whole day')
+    elif type(value) is not int:
+        return f"must be an integer, not {type(value).__name__}"
+    elif value < 1:
+        return "must be at least 1"
+    return None
 
 
 def _name_error(name, display):

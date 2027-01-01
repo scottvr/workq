@@ -93,7 +93,7 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Why: `workq worker` will start the agent that somebody already has. Which one, and how much it may do, is for the person whose machine and account it uses, and never for the repo.
   Not part of this: starting anything, and limits in dollars.
   Done when:
-  - [ ] The operator's `workq/settings.toml` may have a table `[worker]` with `command`, a list such as `["claude", "-p"]`, and the limits `tasks_per_day`, `minutes_per_task`, `hours`, such as `"22:00-07:00"` in local time and also across midnight, and `save_every` in minutes. Each has a default that the help names, except `command`.
+  - [x] The operator's `workq/settings.toml` may have a table `[worker]` with `command`, a list such as `["claude", "-p"]`, and the limits `tasks_per_day`, `minutes_per_task`, `hours`, such as `"22:00-07:00"` in local time and also across midnight, and `save_every` in minutes. Each has a default that the help names, except `command`.
   - [ ] `[worker]` in a repo's file is an error that says whose file it belongs in, and nothing in it is used.
   - [ ] `workq settings` shows the table with its defaults. A wrong value or a key that looks like a secret is an error that turns the worker off, and no other part of the settings.
   - [ ] Tests cover each point, and the quickstart describes the table.

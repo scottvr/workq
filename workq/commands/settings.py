@@ -7,6 +7,8 @@ from workq.claims import Queue
 from workq.commands import reporting_errors
 from workq.github import GitHubError, login
 
+_WORKER = settings.WORKER_DEFAULTS
+
 
 def register(subparsers):
     parser = subparsers.add_parser(
@@ -31,7 +33,16 @@ def register(subparsers):
                     "that turns off only the chat it is in, while a file that is not valid TOML "
                     "turns off all. The exit status is 1 if there is any error, even if another "
                     "chat is allowed. If the repo's file has a [lead] table, it also shows the leads "
-                    "and whether the login of gh may run their commands. It changes nothing "
+                    "and whether the login of gh may run their commands. "
+                    "The operator file may have a table [worker], which says how workq may run an "
+                    "agent for its owner: command, a list with the program and its options, which "
+                    "has no default; tasks_per_day (default "
+                    f"{_WORKER['tasks_per_day']}); minutes_per_task (default "
+                    f"{_WORKER['minutes_per_task']}); hours, in local time and also across "
+                    "midnight, such as 22:00-07:00 (default "
+                    f"{_WORKER['hours']}, the whole day); and save_every, in minutes (default "
+                    f"{_WORKER['save_every']}). An error in it turns off only the worker. In the "
+                    "repository file, [worker] is an error and is not used. The command changes nothing "
                     "and sends nothing to chat.")
     parser.add_argument("--json", action="store_true", help="print the same facts as JSON")
     parser.set_defaults(run=run)
