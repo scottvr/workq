@@ -209,7 +209,7 @@ class CheckSetupTest(test_choosing.ChoosingTest):
         code, checks = self.checks()
         self.assertEqual(code, 1)
         self.assert_only(checks, {"write-access": "failed"})
-        self.assertIn("may not write to lead/project", checks["write-access"]["detail"])
+        self.assertIn("does not have write access to lead/project", checks["write-access"]["detail"])
         self.assertIn("accept the invitation", checks["write-access"]["fix"])
 
     def test_a_repo_not_set_up_for_workq_fails_by_itself(self):

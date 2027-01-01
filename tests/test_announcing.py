@@ -21,7 +21,7 @@ class Server:
 
     def __init__(self, taken=(), refuse=None, drop_after=None):
         self.taken, self.refuse, self.drop_after = set(taken), refuse, drop_after
-        self.heard, self.said, self.times, self.connections = [], [], [], 0
+        self.heard, self.said, self.connections = [], [], 0
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.port = self.listener.getsockname()[1]
         threading.Thread(target=self._serve, daemon=True).start()
@@ -62,7 +62,6 @@ class Server:
                 send(f":eve!e@h PRIVMSG {nick} :\x01VERSION\x01")
             if command == "PRIVMSG":
                 self.said.append(line.partition(" :")[2])
-                self.times.append(time.monotonic())
                 if self.drop_after == len(self.said):
                     return
 
@@ -117,8 +116,15 @@ class AnnounceTest(unittest.TestCase):
 
     def test_it_joins_posts_answers_ping_and_ignores_what_is_said(self):
         server = self.serve()
-        out = self.announce(server, [["one", "two", "three"]], lambda: len(server.said) == 3,
-                            password="hunter2")
+        sent, say = [], announcing.Connection.say
+
+        def timed(connection, message):
+            sent.append(time.monotonic())
+            say(connection, message)
+
+        with mock.patch.object(announcing.Connection, "say", timed):
+            out = self.announce(server, [["one", "two", "three"]], lambda: len(server.said) == 3,
+                                password="hunter2")
         server.hears("QUIT")
         self.assertEqual(server.said, ["one", "two", "three"])
         self.assertEqual(server.heard[:4], ["PASS :hunter2", "NICK workq",
@@ -127,8 +133,9 @@ class AnnounceTest(unittest.TestCase):
         self.assertEqual([line.split()[0] for line in server.heard[4:]
                           if not line.startswith(("PONG", "PRIVMSG #q "))], ["QUIT"])
         self.assertNotIn("hunter2", out)
-        for earlier, later in zip(server.times, server.times[1:]):
-            self.assertGreater(later - earlier, 0.03)
+        self.assertEqual(len(sent), 3)
+        for earlier, later in zip(sent, sent[1:]):
+            self.assertGreaterEqual(later, earlier + announcing.GAP)
 
     def test_a_taken_nick_gets_a_variant(self):
         server = self.serve(taken={"workq", "workq1"})
@@ -227,7 +234,7 @@ class TargetTest(unittest.TestCase):
     def test_what_cannot_be_used_says_why(self):
         cases = (
             (settings(), "other", {}, r"no \[chat.other\]; the chats they have: main"),
-            (settings(operator_yes=False), "main", {}, "may not be used"),
+            (settings(operator_yes=False), "main", {}, "cannot be used here"),
             (settings(protocol="slack"), "main", {}, "not an IRC chat"),
             (settings(channel="#a,#b"), "main", {}, "not a name that IRC allows"),
             (settings(password_env="PW"), "main", {}, "the variable PW is not set"),

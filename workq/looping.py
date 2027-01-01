@@ -8,7 +8,6 @@ from workq.claims import GitError, PushRefused
 from workq.github import GitHubError
 from workq.limits import LimitReached
 
-LOOK_EVERY = 5 * 60.0  # seconds from one look for work to the next
 FAILURES = 3  # runs in a row without a submission that stop the worker
 
 sleep = time.sleep  # tests replace it, so that they do not wait
@@ -43,13 +42,13 @@ class Stop:
             signal.signal(signal.SIGINT, before if before is not None else signal.SIG_DFL)
 
 
-def keep_going(step, stop, note):
+def keep_going(step, stop, note, every):
     """Call `step` until it is time to stop, and return whether the runs stopped it.
 
     `step` looks for work and does it. It returns None if there was none, or else a pair: whether
     the run delivered, and the line about it. It raises GitError or GitHubError if it could not
     look, as when the network is down, which does not count as a run, or LimitReached, and then it
-    is waited for.
+    is waited for. `every` is how many seconds lie between two looks for work.
     """
     failed, said = [], None
     while not stop.asked:
@@ -68,7 +67,7 @@ def keep_going(step, stop, note):
             done = None
         if done is None:
             if not stop.asked:
-                sleep(LOOK_EVERY)
+                sleep(every)
             continue
         delivered, line = done
         if delivered:

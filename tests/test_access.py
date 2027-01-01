@@ -80,7 +80,7 @@ class AccessTest(test_submitting.SubmittingTest):
         return err
 
     def assert_explained(self, err, name="alice"):
-        self.assertIn(f"{name} may not write to lead/project", err)
+        self.assertIn(f"{name} does not have write access to lead/project", err)
         self.assertIn("need write access, but not admin access", err)
         self.assertNotIn("git push failed", err)
 
@@ -95,7 +95,7 @@ class AccessTest(test_submitting.SubmittingTest):
                 err = self.fail_to_claim(words)
                 self.assert_explained(err)
                 self.assertIn("`gh` is logged in as alice.", err)
-                self.assertIn(f"may be waiting to be accepted: look at {PAGE}/invitations", err)
+                self.assertIn(f"might be waiting to be accepted: look at {PAGE}/invitations", err)
 
     def test_submitting_explains_it_too(self):
         self.start()
@@ -109,7 +109,7 @@ class AccessTest(test_submitting.SubmittingTest):
         self.tasks("- [ ] One.")
         commit = self.queue.fetch_branch("trunk")
         self.refuse(DENIED)
-        with self.assertRaisesRegex(GitError, "alice may not write"):
+        with self.assertRaisesRegex(GitError, "alice does not have write access"):
             self.queue.push_branch(commit, "new")
 
     def test_a_pending_invitation_is_named(self):
@@ -138,7 +138,7 @@ class AccessTest(test_submitting.SubmittingTest):
         err = self.fail_to_claim(DENIED)
         self.assert_explained(err)
         self.assertIn("gh auth status", err)
-        self.assertIn("may be waiting to be accepted", err)
+        self.assertIn("might be waiting to be accepted", err)
         # These words alone do not show that access is what is missing.
         self.assert_kept(self.fail_to_claim(FORBIDDEN), FORBIDDEN)
 
@@ -150,7 +150,7 @@ class AccessTest(test_submitting.SubmittingTest):
                 self.assert_kept(self.fail_to_claim(words), words.splitlines()[0])
 
     def test_a_protected_branch_and_a_network_failure_keep_their_messages(self):
-        # Even if the login of `gh` may not write, because Git may use another.
+        # Even if the login of `gh` has no write access, because Git can use another.
         for words in (PROTECTED, NETWORK):
             with self.subTest(words):
                 self.assert_kept(self.fail_to_claim(words), words)

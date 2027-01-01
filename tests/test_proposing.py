@@ -61,7 +61,10 @@ if args[0] == "api":
 elif args[:2] == ["issue", "list"]:
     opts = options(2)
     issues = [issue for issue in state.get("issues", [])
-              if opts.get("--state", "open") in ("all", issue.get("state", "open"))]
+              if opts.get("--state", "open") in ("all", issue.get("state", "open"))
+              and all(word in issue["title"].lower()
+                      for word in opts.get("--search", "").replace("in:title", "").split())]
+    issues = issues[:int(opts.get("--limit", 30))]
     print(json.dumps([issue_json(issue) for issue in issues]))
 elif args[:2] == ["issue", "view"]:
     number = int(args[2])
@@ -138,6 +141,93 @@ class ProposeTest(test_choosing.ChoosingTest):
         self.assertIn("already open", out)
         self.assertEqual(len(self.issues()), 1)
 
+    def test_plain_idea_keeps_its_title_and_text_and_reuses_the_issue(self):
+        idea = "Show waiting tasks\n\n  Keep this indentation.\n"
+        path = self.input(idea)
+        code, out, err = self.propose(path)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("proposed idea", out)
+        [issue] = self.issues()
+        self.assertEqual(issue["title"], "Show waiting tasks")
+        self.assertTrue(issue["body"].startswith(idea))
+        self.assertIn("already open", self.propose("-", stdin=idea)[1])
+        issue["state"] = "closed"
+        self.save(issues=[issue])
+        self.assertIn("closed", self.propose(path)[1])
+        self.assertEqual(len(self.issues()), 1)
+
+    def test_list_show_and_publish_an_idea(self):
+        self.propose("-", stdin="More detail\n\nShow the reason.\n")
+        self.propose("-", stdin=NEW)
+        issues = self.issues()
+        issues[0]["body"] = issues[0]["body"].replace("reason", "reason\x1b[31m")
+        self.save(issues=issues)
+        code, out, err = self.propose()
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("idea  More detail", out)
+        self.assertIn("tasks  [workq-proposal", out)
+        code, out, err = self.propose("--show", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(out, "More detail\n\nShow the reason [31m.\n")
+        code, out, err = self.workq("publish", self.input(out), "--dry-run")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("no task yet", err)
+
+    def test_a_long_first_line_is_shortened_in_the_title_only(self):
+        idea = "Show " + "waiting tasks " * 30 + "\n\nMore.\n"
+        self.assertEqual(self.propose("-", stdin=idea)[0], 0)
+        [issue] = self.issues()
+        self.assertEqual(len(issue["title"]), 256)
+        self.assertTrue(issue["title"].endswith("..."))
+        self.assertTrue(issue["body"].startswith(idea))
+        self.save(issues=[{**issue, "state": "closed"}])
+        self.assertIn("closed", self.propose("-", stdin=idea)[1])
+
+    def test_an_idea_is_still_one_after_its_line_endings_change(self):
+        idea = "Show waiting tasks\n\nSay why.\n"
+        self.assertEqual(self.propose("-", stdin=idea)[0], 0)
+        [issue] = self.issues()
+        self.save(issues=[{**issue, "body": issue["body"].replace("\n", "\r\n")}])
+        self.assertIn("idea  Show waiting tasks", self.propose()[1])
+        self.assertEqual(self.propose("--show", "1")[:2], (0, idea))
+        out = self.propose("-", stdin=idea)[1]
+        self.assertIn("already open", out)
+        self.assertNotIn("edited", out)
+        self.assertEqual(len(self.issues()), 1)
+
+    def test_many_closed_issues_do_not_stop_a_new_idea(self):
+        idea = "Show waiting tasks\n"
+        self.assertEqual(self.propose("-", stdin=idea)[0], 0)
+        copy = {**self.issues()[0], "state": "closed"}
+        other = {"title": "Something else", "body": "", "author": "alice", "state": "closed"}
+        many = [{**other, "number": number} for number in range(2, 1002)]
+        # The closed copy is found among more issues than one listing returns.
+        self.save(issues=[*many, copy])
+        self.assertIn("closed", self.propose("-", stdin=idea)[1])
+        # Even the search by title returns too many: the idea is opened.
+        self.save(issues=[{**item, "title": "Show waiting tasks"} for item in many])
+        code, out, err = self.propose("-", stdin=idea)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("proposed idea", out)
+
+    def test_the_title_of_a_heading_has_no_hash(self):
+        idea = "## Show waiting tasks\n\nMore.\n"
+        self.assertEqual(self.propose("-", stdin=idea)[0], 0)
+        [issue] = self.issues()
+        self.assertEqual(issue["title"], "Show waiting tasks")
+        self.assertTrue(issue["body"].startswith(idea))
+        code, _, err = self.propose("-", stdin="#\n\nOnly a hash.\n")
+        self.assertEqual(code, 1)
+        self.assertIn("title", err)
+        self.assertEqual(self.propose("-", stdin="#12 is confusing\n")[0], 0)
+        self.assertEqual(self.issues()[-1]["title"], "#12 is confusing")
+
+    def test_empty_input_is_rejected(self):
+        code, out, err = self.propose(self.input(""))
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("empty", err)
+        self.assertEqual(self.issues(), [])
+
     def test_boxes_from_stdin_are_proposed(self):
         code, out, err = self.propose("-", stdin=NEW)
         self.assertEqual((code, err), (0, ""))
@@ -183,8 +273,8 @@ class ProposeTest(test_choosing.ChoosingTest):
         code, out, err = self.propose()
         self.assertEqual((code, err), (0, ""))
         self.assertNotIn("\x1b", out)
-        self.assertIn("#1  alice (may write)", out)
-        self.assertIn("#2  bob (may not write)", out)
+        self.assertIn("#1  alice (has write access)", out)
+        self.assertIn("#2  bob (no write access)", out)
         self.assertIn("Bad [31m title", out)
         self.assertNotIn("#3", out)
 
@@ -210,7 +300,7 @@ class ProposeTest(test_choosing.ChoosingTest):
         self.assertIn("- [ ] Edited.", out)
         self.assertNotIn("\x1b", out)
         self.assertIn("alice", err)
-        self.assertIn("may write", err)
+        self.assertIn("has write access", err)
         self.assertEqual((git(self.remote, "for-each-ref"), git(self.remote, "show", "trunk:TASKS.md")),
                          before)
         code, out, err = self.propose(path)

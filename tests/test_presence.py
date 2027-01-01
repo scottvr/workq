@@ -160,7 +160,7 @@ class WorkerPresenceTest(test_working.AgentRepo):
                 code, _, err = self.once(presence_on=switch, own_yes=yes)
                 self.assertEqual(code, 0, err)
                 self.assertEqual(self.server.connections, 0)
-                self.assertEqual("no IRC chat may be used" in err, switch)
+                self.assertEqual("no IRC chat can be used" in err, switch)
 
     def test_a_worker_that_keeps_going_says_why_it_waits(self):
         def wait(seconds):

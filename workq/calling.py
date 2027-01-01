@@ -31,7 +31,7 @@ def check_url(url):
     if not parts.hostname or parts.scheme not in ("http", "https"):
         raise ValueError("the base URL must start with https:// and name a host")
     if parts.scheme != "https" and parts.hostname not in LOCAL_HOSTS:
-        raise ValueError("the API key may only be sent over HTTPS")
+        raise ValueError("the API key must only be sent over HTTPS")
     return parts
 
 

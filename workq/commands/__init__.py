@@ -10,7 +10,7 @@ import sys
 from workq import leads, versioning
 from workq.claims import MAINTAINER, ClaimsError, LostRace, Queue, retrying
 from workq.github import GitHubError
-from workq.visibility import say
+from workq.visibility import escaped, say
 
 
 def reporting_errors(run):
@@ -69,7 +69,7 @@ def stop(args, change):
 
         def attempt():
             return change(args.task, args.attempt, args.reason, worker_version=version)
-    print(retrying(attempt).to_json(), end="")
+    print(escaped(retrying(attempt).to_json()), end="")
     return 0
 
 

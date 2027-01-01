@@ -54,16 +54,16 @@ class Target:
 
 
 def allowed_chat(settings, name):
-    """Return the settings of chat `name`, or raise Refused with why it may not be used."""
+    """Return the settings of chat `name`, or raise Refused with why it cannot be used."""
     chat = next((chat for chat in settings.chats if chat.name == name), None)
     if chat is None:
         known = ", ".join(chat.name for chat in settings.chats) or "none"
         raise Refused(f"the settings have no [chat.{name}]; the chats they have: {known}")
-    why = f"chat {name} may not be used; `workq settings` says what is missing"
+    why = f"chat {name} cannot be used here; `workq settings` says what is missing"
     if not chat.allowed:
         if ((chat.speaks_discord() or chat.values["password_env"])
                 and (problems := chat.setting_problems())):
-            why = f"chat {name} may not be used: {'; '.join(problems)}"
+            why = f"chat {name} cannot be used here: {'; '.join(problems)}"
         raise Refused(why)
     if not chat.speaks_irc() and not chat.speaks_discord():
         raise Refused(f"chat {name} is not an IRC chat or a Discord one, and watch can only "

@@ -1,6 +1,5 @@
 """`workq summary`: count finished tasks and attempts by worker or model."""
 import argparse
-import json
 import sys
 from datetime import datetime
 
@@ -9,7 +8,7 @@ from workq.commands import reporting_errors
 from workq.github import PullRequests
 from workq.summary import build_summary
 from workq.table import print_table
-from workq.visibility import say
+from workq.visibility import say, to_json
 
 
 def register(subparsers):
@@ -19,7 +18,7 @@ def register(subparsers):
                     "of attempts, how many were released, rejected or expired, and the median time "
                     "from claim to submission. Also show how many finished tasks were accepted "
                     "without changes and the median number of review rounds. A review round is "
-                    "feedback from somebody who may write to the repo and did not open the pull "
+                    "feedback from somebody who has write access and did not open the pull "
                     "request, followed by a new commit before the merge; approval without a later "
                     "commit is not a round. If feedback comes from the author's GitHub login, the "
                     "rounds are unknown: those tasks are counted as unknown and left out of the "
@@ -51,7 +50,7 @@ def run(args):
     summary = build_summary(Queue("."), PullRequests("."), by=args.by, sprint=args.sprint,
                             since=args.since)
     if args.json:
-        print(json.dumps(summary.to_data(), indent=2, ensure_ascii=False))
+        print(to_json(summary.to_data()))
     else:
         _render(summary, table=args.table)
     if summary.github_error:

@@ -19,6 +19,10 @@ class GitHubError(Exception):
     """GitHub could not be asked, or refused."""
 
 
+class TooManyIssues(GitHubError):
+    """There are more issues than one listing returns."""
+
+
 class NotOffered(GitHubError):
     """The plan of the repo does not have what was asked for, such as branch protection."""
 
@@ -533,15 +537,17 @@ class Issues:
             raise GitHubError(f"cannot read the output of gh issue list: {error!r}") from error
 
     def list_closed(self, search):
-        """Return closed issues matching the GitHub search `search`."""
+        """Return closed issues matching the GitHub search `search`, or all of them if it is None."""
+        # GitHub search can omit HTML comments, so inspect bodies for ideas.
+        query = ["--search", search] if search else []
         output = _run("gh", "issue", "list", "--repo", self._url(), "--state", "closed",
-                      "--search", search, "--limit", str(_LIMIT), "--json", "number,title")
+                      *query, "--limit", str(_LIMIT), "--json", "number,title,body")
         try:
             items = json.loads(output)
             if not isinstance(items, list):
                 raise TypeError("issues is not a list")
             if len(items) >= _LIMIT:
-                raise GitHubError("there are too many closed issues to check them all")
+                raise TooManyIssues("there are too many closed issues to check them all")
             found = []
             for item in items:
                 if not isinstance(item, dict):
@@ -549,7 +555,10 @@ class Issues:
                 number, title = item["number"], item["title"]
                 if not isinstance(number, int) or not isinstance(title, str):
                     raise TypeError("issue number or title is wrong")
-                found.append(Issue(number, title, "", ""))
+                body = item.get("body") or ""
+                if not isinstance(body, str):
+                    raise TypeError("issue body is wrong")
+                found.append(Issue(number, title, body, ""))
             return found
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             raise GitHubError(f"cannot read the output of gh issue list: {error!r}") from error

@@ -1,7 +1,6 @@
 """`workq worker`: work through the queue with the operator's own agent."""
 import argparse
 import contextlib
-import json
 import os
 import sys
 from datetime import datetime, timedelta, timezone
@@ -10,7 +9,7 @@ from workq import (agents, claims, limits, looping, presence, settings, standing
                    versioning, working)
 from workq.commands import claim, reporting_errors, text
 from workq.github import GitHubError, PullRequests, login
-from workq.visibility import say
+from workq.visibility import say, to_json
 
 OPEN = ("claimed", "submitted", "paused")
 
@@ -25,7 +24,8 @@ def register(subparsers):
                     "work is saved every save_every minutes and the claim renewed; after "
                     "minutes_per_task it is ended. A claim that the agent neither submitted nor "
                     "paused is then paused with the reason. Then it goes on to the next task, and "
-                    "while there is none it looks again every 5 minutes. A change request on one "
+                    "while there is none it looks again every look_every minutes (default "
+                    f"{settings.WORKER_DEFAULTS['look_every']}). A change request on one "
                     "of its pull requests comes before a new task. Ctrl-C once finishes the task "
                     "at hand and then stops; twice stops the agent too. Three runs in a row "
                     "without a submission stop it. The agent has your rights on this machine: "
@@ -101,7 +101,8 @@ def run(args):
         runner.up, runner.presence = up, there
         with runner.stop.listening():
             try:
-                stopped = looping.keep_going(runner.step, runner.stop, _note)
+                stopped = looping.keep_going(runner.step, runner.stop, _note,
+                                             worker.values["look_every"] * working.MINUTE)
             except KeyboardInterrupt:
                 _note("stopped")
                 return claim.INTERRUPTED
@@ -117,7 +118,7 @@ def _status(as_json):
         working.settings_of(current)  # it says what is wrong
     values = worker.values if worker else settings.WORKER_DEFAULTS
     if as_json:
-        print(json.dumps(limits.facts(values), indent=2, ensure_ascii=False))
+        print(to_json(limits.facts(values)))
     else:
         say("\n".join(limits.status(values)))
     return 0

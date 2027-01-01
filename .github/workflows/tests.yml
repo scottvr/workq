@@ -10,10 +10,12 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same pull request or branch replaces a run that has not finished.
+# A newer push to the same pull request replaces a run that has not finished. A run for a branch goes
+# on: a new sprint starts at the commit of the last delivery, whose pull request shows that run too,
+# and a cancelled run there looks like a failure.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:

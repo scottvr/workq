@@ -1,4 +1,4 @@
-"""Explain a push that GitHub refused because the user may not write to the repo.
+"""Explain a push that GitHub refused because the user has no write access to the repo.
 
 GitHub is asked only after such a refusal, so nothing here slows down a push that works.
 """
@@ -34,15 +34,16 @@ def push_error(repo, remote, error):
     if not (can_write is False or denied and (can_write is None or other)):
         return unchanged
 
-    said = [f"GitHub refused the push: {other or user or pusher or 'your login'} may not write to "
-            f"{name}. Claiming and submitting tasks need write access, but not admin access."]
+    said = [f"GitHub refused the push: {other or user or pusher or 'your login'} does not have "
+            f"write access to {name}. Claiming and submitting tasks need write "
+            "access, but not admin access."]
     if user:
         said.append(f"`gh` is logged in as {user}" + (f", but Git pushed as {other}." if other
                                                       else "."))
     else:
         said.append("`gh auth status` shows who you are logged in as.")
     if can_write:
-        said.append(f"{user} may write there, so make Git use that login: over HTTPS, "
+        said.append(f"{user} has write access there, so make Git use that login: over HTTPS, "
                     "`gh auth setup-git` does it.")
         return " ".join(said)
     invitation = next((found for found in _ask(invitations) or ()
@@ -51,7 +52,7 @@ def push_error(repo, remote, error):
         said.append(f"An invitation is waiting for {user or 'you'}: accept it at {invitation.url} "
                     "and run this again.")
     else:
-        said.append("An invitation may be waiting to be accepted: look "
+        said.append("An invitation might be waiting to be accepted: look "
                     f"{f'at {page}' if page else 'on GitHub'}. If there is none, ask the project's "
                     "lead for write access.")
     return " ".join(said)

@@ -1,6 +1,5 @@
 """`workq watch`: print one line with the time whenever the queue changes."""
 import argparse
-import json
 import sys
 from datetime import datetime, timezone
 
@@ -8,6 +7,7 @@ from workq import announcing, discord, settings, watching
 from workq.claims import Queue
 from workq.commands import reporting_errors
 from workq.github import PullRequests
+from workq.visibility import to_json
 
 
 def register(subparsers):
@@ -106,7 +106,7 @@ def run(args):
 
     def emit(event):
         if args.json:
-            print(json.dumps(event.to_data(), ensure_ascii=False), flush=True)
+            print(to_json(event.to_data(), indent=None), flush=True)
         else:
             print(event.line(), flush=True)
 

@@ -4,7 +4,7 @@ import sys
 from workq import versioning
 from workq.commands import reporting_errors, text
 from workq.saving import save_work
-from workq.visibility import say
+from workq.visibility import escaped, say
 
 
 def register(subparsers):
@@ -26,5 +26,5 @@ def register(subparsers):
 def run(args):
     claim = save_work(".", args.message, worker_version=versioning.current_version(),
                       note=lambda message: say(f"workq: {message}", file=sys.stderr))
-    print(claim.to_json(), end="")
+    print(escaped(claim.to_json()), end="")
     return 0

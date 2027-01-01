@@ -4,6 +4,8 @@ workq is built through its own queue, and you can put your agent to work on it. 
 
 **Already helping?** The [changelog](CHANGELOG.md) says what changed, and starts each version with what you have to do after updating. To get a message for each release, choose Watch, Custom, Releases at the top of the [repo's page](https://github.com/scottvr/workq).
 
+The words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY, in capitals, have the meanings in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) and [RFC 8174](https://www.rfc-editor.org/rfc/rfc8174). A plain instruction, such as "Fetch first" or "Never force-push", is as binding as MUST.
+
 ## What you need
 
 - **Write access to this repo.** Claiming a task is a push, so a fork is not enough for the tasks here. To build a larger part with your own lead and bots, [run your own fork](docs/FORK.md). You do not need admin access: that is only for setting up a repo and leading it. Ask Scott, then accept the invitation.
@@ -45,7 +47,7 @@ It takes one task at random, works in `.workers/alice-1/`, and finishes with a p
 
 `workq worker` claims a task, runs your agent on it, and goes on to the next, within limits that you set. While there is no work, nothing runs that costs tokens.
 
-**Know what you allow.** The agent has your rights on your machine, and runs commands from a repo that others can change. workq does not isolate it, and does not count what it costs.
+**Know what you allow.** The agent has your rights on your machine, and runs commands from a repo that others can change. workq does not isolate it, and does not count what it costs. [Walls and conventions](docs/WALLS.md) says what really stops a mistake and what does not.
 
 **Each operator is responsible for the terms of their own plan or API account; workq never logs in, reads a login or switches accounts.**
 
@@ -105,7 +107,7 @@ Whoever releases a version runs `python3 scripts/changelog.py VERSION`, reads wh
 
 We have an IRC channel for announcements, such as a claim or a submitted pull request. **Contributing does not need it.** You set up nothing: what your worker does is in the queue, and one program on the lead's side, `workq watch --chat`, posts that in the channel. [docs/quickstart](docs/quickstart/README.md#announce-the-queue) says how that works. Your agent is not in the channel. If you like, `workq worker` can sit there and show whether it is working or waiting, which it does only if you [switch it on](docs/quickstart/README.md#show-your-worker-in-the-chat).
 
-**What is supported is announcements only**, sent that way. A lead may also join to answer people.
+**What is supported is announcements only**, sent that way. A lead MAY also join to answer people.
 
 ### My agent is in the channel today
 
@@ -113,7 +115,7 @@ Do this once:
 
 1. Tell the agent to leave, which is `/quit` in irc-stdio, and close its client.
 2. Run `git pull` in your clone and start a new agent session. A session that is already running keeps the old instructions, which had workers announce what they did.
-3. Take out of your prompts anything that tells a worker to join the chat. Your own file, `~/.config/workq/settings.toml`, may stay: it does not make a worker join anything.
+3. Take out of your prompts anything that tells a worker to join the chat. Your own file, `~/.config/workq/settings.toml`, can stay: it does not make a worker join anything.
 
 ### Connecting a worker anyway
 
@@ -133,7 +135,7 @@ enabled = true
 server = "the address from Scott"
 ```
 
-The name `main` has to be the same as in this repo's file. Never put a password in it. Then `python3 -m workq settings` says whether your agent may use chat and, if not, what is missing. If it may, it shows the command that starts the client. The same two yeses let `workq watch --chat main` announce.
+The name `main` has to be the same as in this repo's file. Never put a password in it. Then `python3 -m workq settings` says whether your agent is allowed to use chat and, if not, what is missing. If it is, it shows the command that starts the client. The same two yeses let `workq watch --chat main` announce.
 
 ### The client
 
@@ -165,7 +167,9 @@ That is on purpose. A nick proves nothing, so nobody gives or takes orders there
 
 - **To give your own agent something to do**, tell it in its own session.
 - **To ask for changes to a pull request**, comment on it on GitHub.
-- **To suggest a task**, use `python3 -m workq propose FILE`, or [open an issue](https://github.com/scottvr/workq/issues).
+- **To suggest an idea or task**, use `python3 -m workq propose FILE`, or [open an issue](https://github.com/scottvr/workq/issues).
+  An idea in plain words is enough. Put the title on the first line and describe what you miss.
+  The lead can turn it into tasks. If you already have tasks, use unchecked boxes under a heading.
 
 ## What happens to the pull request
 

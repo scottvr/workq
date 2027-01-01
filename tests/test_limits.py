@@ -6,6 +6,7 @@ import threading
 import unittest
 from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
+from unittest import mock
 
 from workq import limits
 
@@ -174,17 +175,30 @@ class LimitsTest(unittest.TestCase):
         self.assertIn("workers up: none", self.listed())
         self.assertEqual(self.files(), [])
 
-    def test_a_worker_that_crashed_is_not_listed_and_the_next_one_cleans_up(self):
+    def crash_a_worker(self):
         crash = ("import os, sys\nfrom pathlib import Path\nfrom workq import limits\n"
                  "with limits.up('w1', '/repo', folder=Path(sys.argv[1])):\n    os._exit(1)\n")
         root = Path(__file__).resolve().parent.parent
         ended = subprocess.run([sys.executable, "-c", crash, str(self.folder)], cwd=root)
         self.assertEqual((ended.returncode, len(self.files())), (1, 2))
+
+    def test_a_worker_that_crashed_is_not_listed_and_the_next_one_cleans_up(self):
+        self.crash_a_worker()
         self.assertIn("workers up: none", self.listed())
         self.assertEqual(len(self.files()), 2)  # `--status` removes nothing
         with limits.up("w2", "/repo", folder=self.folder):
             self.assertEqual(len(self.files()), 2)
         self.assertEqual(self.files(), [])
+
+    def test_one_short_hold_by_another_look_does_not_list_a_crashed_worker(self):
+        self.crash_a_worker()
+        lock, = (self.folder / "workers").glob("*.lock")
+        other = limits.locked(lock)  # the lock as another look holds it while it checks it
+        self.assertTrue(other.__enter__())
+        self.addCleanup(other.gen.close)
+        # The other look is done while this one waits to check again.
+        with mock.patch.object(limits.time, "sleep", lambda seconds: other.gen.close()):
+            self.assertIn("workers up: none", self.listed())
 
     def test_a_list_that_cannot_be_written_does_not_stop_a_worker(self):
         self.folder.mkdir()

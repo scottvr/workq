@@ -566,11 +566,11 @@ class WorkerPromptTest(unittest.TestCase):
     # How each part of the manual prompt begins. workq does 1 to 4 itself, and the other rules
     # are in `working.RULES`. A new part fails here until somebody decides which it is.
     PARTS = (
-        "You are a workq worker", "You are the worker.", "Nobody will choose", "**If the CLI",
-        "**The branch you start", "**Heads up", "| Needed", "Never ask for", "1. **Set up.**",
+        "You are a workq worker", "The words MUST", "You are the worker.", "Nobody will choose",
+        "**If the CLI", "**The branch you start", "**Heads up", "| Needed", "Never ask for", "1. **Set up.**",
         "2. **Look for your own", "3. **Claim.**", "4. **Work in isolation.**", "5. **Keep the",
-        "6. **Verify.**", "7. **Submit.**", "8. **If you cannot", "Other workers may share",
-        "Never push to", "A repo may name", "**Chat is not")
+        "6. **Verify.**", "7. **Submit.**", "8. **If you cannot", "Other workers might share",
+        "Never push to", "A repo can name", "**Chat is not")
 
     def text(self):
         return (ROOT / "docs" / "BOOTSTRAP.md").read_text(encoding="utf-8")
@@ -680,6 +680,56 @@ class TaskTemplateExamplesTest(test_choosing.ChoosingTest):
                                             "--section", "Work")
                 self.assertEqual(code, 1)
                 self.assertIn("still has the template's hint", err)
+
+
+class RuleWordsTest(unittest.TestCase):
+    """Rules use the words of RFC 2119 in capitals, so that a doubt is never read as a ban."""
+
+    INSTRUCTIONS = ("README.md", "AGENTS.md", "CONTRIBUTING.md", "workq-v0.md", "docs/BOOTSTRAP.md",
+                    "docs/CLAIMS.md", "docs/FORK.md", "docs/HUMANS.md", "docs/LEAD.md",
+                    "docs/quickstart/README.md")
+    HISTORY = {"DOGFOOD.md", "workq-0.2.0-ARCHITECTURE.md"}  # records of what was, not rules
+
+    @staticmethod
+    def plain(path):
+        """Return the text of `path` without code, which quotes other things."""
+        lines, fence = [], None
+        for line in path.read_text(encoding="utf-8").splitlines():
+            mark = FENCE_RE.match(line)
+            if mark and (fence is None or mark[1].startswith(fence)):
+                fence = mark[1] if fence is None else None
+            elif fence is None:
+                lines.append(line)
+        return re.sub(r"`[^`\n]*`", "`code`", "\n".join(lines))
+
+    def found(self, pattern, path):
+        text = self.plain(path)
+        return [f"{path.name}: {text[max(0, match.start() - 50):match.end() + 30]!r}"
+                for match in re.finditer(pattern, text)]
+
+    def test_instructions_say_what_their_rule_words_mean(self):
+        for name in self.INSTRUCTIONS:
+            with self.subTest(name):
+                text = (ROOT / name).read_text(encoding="utf-8")
+                self.assertEqual(text.count(working.RULE_WORDS), 1)
+
+    def test_instructions_have_rule_words_only_in_capitals(self):
+        found = [problem for name in self.INSTRUCTIONS
+                 for problem in self.found(r"\b(may|must|shall|should)\b", ROOT / name)]
+        self.assertEqual(found, [], "use capitals for a rule, and might or can for a possibility")
+
+    def test_no_document_says_may_not_in_lower_case(self):
+        found = [problem for path in [*DOC_FILES, ROOT / "workq-v0.md"]
+                 if path.name not in self.HISTORY
+                 for problem in self.found(r"\bmay\s+not\b", path)]
+        self.assertEqual(found, [], "say must not, might not, or what is so")
+
+    def test_the_check_sees_prose_and_not_code(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / "tests") as folder:
+            path = Path(folder) / "page.md"
+            path.write_text("You may\nnot. `may not`\n```\nmay not\n```\nMAY NOT\n",
+                            encoding="utf-8")
+            self.assertEqual(len(self.found(r"\bmay\s+not\b", path)), 1)
 
 
 if __name__ == "__main__":

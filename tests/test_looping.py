@@ -28,12 +28,12 @@ class KeepGoingTest(unittest.TestCase):
                 raise result
             return result
 
-        return looping.keep_going(step, self.stop, self.notes.append), results
+        return looping.keep_going(step, self.stop, self.notes.append, 60.0), results
 
     def test_it_waits_only_when_there_was_nothing(self):
         stopped, left = self.run_through((True, "a"), None, None, (True, "b"))
         self.assertEqual((stopped, left), (False, []))
-        self.assertEqual(self.waits, [looping.LOOK_EVERY] * 2)
+        self.assertEqual(self.waits, [60.0] * 2)
 
     def test_a_submission_starts_the_count_of_failures_again(self):
         stopped, left = self.run_through(

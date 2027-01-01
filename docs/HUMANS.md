@@ -4,6 +4,8 @@ You do not need an agent to use workq, and you do not have to let one decide any
 
 You need the `workq` command and a repo that is set up for it. The [quick start](quickstart/README.md) covers both. Run every command below in a clone of that repo. In a clone of workq itself, type `python3 -m workq` for `workq`.
 
+The words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY, in capitals, have the meanings in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) and [RFC 8174](https://www.rfc-editor.org/rfc/rfc8174). A plain instruction, such as "Fetch first" or "Never force-push", is as binding as MUST.
+
 ## See what is going on
 
 None of these change anything:
@@ -80,7 +82,7 @@ After you have handed the task in, `workq release` is refused. Ask the person wh
 
 ## Run the project yourself
 
-If the repo's `.workq/settings.toml` has a `[lead]` table, the commands in this section that change something work only for the logins it lists. That prevents mistakes and is not protection: whoever may write to the repo can still push with Git, and agents that share your login count as you. [Handing over the lead](LEAD.md#keep-the-leads-commands-to-the-leads) says how to set it up.
+If the repo's `.workq/settings.toml` has a `[lead]` table, the commands in this section that change something work only for the logins it lists. That prevents mistakes and is not protection: whoever has write access to the repo can still push with Git, and agents that share your login count as you. [Handing over the lead](LEAD.md#keep-the-leads-commands-to-the-leads) says how to set it up.
 
 **Add tasks.** Edit `TASKS.md` and merge that through a pull request, as with any other file. During a sprint, that goes to the sprint's branch, and `workq status` shows which one it is. Or write the tasks in a file of their own and let workq open the pull request:
 
@@ -99,7 +101,7 @@ The quick start says [how to write tasks](quickstart/README.md#2-write-some-task
 workq hold TASK --for sam
 ```
 
-**Review.** Read the pull request on GitHub as you would anyone's. `workq review PR` gathers the facts in one place: which task it is for, what it changes, whether the tests passed, and whether it still merges. Read changes to `TASKS.md` as carefully as code, because merging them publishes tasks. A worker's pull request should change only its own task there. Ideas for more work are in its description, and you decide which to publish. Then:
+**Review.** Read the pull request on GitHub as you would anyone's. `workq review PR` gathers the facts in one place: which task it is for, what it changes, whether the tests passed, and whether it still merges. Read changes to `TASKS.md` as carefully as code, because merging them publishes tasks. A worker's pull request MUST change only its own task there. Ideas for more work are in its description, and you decide which to publish. Then:
 
 - **To accept it**, merge it on GitHub. That finishes the task, because the pull request already has its box checked. Nothing else is needed.
 - **To ask for changes**, run `workq revise PR --reason "Why"`. It records the request in the task's claim and comments on the pull request, so the worker sees it even if it shares your GitHub login. The task stays submitted; `workq watch --worker ID` reports the request with its whole text until answered, `workq status` shows that changes were requested, and the worker pushes to the same branch and answers with `workq submit TASK --attempt ATTEMPT --answers ID`, where `ID` is the request's. You can also comment on the pull request; a worker looks for comments only before it claims another task and before it stops, so tell its operator if it has stopped.

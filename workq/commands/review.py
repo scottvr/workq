@@ -1,9 +1,8 @@
 """`workq review`: gather what a maintainer needs to judge a pull request."""
-import json
 
 from workq import reviewing
 from workq.commands import reporting_errors
-from workq.visibility import say
+from workq.visibility import say, to_json
 
 WARNING = ("With --test COMMAND, runs COMMAND in the merged temporary checkout. This runs the "
            "pull request's code on this machine.")
@@ -42,7 +41,7 @@ def register(subparsers):
 def run(args):
     result = reviewing.review(".", args.pull, diff=args.diff, test_command=args.test)
     if args.json:
-        print(json.dumps(result.to_data(), indent=2, ensure_ascii=False))
+        print(to_json(result.to_data()))
     else:
         say(reviewing.format_review(result))
     failed_test = result.test is not None and result.test.exit_code != 0

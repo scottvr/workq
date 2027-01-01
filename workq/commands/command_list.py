@@ -1,9 +1,9 @@
 """`workq commands`: list the subcommands, by default as one-line descriptions."""
-import json
 import sys
 
 from workq import catalog
 from workq.commands import reporting_errors
+from workq.visibility import to_json
 
 
 def register(subparsers):
@@ -28,7 +28,7 @@ def register(subparsers):
 def run(args):
     data = catalog.describe()
     if args.json:
-        print(json.dumps(data, indent=2, ensure_ascii=False))
+        print(to_json(data))
     else:
         sys.stdout.write(catalog.format_text(data))
     return 0

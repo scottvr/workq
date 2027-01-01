@@ -114,10 +114,10 @@ class Claim:
     attempt: str
     branch: str
     expires_at: datetime
-    deadline: datetime | None = None  # None in records written before there were deadlines
+    deadline: datetime | None = None  # every new claim has one
     pr: int | None = None
     reason: str | None = None
-    target: str | None = None  # None in records written before there were targets
+    target: str | None = None  # every new claim has one
     worker_version: str | None = None  # the workq version reported by the worker
     version_attempt: str | None = None  # the attempt that version belongs to
     revise: Revision | None = None  # the latest request for changes, if any
@@ -145,7 +145,9 @@ class Claim:
     def from_json(cls, text):
         """Parse a record, raising ValueError if it does not follow the documented format.
 
-        `deadline` and `target` may be missing. Fields this version does not know are kept in `unknown`.
+        A record that lacks a field in `_ADDED` is still read, so that a queue with an incomplete
+        record keeps working. Only `revise` is meant to be left out. Fields
+        this version does not know are kept in `unknown`.
         """
         data = json.loads(text)
         required = [name for name in _FIELDS if name not in _ADDED]
@@ -192,7 +194,7 @@ class Claim:
 
 
 _FIELDS = tuple(field.name for field in fields(Claim) if field.name != "unknown")
-_ADDED = ("deadline", "target", "worker_version", "version_attempt", "revise")  # older records lack
+_ADDED = ("deadline", "target", "worker_version", "version_attempt", "revise")  # may be None
 
 
 @dataclass(frozen=True)
@@ -254,7 +256,7 @@ def parse_record(path, content):
 def claim_record(snapshot, heading, text, base, worker, *, task=None, lease=DEFAULT_LEASE,
                  deadline=DEFAULT_DEADLINE, take_expired=False, target=None, now=None,
                  worker_version=None):
-    """Return the record for a new claim on `snapshot`, or raise why it may not be taken."""
+    """Return the record for a new claim on `snapshot`, or raise why it cannot be taken."""
     now = _utc(now)
     if task is not None and not _TASK_ID.fullmatch(task):
         raise ValueError(f"not a task ID: {task!r}")
@@ -284,7 +286,7 @@ def claim_record(snapshot, heading, text, base, worker, *, task=None, lease=DEFA
 
 
 def renewal(snapshot, task, attempt, *, lease=DEFAULT_LEASE, now=None, worker_version=None):
-    """Return the record after renewing `task`, or raise why it may not be renewed."""
+    """Return the record after renewing `task`, or raise why it cannot be renewed."""
     now = _utc(now)
     claim = snapshot.held(task, attempt)
     expires_at = now + lease
@@ -300,7 +302,7 @@ def renewal(snapshot, task, attempt, *, lease=DEFAULT_LEASE, now=None, worker_ve
 
 
 def submission(snapshot, task, attempt, pr, *, worker_version=None):
-    """Return the record after submitting `task` as PR `pr`, or raise why it may not be."""
+    """Return the record after submitting `task` as PR `pr`, or raise why it cannot be."""
     if type(pr) is not int or pr < 1:
         raise ValueError(f"not a pull request number: {pr!r}")
     claim = snapshot.held(task, attempt)
@@ -365,13 +367,13 @@ def stopped_record(claim, state, reason, *, worker_version=None):
 
 
 def stopping(snapshot, task, attempt, state, reason, *, worker_version=None):
-    """Return the record after pausing or releasing `task`, or raise why it may not be."""
+    """Return the record after pausing or releasing `task`, or raise why it cannot be."""
     return stopped_record(snapshot.held(task, attempt), state, reason,
                           worker_version=worker_version)
 
 
 def rejection(snapshot, task, attempt, pr, reason, *, pause=False):
-    """Return the record after rejecting submitted PR `pr`, or raise why it may not be."""
+    """Return the record after rejecting submitted PR `pr`, or raise why it cannot be."""
     claim = snapshot.claims.get(task)
     if claim is None or (claim.attempt, claim.state, claim.pr) != (attempt, "submitted", pr):
         raise NotOwner(f"{task} is no longer submitted as PR {pr} by {attempt}; "

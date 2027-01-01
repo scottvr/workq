@@ -1,10 +1,10 @@
 """List the calls whose cost is unknown, and settle them from the provider's records."""
-import json
 import sys
 
 from workq.claims import TIME_FORMAT
 from workq.ledger import Ledger, LedgerError
 from workq.table import print_table
+from workq.visibility import to_json
 
 
 def register(subparsers):
@@ -42,7 +42,7 @@ def run_list(args):
     if args.reverse:
         reservations.reverse()
     if args.json:
-        print(json.dumps(_to_data(ledger, reservations), indent=2, ensure_ascii=False))
+        print(to_json(_to_data(ledger, reservations)))
         return 0
     print(f"ledger: {ledger.path}")
     if not reservations:

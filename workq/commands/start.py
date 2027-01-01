@@ -4,7 +4,7 @@ import sys
 from workq import starting
 from workq.claims import ClaimsError, Queue
 from workq.commands import claim, reporting_errors
-from workq.visibility import say
+from workq.visibility import escaped, say
 
 
 def register(subparsers):
@@ -32,7 +32,7 @@ def run(args):
     starting.check_place(root, args.worker)
 
     def show(record):
-        print(record.to_json(), end="", file=sys.stderr, flush=True)
+        print(escaped(record.to_json()), end="", file=sys.stderr, flush=True)
 
     def check_out(queue, record):
         stays = f"the claim on {record.task} stays; run the same command again to carry on"

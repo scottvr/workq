@@ -7,6 +7,7 @@ from workq import settings
 from workq.claims import Queue
 from workq.commands import reporting_errors
 from workq.github import GitHubError, login
+from workq.visibility import to_json
 
 _WORKER = settings.WORKER_DEFAULTS
 
@@ -47,8 +48,10 @@ def register(subparsers):
                     f"{_WORKER['tasks_per_day']}); minutes_per_task (default "
                     f"{_WORKER['minutes_per_task']}); hours, in local time and also across "
                     "midnight, such as 22:00-07:00 (default "
-                    f"{_WORKER['hours']}, the whole day); and save_every, in minutes (default "
-                    f"{_WORKER['save_every']}). Its table [worker.commands] may give a worker ID a "
+                    f"{_WORKER['hours']}, the whole day); save_every, in minutes (default "
+                    f"{_WORKER['save_every']}); and look_every, how many minutes lie between two "
+                    f"looks for work while there is none (default {_WORKER['look_every']}). Its table "
+                    "[worker.commands] may give a worker ID a "
                     "command of its own, which that worker runs in place of command. With presence = "
                     "true (default false), workq worker also sits in the IRC channel that both "
                     "files allow, and shows whether it works or waits. An error in it, such as an unknown key, "
@@ -65,7 +68,7 @@ def run(args):
     result = settings.build_settings(Queue("."))
     lead = _lead(result.lead)
     if args.json:
-        print(json.dumps({**result.to_data(), "lead": lead}, indent=2, ensure_ascii=False))
+        print(to_json({**result.to_data(), "lead": lead}))
     else:
         _render(result)
         _render_worker(result)
@@ -99,11 +102,12 @@ def _render_lead(lead):
     print()
     print(f"leads: {', '.join(lead['logins']) or 'unknown'}")
     if lead["you"] is None:
-        print(f"whether your gh login may run lead commands here: unknown ({lead['problem']})")
+        print(f"whether your gh login can run lead commands here: unknown ({lead['problem']})")
     else:
-        may = "may" if lead["you"] else "may not"
-        print(f"the gh login {lead['login']} {may} run lead commands here")
-    print("an agent started as a worker is still a worker, whatever its login may run")
+        says = ("can run lead commands here" if lead["you"] else
+                "is not one of the leads, so workq refuses it lead commands here")
+        print(f"the gh login {lead['login']} {says}")
+    print("an agent started as a worker is still a worker, whatever its login can run")
 
 
 def _render(result):
@@ -173,7 +177,7 @@ def _render_command(chat):
     if variable := chat.values["password_env"]:
         print(f'  the server wants a password, which is in the variable {variable}: also add '
               f'--password="${variable}"')
-        print("  while the client runs, other users of this computer may be able to see it")
+        print("  while the client runs, other users of this computer might be able to see it")
 
 
 # Whose each yes is, and who writes it. It names them so that an agent does not give either one itself.

@@ -1,7 +1,10 @@
 """`workq show`, against a local bare repo and a stand-in for `gh`."""
 import json
+import os
 import sys
 import unittest
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from tests import test_choosing
@@ -233,6 +236,35 @@ class ListTest(ShowingTest):
 
 
 class ShowTest(ShowingTest):
+    def test_a_change_to_a_submitted_record_keeps_the_time_it_was_submitted(self):
+        @contextmanager
+        def at(hour):
+            """Set the clock for the commits of these tests and for those of the queue."""
+            now = datetime(2026, 1, 5, hour, tzinfo=timezone.utc)
+            with (mock.patch("time.time", return_value=now.timestamp()),
+                  mock.patch.dict(os.environ, GIT_COMMITTER_DATE=now.isoformat())):
+                yield
+
+        self.tasks("- [ ] One.")
+        with at(9):
+            claim = self.hold("One.")
+        with at(10):
+            self.queue.renew(claim.task, claim.attempt,
+                             now=datetime.now(timezone.utc) + timedelta(minutes=5))
+        [attempt] = self.show(claim.task).attempts
+        self.assertEqual((attempt.claimed_at.hour, attempt.changed_at.hour), (9, 10))
+        with at(11):
+            claim = self.queue.submit(claim.task, claim.attempt, 1)
+        with at(12):
+            self.write(claim, worker_version="0.0.1+unknown", version_attempt=claim.attempt)
+        [attempt] = self.show(claim.task).attempts
+        self.assertEqual((attempt.claimed_at.hour, attempt.changed_at.hour), (9, 11))
+        self.assertEqual(attempt.claim.worker_version, "0.0.1+unknown")
+        with at(13):
+            self.queue.release(claim.task, MAINTAINER, "Not this way.")
+        [attempt] = self.show(claim.task).attempts
+        self.assertEqual(attempt.changed_at.hour, 13)
+
     def test_every_attempt_is_shown(self):
         self.tasks("- [ ] One.")
         first = self.hold("One.", expired=True)

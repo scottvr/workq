@@ -520,7 +520,7 @@ class CheckBackendTest(ServerTest):
         self.answer = 500, error("api_error", f"broken {KEY}")
         status, _, err = self.check(task="0.008")
         self.assertEqual(status, 1)
-        self.assertIn("may have been billed", err)
+        self.assertIn("might have been billed", err)
         self.assertIn("nothing was sent", self.check(task="0.008")[2])
         self.assertEqual(len(self.received), 1)
 
