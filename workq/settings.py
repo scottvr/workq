@@ -371,8 +371,15 @@ def _parse_file(text, display, *, operator):
         if key == "lead" and not operator:
             _parse_lead(result, value, display)
             continue
-        if key == "worker" and operator:
-            _parse_worker(result, value, display)
+        if key == "worker":
+            if operator:
+                _parse_worker(result, value, display)
+            else:
+                result.errors += [
+                    f"{display}: [worker] belongs only in the operator's own file, "
+                    "~/.config/workq/settings.toml, because whoever runs an agent decides which "
+                    "one and how much it may do. Nothing in it is used",
+                    *_secret_errors({key: value}, "", display)]
             continue
         result.errors += _secret_errors({key: value}, "", display)
         if _looks_secret(key):
