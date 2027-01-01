@@ -158,14 +158,14 @@ class Watcher:
             events += current
             if github_error is None and results is not None:
                 events += self._conflict_events(snapshot, results, mergeable_by_pr, now)
-            events += self._revise_events(snapshot, now)
+            events += self._revise_events(snapshot, results, now)
             if github_error is None:
                 events += self._feedback_events(new_feedback, pulls,
                                                 self._owners(snapshot, results), now)
             if github_error is not None and not self.in_outage:
                 self.in_outage = True
                 events.append(Event(now, "outage", {"reason": _reason(github_error)}))
-            return events
+            return _without_finished_requests(events, results)
 
         events = []
         if github_error is not None:
@@ -178,7 +178,7 @@ class Watcher:
 
         events += self._queue_events(snapshot, status, config_versions, current_config,
                                      histories, now)
-        events += self._revise_events(snapshot, now)
+        events += self._revise_events(snapshot, results, now)
         if github_error is None and results is not None:
             if not self.github_ready:
                 self._baseline_github(results, checks_by_pr)
@@ -189,7 +189,7 @@ class Watcher:
             events += self._conflict_events(snapshot, results, mergeable_by_pr, now)
             events += self._feedback_events(new_feedback, pulls,
                                             self._owners(snapshot, results), now)
-        return events
+        return _without_finished_requests(events, results)
 
     def _concerns(self, *claims):
         """Whether any of these versions of a record is news for whoever is watching."""
@@ -268,13 +268,18 @@ class Watcher:
                                             None if self.worker is None else own, now)
         return events
 
-    def _revise_events(self, snapshot, now):
-        """Report unanswered change requests, with their whole text, until answered."""
+    def _revise_events(self, snapshot, results, now):
+        """Report unanswered change requests, with their whole text, until answered.
+
+        One on a pull request that has been merged or closed is left out. Without `results`, or for a
+        pull request that is not among them, nobody can tell, and it is reported.
+        """
+        finished = _finished(results)
         events = []
         for task_id, claim in sorted(snapshot.claims.items()):
             revision = claim.revise
             if (claim.state != "submitted" or revision is None or revision.answered
-                    or not self._concerns(claim)):
+                    or claim.pr in finished or not self._concerns(claim)):
                 continue
             if not self.once:
                 if revision.id in self.revision_seen:
@@ -517,6 +522,21 @@ class Watcher:
                     events.append(_checks_event(pull, checks, snapshot, now))
             self.checks_state[pull.number] = (finished, signature)
         return events
+
+
+def _finished(results):
+    """Return the numbers of the pull requests known to be merged or closed."""
+    return {pull.number for pull in results or () if pull.state != "open"}
+
+
+def _without_finished_requests(events, results):
+    """Take change requests off the records of claims whose pull request is finished."""
+    finished = _finished(results)
+    for event in events:
+        request = event.data.get("revise")
+        if request and not request["answered"] and event.data["pr"] in finished:
+            event.data["revise"] = None
+    return events
 
 
 def _checks_event(pull, checks, snapshot, now):
