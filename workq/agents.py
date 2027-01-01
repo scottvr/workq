@@ -184,11 +184,10 @@ class _Session:
         self.group = process.pid
         return process
 
-    def _find(self):
-        """Return the processes of the command that still run."""
+    def _find(self, table):
+        """Return the processes in `table` that the command started."""
         if self.group is None:
             return set()
-        table = _processes()
         found = {pid for pid, (parent, group) in table.items()
                  if group == self.group or pid in self.seen or self._marked(pid)}
         while True:
@@ -210,14 +209,17 @@ class _Session:
             return False
 
     def alive(self):
-        return bool(self._find())
+        return bool(self._find(_processes()))
 
     def _signal(self, number):
-        found = self._find()
-        if found:
+        # Each process once: a second signal could come while an agent cleans up after the first.
+        table = _processes()
+        found = self._find(table)
+        outside = [pid for pid in found if table[pid][1] != self.group]
+        if len(outside) < len(found):
             with contextlib.suppress(OSError):
                 os.killpg(self.group, number)
-        for pid in found:
+        for pid in outside:
             with contextlib.suppress(OSError):
                 os.kill(pid, number)
 
