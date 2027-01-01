@@ -81,14 +81,21 @@ class AgentRepo(test_choosing.ChoosingTest):
         self.pulls()
         self.tasks("- [ ] One.")
 
-    def agent(self, mode, **settings):
-        command = [sys.executable, str(self.root / "agent.py"), mode, str(self.prompt_file)]
+    def agent(self, mode, *, own=None, **settings):
+        """Name the stand-in as the agent. `own` gives worker IDs a mode of their own."""
+        def words_for(mode):
+            command = [sys.executable, str(self.root / "agent.py"), mode, str(self.prompt_file)]
+            # A literal string of TOML, so that a path of Windows needs no escapes.
+            return ", ".join(f"'{word}'" for word in command)
+
+
         lines = "".join(f"{key} = {value}\n" for key, value in settings.items())
         (self.root / "config" / "workq").mkdir(parents=True, exist_ok=True)
-        # A literal string of TOML, so that a path of Windows needs no escapes.
-        words = ", ".join(f"'{word}'" for word in command)
+        if own:
+            lines += "[worker.commands]\n" + "".join(
+                f"{name} = [{words_for(other)}]\n" for name, other in own.items())
         (self.root / "config" / "workq" / "settings.toml").write_text(
-            f"[worker]\ncommand = [{words}]\n{lines}", encoding="utf-8")
+            f"[worker]\ncommand = [{words_for(mode)}]\n{lines}", encoding="utf-8")
 
     def work(self, mode, *options, **settings):
         self.agent(mode, **settings)
@@ -257,6 +264,39 @@ class WorkerTest(AgentRepo):
         lock.unlink()
         self.assertTrue(saver.save())
         self.assertEqual(self.saved(claim), "half\n")
+
+
+class OwnCommandTest(AgentRepo):
+    """A worker ID with a command of its own."""
+
+    def run_as(self, name):
+        return self.workq("worker", "--once", "--worker", name)
+
+    def test_a_worker_id_runs_its_own_command_and_others_run_the_usual_one(self):
+        self.tasks("- [ ] One.", "- [ ] Two.")
+        self.agent("fail", own={"big": "finish"})
+        code, _, err = self.run_as("big")
+        self.assertEqual(code, 0, err)
+        code, out, _ = self.run_as("small")
+        self.assertEqual(code, 1)
+        self.assertIn("the agent ended with status 2", out)
+
+    def test_two_commands_count_towards_the_same_tasks_per_day(self):
+        self.agent("finish", own={"big": "finish"}, tasks_per_day=1)
+        code, _, err = self.run_as("big")
+        self.assertEqual(code, 0, err)
+        self.tasks("- [ ] Two.")
+        code, _, err = self.run_as("small")
+        self.assertIn("tasks_per_day: 1 runs were started today", err)
+
+    def test_a_worker_id_without_any_command_is_refused_before_it_claims(self):
+        (self.root / "config" / "workq").mkdir(parents=True)
+        (self.root / "config" / "workq" / "settings.toml").write_text(
+            '[worker.commands]\nbig = ["no-such-program"]\n', encoding="utf-8")
+        code, _, err = self.run_as("small")
+        self.assertEqual(code, 1)
+        self.assertIn("names no agent for the worker ID small", err)
+        self.assertEqual(self.queue.load().claims, {})
 
 
 class LoopTest(AgentRepo):

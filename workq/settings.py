@@ -167,15 +167,18 @@ class Lead:
         return login.casefold() in {name.casefold() for name in self.logins}
 
 
-# The operator's `[worker]` table. Without `command` there is no agent to run.
+# The operator's `[worker]` table. `commands` gives a worker ID its own agent command, and a worker
+# ID without one runs `command`. Without either there is no agent to run.
 WORKER_DEFAULTS = {
     "command": (),
     "tasks_per_day": 3,
     "minutes_per_task": 120,
     "hours": "00:00-24:00",
     "save_every": 15,
+    "commands": {},
 }
 _COMMAND_EXAMPLE = 'command = ["claude", "-p"]'
+_ID_EXAMPLE = 'alice-1 = ["claude", "-p"]'
 _HOURS = re.compile(r"([01][0-9]|2[0-3]):([0-5][0-9])-(?:([01][0-9]|2[0-3]):([0-5][0-9])|24:00)")
 
 
@@ -189,11 +192,18 @@ class Worker:
 
     @property
     def allowed(self):
-        return not self.errors and bool(self.values["command"])
+        """Whether there is an agent to run, at least for some worker ID."""
+        return not self.errors and bool(self.values["command"] or self.values["commands"])
+
+    def command_for(self, name):
+        """Return the command that the worker ID `name` runs, which is empty if there is none."""
+        return self.values["commands"].get(name, self.values["command"])
 
     def to_data(self):
         return {"allowed": self.allowed, "wrong": bool(self.errors),
-                "settings": {**self.values, "command": list(self.values["command"])},
+                "settings": {**self.values, "command": list(self.values["command"]),
+                             "commands": {name: list(command) for name, command
+                                          in self.values["commands"].items()}},
                 "sources": dict(self.sources)}
 
 
@@ -505,12 +515,33 @@ def _parse_worker(result, table, display):
                 # A misspelled limit, or one that only a later workq knows, must not go unnoticed.
                 errors.append(f"{display}: unknown key worker.{key}. The keys are "
                               f"{', '.join(WORKER_DEFAULTS)}")
+        elif key == "commands":
+            values[key] = _parse_commands(value, display, errors)
         elif problem := _validate_worker(key, value):
             errors.append(f"{display}: worker.{key} {problem}")
         else:
             values[key] = tuple(value) if key == "command" else value
     result.errors += errors
     result.worker = _worker(display, {} if errors else values, errors)
+
+
+def _parse_commands(table, display, errors):
+    """Return the commands of `[worker.commands]` by worker ID, adding what is wrong to `errors`."""
+    if not isinstance(table, dict):
+        errors.append(f"{display}: worker.commands must be a table, [worker.commands], with such a "
+                      f"line for each worker ID as {_ID_EXAMPLE}")
+        return {}
+    commands = {}
+    for name, command in table.items():
+        field_name = f"worker.commands.{json.dumps(name, ensure_ascii=False)}"
+        if not name.isprintable() or name != name.strip() or not name:
+            errors.append(f"{display}: {field_name} is not a worker ID, which has no control "
+                          "characters and no space at either end")
+        elif problem := _validate_worker("command", command):
+            errors.append(f"{display}: {field_name} {problem}")
+        else:
+            commands[name] = tuple(command)
+    return commands
 
 
 def _validate_worker(key, value):
