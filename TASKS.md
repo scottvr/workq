@@ -49,9 +49,9 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [ ] Without `--chat`, `workq watch` behaves as before. Tests use a local stand-in for the server and need no network.
   - [ ] `docs/quickstart/README.md` says how to run it, and that one per project is enough.
 
-- [ ] (chat-channel-name) Name the chat channel after the repo unless the settings say otherwise.
+- [x] (chat-channel-name) Name the chat channel after the repo unless the settings say otherwise.
   Why: a server can serve several projects, and `#OWNER_REPO` needs no agreement.
-  Done when:
+  Done when: <!-- workq:wq-7a12b4fc -->
   - [x] An IRC chat without `channel` uses `#OWNER_REPO` from the GitHub repo that workers push to, in lower case. `workq settings` shows it as a default. `channel` still overrides it.
   - [x] A name longer than 64 characters is an error that asks for `channel`, and is not cut.
   - [x] The docs say that the name of a private repo then shows on the server. This repo's own file sets `channel` as it does today.
