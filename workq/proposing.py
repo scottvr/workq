@@ -33,6 +33,7 @@ class ProposalSummary:
     title: str
     author: str
     may_write: bool | None
+    kind: str
 
 
 def propose(repo, source):
@@ -87,6 +88,14 @@ def proposal_text(issue):
     return IDEA.sub("", issue.body)
 
 
+def proposal_kind(issue):
+    if MARKER.match(issue.title):
+        return "tasks"
+    if IDEA.search(issue.body):
+        return "idea"
+    return None
+
+
 def list_proposals(repo):
     """Return the open issues that look like workq proposals."""
     issues = Issues(repo)
@@ -97,8 +106,10 @@ def list_proposals(repo):
         raise _translate(error) from error
     summaries = []
     access_cache = {}
-    for issue in sorted((item for item in open_issues if MARKER.match(item.title)),
-                        key=lambda item: item.number):
+    for issue in sorted(open_issues, key=lambda item: item.number):
+        kind = proposal_kind(issue)
+        if kind is None:
+            continue
         if issue.author not in access_cache:
             try:
                 access_cache[issue.author] = issues.may_write(issue.author)
@@ -106,7 +117,7 @@ def list_proposals(repo):
                 access_cache[issue.author] = None
         summaries.append(ProposalSummary(
             issue.number, safe_line(issue.title), safe_line(issue.author),
-            access_cache[issue.author]))
+            access_cache[issue.author], kind))
     return summaries
 
 
@@ -118,7 +129,7 @@ def proposal_issue(repo, number):
         issue = issues.get(number)
     except GitHubError as error:
         raise _translate(error) from error
-    if not MARKER.match(issue.title):
+    if proposal_kind(issue) is None:
         raise ProposeError(f"issue #{number} is not a workq proposal")
     try:
         may_write = issues.may_write(issue.author)
@@ -128,9 +139,9 @@ def proposal_issue(repo, number):
 
 
 def show_proposal(repo, number):
-    """Return the safely displayed boxes of proposal issue `number`."""
+    """Return the safely displayed text of proposal issue `number`."""
     issue, _ = proposal_issue(repo, number)
-    return safe_body(issue.body)
+    return safe_body(proposal_text(issue))
 
 
 def same_text(one, two):

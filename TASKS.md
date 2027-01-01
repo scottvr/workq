@@ -22,7 +22,7 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Not part of this: turning an idea into tasks. The lead does that.
   Done when:
   - [x] A file without any box is proposed as an idea: its first line becomes the issue's title and the text stays as written. Running the command again reuses the issue, as it does now. An empty file is an error. A file with boxes is checked and proposed as before.
-  - [ ] `workq propose` lists ideas beside the other proposals and says which is which. With `--show N` the text of an idea is printed safely, and `workq publish` refuses it with a message that says it has no task yet.
+  - [x] `workq propose` lists ideas beside the other proposals and says which is which. With `--show N` the text of an idea is printed safely, and `workq publish` refuses it with a message that says it has no task yet.
   - [ ] `workq propose --help` and CONTRIBUTING.md say that an idea in plain words is enough.
 
 

@@ -153,6 +153,23 @@ class ProposeTest(test_choosing.ChoosingTest):
         self.assertIn("closed", self.propose(path)[1])
         self.assertEqual(len(self.issues()), 1)
 
+    def test_list_show_and_publish_an_idea(self):
+        self.propose("-", stdin="More detail\n\nShow the reason.\n")
+        self.propose("-", stdin=NEW)
+        issues = self.issues()
+        issues[0]["body"] = issues[0]["body"].replace("reason", "reason\x1b[31m")
+        self.save(issues=issues)
+        code, out, err = self.propose()
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("idea  More detail", out)
+        self.assertIn("tasks  [workq-proposal", out)
+        code, out, err = self.propose("--show", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(out, "More detail\n\nShow the reason [31m.\n")
+        code, out, err = self.workq("publish", self.input(out), "--dry-run")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("no task yet", err)
+
     def test_empty_input_is_rejected(self):
         code, out, err = self.propose(self.input(""))
         self.assertEqual((code, out), (1, ""))

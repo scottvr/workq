@@ -42,7 +42,7 @@ def run(args):
         issue, may_write = proposing.proposal_issue(".", args.show)
         print(f"proposal #{issue.number} by {proposing.safe_line(issue.author)} "
               f"({proposing.access_label(may_write)})", file=sys.stderr)
-        text = proposing.safe_body(issue.body)
+        text = proposing.safe_body(proposing.proposal_text(issue))
         sys.stdout.write(text)
         if not text.endswith("\n"):
             sys.stdout.write("\n")
@@ -54,7 +54,7 @@ def run(args):
             return 0
         for item in proposals:
             print(f"#{item.number}  {item.author} ({proposing.access_label(item.may_write)})  "
-                  f"{item.title}")
+                  f"{item.kind}  {item.title}")
         return 0
     result = proposing.propose(".", args.file)
     if result.closed:
