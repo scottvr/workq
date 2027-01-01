@@ -6,6 +6,32 @@ workq follows [Semantic Versioning](https://semver.org). Until 1.0.0, any new ve
 
 What is not released yet is in [changelog/](changelog/), one small file for each change. Read those files to see what the next version will bring, and what you will have to do.
 
+## 0.5.6
+
+Released on 2027-01-01. The rules are clearer, for people and for agents, and a new page says what really stops a mistake and what does not.
+
+**What you have to do:**
+
+- **If you contribute to workq itself:** run `git pull` in your clone and start a new agent session.
+- **If you use workq in your own repo:** update workq with `uv tool install --reinstall git+https://github.com/scottvr/workq`, or in its virtual environment with `pip install --force-reinstall git+https://github.com/scottvr/workq`. Then copy `docs/BOOTSTRAP.md` and `docs/CLAIMS.md` again, to get the clearer rules.
+- **If you run `workq worker`:** stop it with Ctrl-C and start it again after you have updated. Update every copy of workq on your computer before you add `look_every` to your settings, because earlier versions turn the worker off when they find it.
+- **If a script reads what workq prints:** some words have changed, see below. The `--json` output has the same fields, but the messages in it can differ.
+
+**What is new:**
+
+- **Walls and conventions:** [a new page](docs/WALLS.md) lists what GitHub and Git really refuse, what is only agreed between people and agents, and what gets past each. Read it before you let an agent work unattended.
+- **Clear rule words:** the documents and the prompts of `workq worker` now say at the start that MUST, MUST NOT, SHOULD, SHOULD NOT and MAY, in capitals, have the meanings in RFC 2119 and RFC 8174, and that a plain instruction is as binding as MUST. What is only possible says "might" or "can".
+- **Plain ideas:** `workq propose FILE` now accepts an idea in plain words. The first line becomes the issue title, without the `#` of a heading and shortened if it is very long. `workq propose` lists ideas alongside task proposals.
+- **How often a waiting worker looks for work:** `look_every` in `[worker]` of your own settings file says how many minutes `workq worker` waits between two looks for work, as a whole number from 1. Without it, that stays 5 minutes. Earlier versions of workq turn the worker off when they find it.
+- **When a task was submitted:** `workq show` now gives the time it was submitted, also if its record changed later, for example because changes were requested. The same goes for `changed_at` in `workq show TASK --json`.
+- **Clear messages:** workq no longer prints "may not", which can be read as a ban or as a doubt. `workq watch` and `workq propose` say `has write access` and `no write access` for `may write` and `may not write`.
+- **Crashed workers in `--status`:** when several `workq worker --status` run at the same moment, they are now much less likely to list a worker that has crashed as up.
+- **Every claim record has every field:** `docs/CLAIMS.md` no longer speaks of records that lack `deadline`, `target`, `worker_version` or `version_attempt`, so that nobody takes it as leave to omit them. Only `revise` is left out, until changes are requested. A worker without workq writes `0.0.0+unknown` as its version.
+- **Control characters in JSON:** `--json` output, and the records that commands such as `workq claim` and `workq submit` print, write control and invisible characters as JSON escapes, such as `\u202e`. A program that reads the JSON gets the same text as before.
+- **A guide for the release exercise:** [docs/EXERCISE.md](docs/EXERCISE.md) takes two people step by step through the test that 0.6.0 has to pass: workers die, and the queue recovers.
+
+Claim format: unchanged. An incomplete record can still be read.
+
 ## 0.5.5
 
 Released on 2027-01-01. You can see more of what goes on: who is in the queue, which of your workers are up, and the queue on Discord or beside your conversation in Claude Code.
