@@ -78,6 +78,25 @@ class Table:
         # A price from the future means that a clock is wrong, and then its age is unknown.
         return not self.entries[provider][model].checked <= day < self.expires(provider, model)
 
+    def to_data(self, day):
+        """Return the table on `day` as plain JSON values. Amounts are strings, to stay exact."""
+        return {"unit": "USD per million tokens", "lifetime_days": self.lifetime, "providers": [
+            {"provider": provider,
+             "sources": list(dict.fromkeys(entry.source for entry in entries.values())),
+             "extended_until": str(self.extended[provider]) if provider in self.extended else None,
+             "models": [
+                 {"model": model,
+                  "tiers": [{"over_tokens": start,
+                             "rates": {name: f"{rate:f}" for name, rate in rates.items()}}
+                            for start, rates in entry.price.tiers.items()],
+                  "multipliers": {name: f"{value:f}"
+                                  for name, value in entry.price.multipliers.items()},
+                  "checked": str(entry.checked), "age_days": (day - entry.checked).days,
+                  "expires": str(self.expires(provider, model)),
+                  "expired": self.expired(provider, model, day)}
+                 for model, entry in entries.items()]}
+            for provider, entries in self.entries.items()]}
+
 
 @dataclass(frozen=True)
 class Change:

@@ -27,6 +27,8 @@ def describe(parser=None):
 def _look(parser, name):
     """Return how to take a quick look at a command, and its place in an overview of the queue.
 
+    `glance` prints it for a person and `data` prints the same facts as JSON.
+
     A command sets `workq_glance` to the arguments for a look that needs nothing else, ends by
     itself and changes nothing, or to None if there is none. One of the few looks that show how the
     queue stands also sets `workq_overview` to its place among them, from 1.
@@ -34,7 +36,10 @@ def _look(parser, name):
     if not hasattr(parser, "workq_glance"):
         raise CatalogError(f"{name} does not say how to take a look at it")
     glance = parser.workq_glance
-    return {"glance": None if glance is None else list(glance),
+    data = None
+    if glance is not None and any("--json" in action.option_strings for action in parser._actions):
+        data = [argument for argument in glance if argument != "--table"] + ["--json"]
+    return {"glance": None if glance is None else list(glance), "data": data,
             "overview": getattr(parser, "workq_overview", None)}
 
 

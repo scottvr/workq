@@ -6,7 +6,7 @@ from workq import holds, leads
 from workq.claims import Queue
 from workq.commands import add_minutes, reporting_errors, text
 from workq.tasks import shorten
-from workq.visibility import say
+from workq.visibility import say, to_json
 
 
 def register(subparsers):
@@ -22,6 +22,8 @@ def register(subparsers):
     parser.add_argument("--end", action="store_true", help="end the task's hold")
     add_minutes(parser, "--minutes", None,
                 "how long to hold it, in minutes (default 1440, one day)")
+    parser.add_argument("--json", action="store_true",
+                        help="print the active holds as JSON; not with TASK")
     parser.set_defaults(run=run)
     parser.workq_mutates = True
     parser.workq_glance = []
@@ -32,8 +34,14 @@ def run(args):
     if args.task is None:
         if args.for_ is not None or args.end or args.minutes is not None:
             raise holds.HoldError("a task is needed with --for, --end or --minutes")
-        _list(holds.list_holds(Queue(".")))
+        active = holds.list_holds(Queue("."))
+        if args.json:
+            print(to_json({"holds": [hold.to_data() for hold in active]}))
+        else:
+            _list(active)
         return 0
+    if args.json:
+        raise holds.HoldError("--json only goes with the list of holds, without TASK")
     if args.end and args.for_ is not None:
         raise holds.HoldError("use either --for NAME or --end, not both")
     if args.end and args.minutes is not None:

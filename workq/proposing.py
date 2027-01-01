@@ -39,6 +39,10 @@ class ProposalSummary:
     may_write: bool | None
     kind: str
 
+    def to_data(self):
+        return {"number": self.number, "kind": self.kind, "title": self.title,
+                "author": self.author, "may_write": self.may_write}
+
 
 def propose(repo, source):
     """Open one issue holding the idea or tasks in `source`, or return the one already open."""
