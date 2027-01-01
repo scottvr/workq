@@ -30,7 +30,7 @@ workq worker --repo owner/project --daily-usd 3 --per-task-usd 0.75
 workq status
 ```
 
-The worker, which is not built yet, polls GitHub, picks an eligible task at random, and runs one attempt at a time. Status runs in a clone of the repo, like the claim commands, and joins the target branch's checkboxes, live claims, and submitted PRs. An add command is optional. Editing Markdown must always suffice.
+So far `workq worker --once` does one task: it runs the agent that the operator named in `[worker]`, with a prompt that comes with workq, and does not apply the dollar limits above. It picks a worker ID from the GitHub login unless given one. The full worker, which is not built yet, polls GitHub, picks an eligible task at random, and runs one attempt at a time. Status runs in a clone of the repo, like the claim commands, and joins the target branch's checkboxes, live claims, and submitted PRs. An add command is optional. Editing Markdown must always suffice.
 
 **Steps.** Boxes nested in another box are ordered steps of one task. One worker does them all under one claim, and delivers them in one pull request. This is for work whose parts build on each other, where a second worker would first have to learn what the first one knew. Steps go one level deep. The rules are in [docs/CLAIMS.md](docs/CLAIMS.md#tasks-and-steps).
 
@@ -102,7 +102,7 @@ Reported costs are kept only on `work-queue`, never on the default branch or in 
 
 `TASKS.md` is the live list. These are the tasks in the order they can be published. A stage goes into `TASKS.md` when everything it needs has been merged, and individual tasks can go earlier if their own prerequisites are in. Use a fake backend for coordination and spend tests.
 
-**Built so far:** stages 1 and 2, and from stage 3 both API adapters, `submit`, `sprint`, `init`, `reject`, `tidy`, `show` and `COMPLETED.md`. **Not built:** the isolated checkout for a run, local policy, and the worker. `workq --help` lists the commands there are. Added along the way: `workq ledger`, `workq prices` and `workq check-backend`.
+**Built so far:** stages 1 and 2, and from stage 3 both API adapters, `submit`, `sprint`, `init`, `reject`, `tidy`, `show` and `COMPLETED.md`. **Not built:** the isolated checkout for a run, local policy, and the worker beyond `workq worker --once`. `workq --help` lists the commands there are. Added along the way: `workq ledger`, `workq prices` and `workq check-backend`.
 
 **Stage 1: independent pieces.** Read tasks from Markdown. Read and change claim records. Reserve spending before it happens.
 

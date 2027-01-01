@@ -1,6 +1,6 @@
 # Models, prices and gateways
 
-How workq calls a model within your spending caps, for contributors. `workq worker` will use this when it exists. For now, `workq check-backend` makes one small call so that you can compare what workq records with what you are charged.
+How workq calls a model within your spending caps, for contributors. `workq worker` does not use this yet: it runs your own agent and counts no cost. For now, `workq check-backend` makes one small call so that you can compare what workq records with what you are charged.
 
 Before each call, workq works out the most it could cost and reserves that in a ledger on your machine. Afterwards it settles the reservation at what the call did cost. If that is uncertain, the reservation stays open and counts in full until you settle it with `workq ledger`.
 
