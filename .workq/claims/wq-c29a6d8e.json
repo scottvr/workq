@@ -17,9 +17,9 @@
   "worker_version": "0.4.0+0c73067",
   "version_attempt": "at-ac0ef730",
   "revise": {
-    "id": "rv-e980d12d",
-    "reason": "1. test_it_joins_posts_answers_ping_and_ignores_what_is_said looks for QUIT before the stand-in server has read it, and fails on macOS: wait for it, with a time limit. 2. Allow channel names of up to 64 characters in _CHANNEL, with a test for 64 and 65. 3. One line in workq/commands/settings.py is over 100 characters. Details are in my comment on the PR.",
-    "requested_at": "2027-01-01T02:16:59Z",
-    "answered": true
+    "id": "rv-c6284771",
+    "reason": "Your three changes are right, thank you: the tests pass here 3 of 3 times. Last step: PR 190 is in the sprint now and conflicts with this one in workq/github.py. Please merge sprint/toward-0.5.0 into your branch, and use its pushed_repo for web() if that makes yours simpler. Keep the texts of both in the quickstart and the settings help, and run the full tests on the result.",
+    "requested_at": "2027-01-01T02:29:05Z",
+    "answered": false
   }
 }
