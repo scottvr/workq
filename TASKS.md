@@ -119,10 +119,10 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] Without `--worker`, it picks an ID from the GitHub login that no open claim uses, and uses it again next time in this clone. Two workers that start at the same time get different ones.
   - [x] It ends with one line: the task, how it ended, how long it took, and where the output is. Tests use a stand-in agent that finishes, one that fails, one that hangs and one that loses its claim.
 
-- [ ] (worker-loop) Let `workq worker` keep going.
+- [x] (worker-loop) Let `workq worker` keep going.
   Needs: worker-once
   Why: a contributor should start it once. While it waits, nothing runs that costs tokens.
-  Done when:
+  Done when: <!-- workq:wq-98d8c22a -->
   - [x] Without `--once`, it goes on to the next task, and while there is none it looks again every few minutes. Each task gets a new run of the agent.
   - [x] A change request on a pull request of this worker comes before a new task. It runs the agent on that attempt, with the request in the prompt, and answers it only if the agent did.
   - [x] Ctrl-C once finishes the task at hand and then stops. Twice stops the agent, saves the work and pauses the claim.
