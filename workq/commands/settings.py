@@ -21,7 +21,10 @@ def register(subparsers):
                     "repository file and in the operator file. The operator file can also give "
                     "the server, port and tls when the repo leaves them out, and password_env, "
                     "the name of an environment variable that holds the password. Only `workq "
-                    "watch --chat` reads that variable. A chat with password_env can be used "
+                    "watch --chat` reads that variable. A chat with protocol = \"discord\" "
+                    "instead needs webhook_env in the operator file, the name of a variable that "
+                    "holds the webhook's URL; this command says only whether it is set. "
+                    "A chat with password_env can be used "
                     "only if the operator file also gives its server, and if the server, port "
                     "and tls that apply are the ones in that file, where a port left out counts "
                     f"as {settings.TLS_PORT} and a tls left out as true. The command says for each chat "
@@ -114,6 +117,8 @@ def _render(result):
         print(f"agents started here may use chat.{chat.name}: {_answer(chat, files)}")
         if chat.allowed and chat.speaks_irc():
             _render_command(chat)
+        if chat.allowed and chat.speaks_discord():
+            _render_webhook(chat)
 
 
 def _render_worker(result):
@@ -132,6 +137,16 @@ def _render_worker(result):
     else:
         answer = f"no (missing: command (set it in {worker.operator_file}))"
     print(f"workq may run an agent for you: {answer}")
+
+
+def _render_webhook(chat):
+    print(f"  `workq watch --chat {chat.name}` announces there; one for each project is enough")
+    variable = chat.values["webhook_env"]
+    if chat.webhook_set:
+        print(f"  it posts to the webhook whose URL is in the variable {variable}")
+    else:
+        print(f"  missing: the variable {variable} is not set here, and has to hold the webhook's "
+              "URL where you run that")
 
 
 def _render_command(chat):

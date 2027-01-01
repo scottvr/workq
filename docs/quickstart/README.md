@@ -69,7 +69,7 @@ Settings for workq and agents in this repo live on the default branch in `.workq
 [chat.main]
 enabled = true          # default false
 use = "announce"        # the only value for now
-protocol = "irc"        # default "irc"
+protocol = "irc"        # default "irc"; for "discord" see "Announce on Discord"
 server = "irc.example.org"  # default unset
 tls = true              # default false
 port = 6697             # default 6667, or 6697 with tls = true
@@ -102,7 +102,7 @@ The names must match, while the order of the tables does not matter. A name that
 
 **A password goes only to a server that the operator named.** Otherwise, whoever can change the repo's file could have your password sent to a server of their own. So a chat with `password_env` can be used only if your own file also gives its `server`, and if the repo's file does not say something else about `server`, `port` or `tls`. If your file leaves out `port`, that counts as 6697, and if it leaves out `tls`, as `tls = true`. For a server without TLS, put both `tls = false` and its `port` in your own file; the password then crosses the network as it is. If something is missing or differs, the chat is off, and `workq settings` and `workq watch --chat` name the setting and your file. Before you change your file to match, make sure that the new address is right.
 
-**Never put a password or token in either file.** `password_env` is the name of an environment variable that holds the password, for starting a chat client. Only `workq watch --chat` reads that variable, to sign in. workq accepts the key only in the operator's file.
+**Never put a password, a token or a webhook's URL in either file.** `password_env` is the name of an environment variable that holds the password, for starting a chat client. Only `workq watch --chat` reads that variable, to sign in. workq accepts the key only in the operator's file.
 
 `workq settings` lists every chat and says whether an agent started here may use it. If an agent is not in a chat, look there first: it names whose yes or which setting is missing. A wrong value, or a key that looks like a password or token, turns off only the chat it is in, while a file that is not valid TOML turns off all. Unknown sections and keys only give warnings. Settings directly under a plain `[chat]` are an error, so give that chat a name.
 
@@ -153,6 +153,40 @@ Run it in a clone of the repo, on a computer that stays on, in a terminal that s
 It posts one line for each claim, submission, pause, merge and newly available task, with the worker ID, and a link to the pull request where there is one. It joins as `workq`, or the nick that `--nick` gives, and takes a variant if that is taken. It reads nothing that people write there and obeys nobody. With `tls = true` it checks the server's certificate, and there is no way to turn that off. If `password_env` is set, it sends the password in that variable as the server password; without TLS that goes over the network as it is, and it warns you.
 
 It posts at most one line in two seconds. If the connection is lost, it connects again, waiting longer each time, and then tells what happened meanwhile: at most 10 lines and then how many more there were. It stops with the reason if the server refuses the login or the channel, if it is kicked, or if it cannot connect when you start it. It says nothing about what happened while it was not running. Ctrl-C ends it.
+
+### Announce on Discord
+
+The same news can go to a Discord channel, through a webhook. That needs no bot, and workq reads nothing from Discord.
+
+1. In Discord, somebody who may manage the channel's webhooks opens the channel's settings, then **Integrations** and **Webhooks**, makes a webhook and copies its URL. It starts with `https://discord.com/api/webhooks/`. The name and picture of the webhook are what people will see.
+2. The project's file, `.workq/settings.toml` on the default branch, gets a chat with that protocol:
+
+   ```toml
+   [chat.discord]
+   enabled = true
+   protocol = "discord"
+   ```
+
+3. Whoever runs the announcer adds the same name to their own file, `~/.config/workq/settings.toml`, with the name of an environment variable:
+
+   ```toml
+   [chat.discord]
+   enabled = true
+   webhook_env = "PROJECT_DISCORD_WEBHOOK"
+   ```
+
+4. They put the URL in that variable, where the announcer runs, and check with `workq settings`. It says whether the chat may be used and what is missing, also if the variable is not set.
+5. They keep this running, as for IRC:
+
+   ```sh
+   workq watch --chat discord
+   ```
+
+**One announcer for each project is enough**, and a second one says everything twice. To announce on IRC and on Discord, run one for each chat.
+
+**The webhook's URL is a secret: never commit it, and never post it**, in a chat, an issue, a task or anywhere else. Whoever has it can post in the channel. A webhook URL in either settings file is an error, even in a comment, and so is `webhook_env` in the project's file. workq never shows the URL. If it got out, delete the webhook in Discord and make a new one.
+
+It posts at the same pace as on IRC, and after an outage tells what was missed in the same way. Text from the queue notifies nobody and shows as plain text. If Discord asks it to slow down, it waits as long as it is told. If Discord refuses the webhook, for example because it was deleted, it stops and says so. That shows only at the first news, because it posts nothing when it starts. After any other failure it tries again, waiting longer each time. If the connection breaks before Discord's answer arrives, a message can appear twice.
 
 ## 2. Write some tasks
 

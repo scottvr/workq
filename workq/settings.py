@@ -26,8 +26,11 @@ DEFAULTS = {
     "channel": "",
     "password_env": "",
 }
+# What a Discord chat has instead. Its webhook's URL says where it is.
+_DISCORD_DEFAULTS = {**{key: DEFAULTS[key] for key in ("enabled", "use", "protocol")},
+                     "webhook_env": ""}
 _REPO_KEYS = tuple(key for key in DEFAULTS if key != "password_env")
-_OPERATOR_KEYS = ("enabled", "server", "port", "tls", "password_env")
+_OPERATOR_KEYS = ("enabled", "server", "port", "tls", "password_env", "webhook_env")
 # Where a password may go is up to the operator alone, so a chat with one is checked against the
 # operator's own file. These count as said there if it leaves them out.
 _PASSWORD_DEFAULTS = {"port": TLS_PORT, "tls": True}
@@ -37,8 +40,13 @@ _LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*(?:\[bot\])?")
 _NAME = re.compile(r"[A-Za-z0-9_-]+")
 _VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _SECRET_WORDS = {"password", "passwd", "passphrase", "secret", "credential",
-                 "authorization", "bearer"}
+                 "authorization", "bearer", "webhook"}
 _SECRET_PAIRS = {("api", "key"), ("access", "key"), ("private", "key")}
+# Whoever has the URL of a webhook can post with it, so one is taken out of a file's text before
+# anything else reads that.
+_WEBHOOK = re.compile(r"(?:https?://)?(?:[a-z0-9-]+\.)?discord(?:app)?\.com(?::[0-9]+)?/+api/+"
+                      r"(?:v[0-9]+/+)?webhooks/+[0-9]+/+[^\s\"'<>]+", re.IGNORECASE)
+_HIDDEN = "(webhook URL not shown)"
 
 
 def _looks_secret(key):
@@ -66,6 +74,8 @@ class Entry:
     operator_file: str
     # What the operator's table says, whether or not the repo's overrules it.
     operator_values: dict = field(default_factory=dict)
+    # Whether the variable that `webhook_env` names is set here, or None if it names none.
+    webhook_set: bool | None = None
 
     @property
     def allowed(self):
@@ -74,6 +84,9 @@ class Entry:
 
     def speaks_irc(self):
         return self.values["protocol"].casefold() == "irc"
+
+    def speaks_discord(self):
+        return self.values["protocol"].casefold() == "discord"
 
     def unprintable(self):
         """Return the settings that could forge lines of output or hide text in a command."""
@@ -106,6 +119,9 @@ class Entry:
     def missing_settings(self):
         if self.missing_yes():
             return []
+        if self.speaks_discord():
+            return [] if self.values["webhook_env"] else [
+                {"setting": "webhook_env", "files": [self.operator_file]}]
         missing = []
         if self.values["password_env"]:
             server, files = self.operator_values.get("server", ""), [self.operator_file]
@@ -122,6 +138,8 @@ class Entry:
 
         Otherwise whoever can change the repo's file could have the password sent to them.
         """
+        if self.speaks_discord():  # the webhook goes to no address that a file gives
+            return []
         if not self.values["password_env"] or self.missing_yes():
             return []
         own = {**_PASSWORD_DEFAULTS, **self.operator_values}
@@ -144,17 +162,18 @@ class Entry:
                 f"{'in' if item['setting'] in self.operator_values else 'if not set in'} "
                 f"{item['file']})" for item in self.differing_settings()]:
             problems.append(f"differs: {', '.join(differing)}")
-        if problems and self.values["password_env"]:
+        if problems and self.values.get("password_env"):
             problems.append("a password goes only to the server, port and tls in the operator's "
                             "own file")
         return problems
 
     def to_data(self):
+        discord = {"webhook_set": self.webhook_set} if self.speaks_discord() else {}
         return {"allowed": self.allowed, "repo_yes": self.repo_yes,
                 "operator_yes": self.operator_yes, "wrong": list(self.wrong),
                 "missing_yes": self.missing_yes(), "missing_settings": self.missing_settings(),
                 "differing_settings": self.differing_settings(),
-                "command": self.command()}
+                "command": self.command(), **discord}
 
 
 @dataclass(frozen=True)
@@ -330,7 +349,7 @@ def build_settings(queue, *, env=None):
         for name in orphans]
     if operator.unreadable:
         operator.worker = _worker(op_label, {}, operator.errors)
-    chats = [_resolve(name, repo, operator, repo_label, op_label)
+    chats = [_resolve(name, repo, operator, repo_label, op_label, env)
              for name in [*repo.chats, *orphans]]
     channel_errors = _name_channels(chats, queue)
     return Settings(
@@ -341,16 +360,20 @@ def build_settings(queue, *, env=None):
         operator_present=op_present,
         operator_path=op_label,
         chats=chats,
-        warnings=repo.warnings + operator.warnings + unmatched,
+        warnings=repo.warnings + operator.warnings + unmatched + _unused(chats, repo, operator),
         errors=repo.errors + operator.errors + channel_errors,
     )
 
 
-def _resolve(name, repo, operator, repo_label, op_label):
+def _resolve(name, repo, operator, repo_label, op_label, env):
     repo_values = repo.chats.get(name, {})
     op_values = operator.chats.get(name, {})
     values, sources = {}, {}
-    defaults = {**DEFAULTS, **_PASSWORD_DEFAULTS} if "password_env" in op_values else DEFAULTS
+    discord = repo_values.get("protocol", "").casefold() == "discord"
+    if discord:
+        defaults = _DISCORD_DEFAULTS
+    else:
+        defaults = {**DEFAULTS, **_PASSWORD_DEFAULTS} if "password_env" in op_values else DEFAULTS
     for key, default in defaults.items():
         if key in repo_values:
             values[key], sources[key] = repo_values[key], "repo"
@@ -358,8 +381,9 @@ def _resolve(name, repo, operator, repo_label, op_label):
             values[key], sources[key] = op_values[key], "operator"
         else:
             values[key], sources[key] = default, "default"
-    if sources["port"] == "default" and values["tls"]:
+    if not discord and sources["port"] == "default" and values["tls"]:
         values["port"] = TLS_PORT
+    variable = values.get("webhook_env")
     return Entry(
         name=name,
         values=values,
@@ -371,7 +395,17 @@ def _resolve(name, repo, operator, repo_label, op_label):
         repo_file=repo_label,
         operator_file=op_label,
         operator_values=op_values,
+        webhook_set=bool((os.environ if env is None else env).get(variable)) if variable else None,
     )
+
+
+def _unused(chats, repo, operator):
+    """Return a warning for each setting that means nothing with the protocol of its chat."""
+    return [f"{label}: chat.{chat.name}.{key} is not used, because the protocol in "
+            f"{chat.repo_file} is {json.dumps(chat.values['protocol'])}"
+            for chat in chats if chat.name in repo.chats and not repo.is_wrong(chat.name)
+            for file, label in ((repo, chat.repo_file), (operator, chat.operator_file))
+            for key in file.chats.get(chat.name, {}) if key not in chat.values]
 
 
 def _name_channels(chats, queue):
@@ -380,7 +414,7 @@ def _name_channels(chats, queue):
     Return the errors. A name that is too long is not cut, because two repos could then share one.
     """
     unnamed = [chat for chat in chats
-               if chat.sources["channel"] == "default" and chat.speaks_irc()]
+               if chat.speaks_irc() and chat.sources["channel"] == "default"]
     channel = _repo_channel(queue) if unnamed else ""
     if len(channel) <= CHANNEL_LIMIT:
         for chat in unnamed:
@@ -405,6 +439,19 @@ def _repo_channel(queue):
 
 
 def _parse_file(text, display, *, operator):
+    lines = [text.count("\n", 0, match.start()) + 1 for match in _WEBHOOK.finditer(text)]
+    result = _parse_text(_WEBHOOK.sub(_HIDDEN, text), display, operator=operator)
+    if lines:
+        # Also in a comment: whoever reads the file could post with it.
+        result.errors.append(
+            f"{display}: there is a webhook URL on line {', '.join(map(str, lines))}. It is a "
+            "secret, because whoever has it can post, so it belongs only in an environment "
+            "variable, which webhook_env in the operator's own file names. If others could read "
+            "it here, delete that webhook in Discord and make a new one")
+    return result
+
+
+def _parse_text(text, display, *, operator):
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
@@ -440,7 +487,8 @@ def _parse_file(text, display, *, operator):
     for name, table in chat.items():
         if isinstance(table, dict):
             _parse_chat(result, name, table, display, operator)
-        elif name in DEFAULTS and (operator or name != "password_env"):
+        elif (name in DEFAULTS or name == "webhook_env") and (
+                operator or name not in ("password_env", "webhook_env")):
             plain.append(name)
         elif _looks_secret(name):
             result.errors += _secret_errors({name: table}, "chat", display)
@@ -497,6 +545,9 @@ def _parse_worker(result, table, display):
     if not isinstance(table, dict):
         errors.append(f"{display}: worker must be a table, [worker], with {_COMMAND_EXAMPLE}")
         table = {}
+    if _HIDDEN in str(table):
+        errors.append(f"{display}: nothing in [worker] is used, because a webhook URL is in it")
+        table = {}
     for key, value in table.items():
         secrets = _secret_errors({key: value}, "worker", display)
         errors += secrets
@@ -542,6 +593,10 @@ def _parse_chat(result, name, table, display, operator):
     if not _NAME.fullmatch(name):
         result.errors.append(_name_error(name, display))
         return
+    if _HIDDEN in str(table):  # _parse_file says so
+        result.wrong.add(name)
+        result.chats[name] = {}
+        return
     allowed = _OPERATOR_KEYS if operator else _REPO_KEYS
     values, errors = {}, []
     for key, value in table.items():
@@ -549,6 +604,10 @@ def _parse_chat(result, name, table, display, operator):
         if key == "password_env" and not operator:
             errors.append(f"{display}: {field_name} belongs only in the operator's own file, "
                           "because each operator has their own password")
+        elif key == "webhook_env" and not operator:
+            errors.append(f"{display}: {field_name} belongs only in the operator's own file, "
+                          "~/.config/workq/settings.toml, because only whoever announces has the "
+                          "webhook's URL")
         elif key in allowed:
             problem = _validate(key, value)
             if problem:
@@ -567,7 +626,7 @@ def _parse_chat(result, name, table, display, operator):
 
 def _secret_errors(table, prefix, display):
     return [f"{display}: {path} looks like a secret; settings files must not hold "
-            "passwords or tokens. Keep secrets in the environment or a keychain."
+            "passwords, tokens or webhook URLs. Keep secrets in the environment or a keychain."
             for path in _secret_paths(table, prefix)]
 
 
@@ -603,11 +662,12 @@ def _validate(key, value):
             return f"must be an integer, not {type(value).__name__}"
         if not 1 <= value <= 65535:
             return "must be between 1 and 65535"
-    elif key == "password_env":
-        # Somebody may have pasted the password itself, so never repeat the value.
+    elif key in ("password_env", "webhook_env"):
+        secret = "password" if key == "password_env" else "webhook's URL"
+        # Somebody may have pasted the secret itself, so never repeat the value.
         if not isinstance(value, str) or not _VARIABLE.fullmatch(value):
             return ("must be the name of an environment variable, made of the letters a to z, "
-                    "digits and _, and not starting with a digit. Put the password in that "
+                    f"digits and _, and not starting with a digit. Put the {secret} in that "
                     "variable, not in this file. The value is not shown here in case it is the "
-                    "password")
+                    f"{secret}")
     return None

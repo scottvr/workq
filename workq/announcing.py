@@ -1,5 +1,7 @@
 """Announce what happens to the queue in an IRC channel, for `workq watch --chat`.
 
+`workq/discord.py` does it for Discord, with the same news at the same pace.
+
 This only speaks. It reads what the server sends to keep the connection, and ignores what people
 write: nothing said in the channel changes what it does.
 """
@@ -51,19 +53,27 @@ class Target:
     password: str = ""
 
 
-def target(settings, name, env=os.environ):
-    """Return where chat `name` is, or raise Refused with why it may not be used."""
+def allowed_chat(settings, name):
+    """Return the settings of chat `name`, or raise Refused with why it may not be used."""
     chat = next((chat for chat in settings.chats if chat.name == name), None)
     if chat is None:
         known = ", ".join(chat.name for chat in settings.chats) or "none"
         raise Refused(f"the settings have no [chat.{name}]; the chats they have: {known}")
     why = f"chat {name} may not be used; `workq settings` says what is missing"
     if not chat.allowed:
-        if chat.values["password_env"] and (problems := chat.setting_problems()):
+        if ((chat.speaks_discord() or chat.values["password_env"])
+                and (problems := chat.setting_problems())):
             why = f"chat {name} may not be used: {'; '.join(problems)}"
         raise Refused(why)
-    if not chat.speaks_irc():
-        raise Refused(f"chat {name} is not an IRC chat, and watch can only announce in those")
+    if not chat.speaks_irc() and not chat.speaks_discord():
+        raise Refused(f"chat {name} is not an IRC chat or a Discord one, and watch can only "
+                      "announce in those")
+    return chat
+
+
+def target(chat, env=os.environ):
+    """Return where this allowed IRC chat is, or raise Refused with what is wrong."""
+    name = chat.name
     if chat.unprintable() or not _CHANNEL.fullmatch(chat.values["channel"]):
         raise Refused(f"chat {name}: the server or the channel is not a name that IRC allows")
     variable = chat.values["password_env"]
