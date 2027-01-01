@@ -15,5 +15,11 @@
   "reason": null,
   "target": "sprint/toward-0.5.0",
   "worker_version": "0.4.0+0c73067",
-  "version_attempt": "at-dfb1e305"
+  "version_attempt": "at-dfb1e305",
+  "revise": {
+    "id": "rv-b2995d4b",
+    "reason": "An unknown key in the operator's [worker] table must be an error that turns the worker off, not a warning: a misspelled limit, or one that only a later version knows, would otherwise not limit anything. Name the key and the known ones. Details are in my comment on the PR.",
+    "requested_at": "2027-01-01T03:22:45Z",
+    "answered": false
+  }
 }
