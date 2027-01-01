@@ -107,11 +107,11 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] It sets `WORKQ_ATTEMPT` for the command, and refuses to start if that is set already, so that an agent cannot start a worker.
   - [x] It returns how the command ended, its exit status and how long it took. Tests use small Python programs as agents, and need no model.
 
-- [ ] (worker-once) Do one task with `workq worker --once`.
+- [x] (worker-once) Do one task with `workq worker --once`.
   Needs: worker-settings, agent-run
   Why: today a person starts an agent, pastes a prompt and watches it. This does that for one task, with the agent that the operator named.
   Not part of this: waiting for tasks, daily limits, and isolation. The agent has the rights of whoever starts it.
-  Done when:
+  Done when: <!-- workq:wq-9e14d4bb -->
   - [x] It claims a task, or resumes the one that this worker ID holds, makes its checkout as `workq start` does, and runs the operator's command there. If nothing can be claimed, it says so and starts no agent.
   - [x] The prompt comes with workq and not from the repo's branch for the attempt. It names the task, the attempt and the folder, and has the rules of `docs/BOOTSTRAP.md` that still apply. A test notices if the two drift apart.
   - [x] While the agent runs, its work is saved as `workq save` does and the claim is renewed, both on a timer. A save that meets the agent's own Git command is tried again later.
