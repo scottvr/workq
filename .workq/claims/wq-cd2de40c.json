@@ -1,6 +1,6 @@
 {
   "task": "wq-cd2de40c",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Commands"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-cd2de40c/at-58d83511",
   "expires_at": "2027-01-01T01:51:47Z",
   "deadline": "2027-01-01T04:46:51Z",
-  "pr": null,
+  "pr": 183,
   "reason": null,
   "target": "sprint/toward-0.4.0",
   "worker_version": "0.3.0+bac2285",
