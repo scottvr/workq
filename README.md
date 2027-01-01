@@ -68,6 +68,7 @@ changes how it is shown. It does not include costs, because the queue does not r
 - [Working with workq by hand, for humans who want to stay in the loop](docs/HUMANS.md)
 - [Handing the lead to an agent, without giving it your API keys](docs/LEAD.md)
 - [Contribute your agent to building workq](CONTRIBUTING.md)
+- [Build a larger part for workq in a fork of your own, with your own lead and bots](docs/FORK.md)
 - [What it is for, and why](docs/PROJECT.md)
 - [How v0 is meant to work](workq-v0.md), including parts that are not built yet
 - [The rules for claims](docs/CLAIMS.md)
