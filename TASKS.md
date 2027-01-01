@@ -65,9 +65,9 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Releases
 
-- [ ] (wait-merge) Let `workq merge` and `workq publish` wait for the checks.
+- [x] (wait-merge) Let `workq merge` and `workq publish` wait for the checks.
   Why: a pending check is refused, so a lead writes a loop around the command, and each loop has its own mistakes.
-  Done when: `workq merge PR --commit SHA --wait` waits until every check is done and then goes on as without it, and stops at once if a check fails, the head changes or the branch conflicts. `workq publish FILE --wait` merges its own pull request in the same way. Both say what they wait for, and end after a time that can be set.
+  Done when: `workq merge PR --commit SHA --wait` waits until every check is done and then goes on as without it, and stops at once if a check fails, the head changes or the branch conflicts. `workq publish FILE --wait` merges its own pull request in the same way. Both say what they wait for, and end after a time that can be set. <!-- workq:wq-a11ed208 -->
 
 - [ ] (sprint-deliver) Finish a closed sprint with one command.
   Needs: wait-merge

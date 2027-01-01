@@ -6,9 +6,9 @@ holds what the queue knows, and says what is missing.
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
+from workq.check_wait import PASSED
 from workq.claims import TIME_FORMAT
 from workq.github import GitHubError
-from workq.merging import _PASSED
 from workq.proposing import ProposeError, list_proposals
 from workq.sprints import list_sprints
 from workq.status import read_status
@@ -208,7 +208,7 @@ def _checks(checks, number):
     results = [(check.result or "").strip().upper() for check in checks[number]]
     if not results:
         return "none"
-    if any(result not in _PASSED and result not in _PENDING for result in results):
+    if any(result not in PASSED and result not in _PENDING for result in results):
         return "failed"
     return "running" if any(result in _PENDING for result in results) else "passed"
 

@@ -7,7 +7,7 @@ import argparse
 import functools
 import sys
 
-from workq import leads, versioning
+from workq import check_wait, leads, versioning
 from workq.claims import MAINTAINER, ClaimsError, LostRace, Queue, retrying
 from workq.github import GitHubError
 from workq.visibility import escaped, say
@@ -31,6 +31,20 @@ def add_minutes(parser, option, default, help):
         default = int(default.total_seconds() // 60)
         help += " (default %(default)s)"
     parser.add_argument(option, type=_minutes, metavar="MINUTES", default=default, help=help)
+
+
+def add_wait_arguments(parser, help):
+    """Add `--wait`, which waits for checks, and `--timeout`, which says for how long at most."""
+    parser.add_argument("--wait", action="store_true", help=help)
+    add_minutes(parser, "--timeout", None, "with --wait, how long to wait at most (default "
+                f"{check_wait.MINUTES})")
+
+
+def wait_minutes(args):
+    """Return how many minutes `--wait` may take, or None without it."""
+    if args.timeout and not args.wait:
+        raise ClaimsError("--timeout needs --wait")
+    return (args.timeout or check_wait.MINUTES) if args.wait else None
 
 
 def add_stop_arguments(parser):
