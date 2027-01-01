@@ -1,0 +1,19 @@
+{
+  "task": "wq-d6fe076a",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "(glance) Let each command say in `workq commands --json` how to take a quick look at it, and whether it belongs in an overview of the queue. Why: a program that shows what workq prints has to know which commands it may run by itself. `mutates` is not enough: `workq worker` can change things, but `workq worker --status` cannot, and `workq watch` changes nothing but does not end. So such a program needs its own list, which goes stale when a command is added or changed. It also has to know which few of them to show first. About ten commands can be looked at, but somebody who wants to know how the queue stands needs only some: what is open and who has it, what their own workers do, and what was finished. `settings` or `prices` are not part of that. workq should say so once, instead of each program choosing for itself. Not part of this: what the commands print, and anything about a particular program that reads this. Done when: - [ ] Each command has `glance`: the arguments for a look that needs nothing else, ends by itself and changes nothing, such as `[\"--table\"]` for `status` and `[\"--status\"]` for `worker`. It is null if there is none, as for `watch` and `merge`. It is set beside `workq_mutates`, and a test fails if a new command does not say. - [ ] Each command has `overview`: a number if its look is one of those few, and null if not. The numbers give the order in which to show them, from 1. To begin with, `status` is 1, `who` 2, `worker` 3 and `show` 4. A test fails if two commands have the same number, or if one has a number and no `glance`. - [ ] A test runs every `glance` in a prepared repo, and checks that it ends and leaves the repo, its remote and the operator's files as they were.",
+  "base": "375e406c7d8bc8dc1108a7d0dd793daec4d5e4d9",
+  "worker": "jmasseo-1",
+  "attempt": "at-e3b48a47",
+  "branch": "workq/wq-d6fe076a/at-e3b48a47",
+  "expires_at": "2027-01-01T09:46:18Z",
+  "deadline": "2027-01-01T12:46:18Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.6.0",
+  "worker_version": "0.5.0+abea844",
+  "version_attempt": "at-e3b48a47"
+}
