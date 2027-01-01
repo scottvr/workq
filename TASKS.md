@@ -30,7 +30,7 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] After the delivery is merged, one command opens a pull request that brings the default branch into the open sprint, late fixes included. Run again, it changes nothing. `workq sprint` says when it is needed.
   - [x] The docs say to merge a delivery with a merge commit and why: after a squash, Git does not know the changes as the same. If it was squashed anyway, the command still works or says what to do.
   - [x] If the delivery is closed without merging, `workq sprint` says so and what to do, and nothing is lost.
-  - [ ] Tests cover each point, among them a late fix that touches a file which the next sprint has changed too. `workq-v0.md` and `docs/LEAD.md` describe the new order.
+  - [x] Tests cover each point, among them a late fix that touches a file which the next sprint has changed too. `workq-v0.md` and `docs/LEAD.md` describe the new order.
 
 - [ ] (version-floor) Let a task ask for a minimum version of workq.
   Why: some tasks need a new command or new rules, and for others an older workq is fine. Versions before this one do not know the line and ignore it, so it holds only from the release that has it.
