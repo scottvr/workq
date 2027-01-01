@@ -1,6 +1,6 @@
 {
   "task": "wq-9493fb9c",
-  "state": "submitted",
+  "state": "released",
   "heading": [
     "Commands"
   ],
@@ -12,7 +12,7 @@
   "expires_at": "2027-01-01T10:39:14Z",
   "deadline": "2027-01-01T13:39:14Z",
   "pr": 237,
-  "reason": null,
+  "reason": "Handed over, not turned down: the work is good and only the four changes asked for are left. pg-sol's operator is asleep and the sprint waits for this, so Scott agreed that jmasseo-1 finishes it, starting from this branch.",
   "target": "sprint/toward-0.5.6",
   "worker_version": "0.5.5+ebc45f9",
   "version_attempt": "at-a7775c66",
