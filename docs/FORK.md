@@ -33,7 +33,7 @@ On GitHub, a fork starts without issues and without running workflows:
 
 ## 2. Change the settings, before `workq init`
 
-`workq init` protects `main`, and from then on every change to it needs a pull request. So do this first. Edit two files in your clone, on `main`:
+`workq init` protects `main`, and from then on every change to it needs a pull request. So do this first. Change two files in your clone, on `main`:
 
 1. **`.workq/settings.toml`**: replace everything in it with this. It makes you the lead, and takes out workq's chat, so that news of your fork does not go there.
 
@@ -42,7 +42,7 @@ On GitHub, a fork starts without issues and without running workflows:
    logins = ["YOU"]
    ```
 
-2. **`AGENTS.md`**: add this section at the end. Every bot that starts in the clone reads that file, whichever model you use that day.
+2. **`AGENTS.md`**: add this section at the end. Agents look there for a repo's rules, and the prompts below send them there too, whichever model you use that day.
 
    ```markdown
    ## This is a fork
@@ -52,10 +52,12 @@ On GitHub, a fork starts without issues and without running workflows:
    - The rules are in docs/FORK.md, under "Rules for every bot".
    ```
 
-Then push both, and check:
+If your clone has no `docs/FORK.md`, because you forked before workq 0.6.0, save this page there. The bots need its rules.
+
+Then push all of it, and check:
 
 ```sh
-git add .workq/settings.toml AGENTS.md
+git add .workq/settings.toml AGENTS.md docs/FORK.md
 git commit -m "Make this fork a project of its own"
 git push origin main
 python3 -m workq settings
