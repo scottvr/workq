@@ -42,10 +42,10 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Dashboard
 
-- [ ] (dashboard-home) Make the dashboard for Claude Code a part of workq that is installed with it.
+- [x] (dashboard-home) Make the dashboard for Claude Code a part of workq that is installed with it.
   Why: it began as an extra in `contrib/` and is now one of the main ways to see how a project stands. Whoever installed workq without a clone does not have it, and installing or updating it takes several commands.
   Not part of this: what the views show and how they look, and dashboards for other programs.
-  Done when:
+  Done when: <!-- workq:wq-a9c4297f -->
   - [x] Its files are in `workq/dashboard/` and come with an installed workq, `contrib/` is gone, and the README and the tests name the new place. workq itself still needs only Python, `git` and `gh`.
   - [x] `workq dashboard` shows whether the dashboard is installed in Claude Code and whether it is the version that came with this workq, and changes nothing. Without Claude Code it says so.
   - [x] `workq dashboard install` installs it or brings it up to date with one command, says what it will run before it does, and can be run again after a failure. `workq dashboard remove` takes it out again.
