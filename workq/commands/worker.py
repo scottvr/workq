@@ -24,7 +24,8 @@ def register(subparsers):
                     "work is saved every save_every minutes and the claim renewed; after "
                     "minutes_per_task it is ended. A claim that the agent neither submitted nor "
                     "paused is then paused with the reason. Then it goes on to the next task, and "
-                    "while there is none it looks again every 5 minutes. A change request on one "
+                    "while there is none it looks again every look_every minutes (default "
+                    f"{settings.WORKER_DEFAULTS['look_every']}). A change request on one "
                     "of its pull requests comes before a new task. Ctrl-C once finishes the task "
                     "at hand and then stops; twice stops the agent too. Three runs in a row "
                     "without a submission stop it. The agent has your rights on this machine: "
@@ -100,7 +101,8 @@ def run(args):
         runner.up, runner.presence = up, there
         with runner.stop.listening():
             try:
-                stopped = looping.keep_going(runner.step, runner.stop, _note)
+                stopped = looping.keep_going(runner.step, runner.stop, _note,
+                                             worker.values["look_every"] * working.MINUTE)
             except KeyboardInterrupt:
                 _note("stopped")
                 return claim.INTERRUPTED

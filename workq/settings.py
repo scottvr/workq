@@ -194,6 +194,7 @@ WORKER_DEFAULTS = {
     "minutes_per_task": 120,
     "hours": "00:00-24:00",
     "save_every": 15,
+    "look_every": 5,
     "commands": {},
     "presence": False,
 }
