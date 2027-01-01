@@ -1,0 +1,19 @@
+{
+  "task": "wq-42228be9",
+  "state": "claimed",
+  "heading": [
+    "Worker"
+  ],
+  "text": "(worker-commands) Let an operator give a worker ID its own agent command. Why: `[worker]` holds one `command`, so all workers of one operator on a machine run the same agent and model. I want to run a large model and a smaller one side by side, so that not every task costs what the large one does. With `workq claim TASK --worker ID`, I could then also keep a hard task for the large one. Today that means editing the file between starts. A second settings file through `XDG_CONFIG_HOME` is no way out, because `gh` looks for its login there too. Not part of this: starting several workers with one command, choosing an agent by task, and limits of its own for each worker. `tasks_per_day` and `hours` stay one limit for everything on the machine. Done when: - [ ] The operator's settings file can name a command for a worker ID. `workq worker --worker ID` runs that one, and a worker ID without one runs `command` as it does today. Files written for 0.5.0 work unchanged. - [ ] A mistake in such an entry is an error that turns the worker off, as elsewhere in `[worker]`. In the repository's file it is refused, as `[worker]` is today. - [ ] `workq settings` shows which worker IDs have a command of their own, and `docs/quickstart` has an example with two models. - [ ] Tests cover each point, and that two workers with different commands still count towards the same `tasks_per_day`.",
+  "base": "57093c1ff4b3691bbbebb0099beb948544f65bec",
+  "worker": "jmasseo-1",
+  "attempt": "at-af6b1f9b",
+  "branch": "workq/wq-42228be9/at-af6b1f9b",
+  "expires_at": "2027-01-01T08:44:04Z",
+  "deadline": "2027-01-01T11:44:04Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.6.0",
+  "worker_version": "0.5.0+abea844",
+  "version_attempt": "at-af6b1f9b"
+}
