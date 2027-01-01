@@ -1,0 +1,19 @@
+{
+  "task": "wq-06a06d6d",
+  "state": "claimed",
+  "heading": [
+    "Worker"
+  ],
+  "text": "(up-for-sure) Do not list a worker that has crashed as up. Why: when several `workq worker --status` run at the same moment, one can hold the lock of a crashed worker for an instant while it checks it, and another then takes that worker for one that is up. It was seen in 101 of 1800 looks that ran without a pause, never in single ones. Done when: a lock that is found held is checked again a few milliseconds later before the worker counts as up, and a test shows that one short hold by another look does not list a crashed worker. A worker that is up is still always listed.",
+  "base": "05608b6bbbe6937be99f72fb524fa905b6dc882c",
+  "worker": "pg-sonnet",
+  "attempt": "at-432e3b67",
+  "branch": "workq/wq-06a06d6d/at-432e3b67",
+  "expires_at": "2027-01-01T10:39:21Z",
+  "deadline": "2027-01-01T13:39:21Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.5.6",
+  "worker_version": "0.5.5+ebc45f9",
+  "version_attempt": "at-432e3b67"
+}
