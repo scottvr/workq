@@ -1,0 +1,19 @@
+{
+  "task": "wq-5757c172",
+  "state": "claimed",
+  "heading": [
+    "Worker"
+  ],
+  "text": "(worker-settings) Let an operator say how workq may run an agent for them. Why: `workq worker` will start the agent that somebody already has. Which one, and how much it may do, is for the person whose machine and account it uses, and never for the repo. Not part of this: starting anything, and limits in dollars. Done when: - [ ] The operator's `workq/settings.toml` may have a table `[worker]` with `command`, a list such as `[\"claude\", \"-p\"]`, and the limits `tasks_per_day`, `minutes_per_task`, `hours`, such as `\"22:00-07:00\"` in local time and also across midnight, and `save_every` in minutes. Each has a default that the help names, except `command`. - [ ] `[worker]` in a repo's file is an error that says whose file it belongs in, and nothing in it is used. - [ ] `workq settings` shows the table with its defaults. A wrong value or a key that looks like a secret is an error that turns the worker off, and no other part of the settings. - [ ] Tests cover each point, and the quickstart describes the table.",
+  "base": "286dc27d8e7025f9b41e3fa5b30f1768472ef721",
+  "worker": "trulygayman",
+  "attempt": "at-dfb1e305",
+  "branch": "workq/wq-5757c172/at-dfb1e305",
+  "expires_at": "2027-01-01T04:05:43Z",
+  "deadline": "2027-01-01T07:05:43Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.5.0",
+  "worker_version": "0.4.0+0c73067",
+  "version_attempt": "at-dfb1e305"
+}
