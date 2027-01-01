@@ -59,6 +59,8 @@ def target(settings, name, env=os.environ):
         raise Refused(f"the settings have no [chat.{name}]; the chats they have: {known}")
     why = f"chat {name} may not be used; `workq settings` says what is missing"
     if not chat.allowed:
+        if chat.values["password_env"] and (problems := chat.setting_problems()):
+            why = f"chat {name} may not be used: {'; '.join(problems)}"
         raise Refused(why)
     if not chat.speaks_irc():
         raise Refused(f"chat {name} is not an IRC chat, and watch can only announce in those")

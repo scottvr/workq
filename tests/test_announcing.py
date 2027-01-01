@@ -227,6 +227,10 @@ class TargetTest(unittest.TestCase):
             (settings(protocol="slack"), "main", {}, "not an IRC chat"),
             (settings(channel="#a,#b"), "main", {}, "not a name that IRC allows"),
             (settings(password_env="PW"), "main", {}, "the variable PW is not set"),
+            (settings(password_env="PW", own={}), "main", {"PW": "x"},
+             r"missing: server \(set it in own\)"),
+            (settings(password_env="PW", own={"server": "other.example.org"}), "main", {"PW": "x"},
+             r'differs: server \("irc.example.org" in repo, but "other.example.org" in own\)'),
             (settings(password_env="PW"), "main", {"PW": "a\nb"}, "has a line break"),
         )
         for given, name, env, message in cases:
@@ -287,6 +291,44 @@ class NewsTest(test_watching.WatchTest):
                 code, out, err = self.workq("watch", *options)
                 self.assertEqual((code, out), (1, ""))
                 self.assertIn(message, err)
+
+
+    OWN = '[chat.main]\nenabled = true\nserver = "i.invalid"\npassword_env = "PW"\n'
+
+    def watch_chat(self, repo, operator):
+        """Run `watch --chat main` with these lines in the repo's table and this operator's file.
+
+        Return its exit status and errors, and the Target it would connect to, or None.
+        """
+        self.push("trunk", ".workq/settings.toml",
+                  f'[chat.main]\nenabled = true\nchannel = "#q"\n{repo}\n')
+        self.own = self.root / "workq" / "settings.toml"
+        self.own.parent.mkdir(exist_ok=True)
+        self.own.write_text(operator, encoding="utf-8", newline="\n")
+        with (mock.patch.dict("os.environ", {"XDG_CONFIG_HOME": str(self.root), "PW": "hunter2"}),
+              mock.patch.object(announcing, "announce") as announce):
+            code, out, err = self.workq("watch", "--chat", "main")
+        self.assertEqual(out, "")
+        self.assertNotIn("hunter2", err)
+        return code, err, announce.call_args.args[1] if announce.called else None
+
+    def test_a_repo_file_that_changes_after_the_yes_does_not_get_the_password(self):
+        self.tasks("- [ ] One.")
+        right = announcing.Target("i.invalid", 6697, True, "#q", "hunter2")
+        self.assertEqual(self.watch_chat('server = "i.invalid"\ntls = true', self.OWN),
+                         (0, "", right))
+        for repo, name in (('server = "evil.invalid"\ntls = true', "server"),
+                           ('server = "i.invalid"\ntls = false', "tls"),
+                           ('server = "i.invalid"\ntls = true\nport = 6667', "port")):
+            with self.subTest(name):
+                code, err, target = self.watch_chat(repo, self.OWN)
+                self.assertEqual((code, target), (1, None))
+                self.assertIn(f"differs: {name} (", err)
+                self.assertIn(str(self.own), err)
+        code, err, target = self.watch_chat(
+            'server = "i.invalid"\ntls = true', self.OWN.replace('server = "i.invalid"\n', ""))
+        self.assertEqual((code, target), (1, None))
+        self.assertIn(f"missing: server (set it in {self.own})", err)
 
 
 # The base class's own tests run in test_watching.

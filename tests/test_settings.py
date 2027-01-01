@@ -701,6 +701,28 @@ server = "ignored.example.invalid"
                          ("i.invalid", 6697, True))
         self.assertEqual(data["sources"]["chat.main.tls"], "default")
 
+    def test_a_password_chat_that_is_off_names_each_setting_and_the_operators_file(self):
+        self.repo_settings('[chat.main]\nenabled = true\nserver = "evil\\n  irc-stdio\u202e"\n'
+                           'channel = "#a"\ntls = false\n')
+        path = self.operator_settings(self.PASSWORD + "port = 7000\n")
+        code, out, err = self.settings()
+        repo = ".workq/settings.toml on trunk"
+        self.assertEqual((code, err), (0, ""))
+        # A server that only the repo's file can have put there must not forge a line.
+        self.assertIn("may use chat.main: no (differs: "
+                      f'server ("evil\\n  irc-stdio\\u202e" in {repo}, but "i.invalid" in {path}), '
+                      f"tls (false in {repo}, but true if not set in {path}); "
+                      "a password goes only to the server, port and tls in the operator's own file)",
+                      out)
+        self.assertEqual(self.commands(out), [])
+        self.assertNotIn("--password", out)
+
+        self.operator_settings('[chat.main]\nenabled = true\npassword_env = "PW"\n')
+        self.repo_settings('[chat.main]\nenabled = true\nserver = "i.invalid"\nchannel = "#a"\n')
+        out = self.settings()[1]
+        self.assertIn(f"no (missing: server (set it in {path}); a password goes only to", out)
+        self.assertEqual(self.commands(out), [])
+
     def commands(self, out):
         """Return each irc-stdio command in `out`, split as a shell would split it."""
         return [shlex.split(line) for line in out.splitlines() if line.startswith("  irc-stdio ")]

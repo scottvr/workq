@@ -19,7 +19,10 @@ def register(subparsers):
                     "repository file and in the operator file. The operator file can also give "
                     "the server, port and tls when the repo leaves them out, and password_env, "
                     "the name of an environment variable that holds the password. Only `workq "
-                    "watch --chat` reads that variable. The command says for each chat "
+                    "watch --chat` reads that variable. A chat with password_env can be used "
+                    "only if the operator file also gives its server, and if the server, port "
+                    "and tls that apply are the ones in that file, where a port left out counts "
+                    f"as {settings.TLS_PORT} and a tls left out as true. The command says for each chat "
                     "whether an agent started here may use it, or what is missing. For an IRC "
                     "chat that it may use, it also prints the command that starts the client "
                     "irc-stdio, without the password. "
@@ -129,11 +132,7 @@ def _answer(chat, files):
             whose, writer = _YES[side]
             yeses.append(f"\n  the {whose} yes is missing: {writer} puts `enabled = true` under "
                          f"[chat.{chat.name}] in {files[side]}")
-    missing = []
-    for item in chat.missing_settings():
-        missing.append(f"{item['setting']} (set it in {' or '.join(item['files'])})")
-    if missing:
-        reasons.append(f"missing: {', '.join(missing)}")
+    reasons += chat.setting_problems()
     answer = f"no ({'; '.join(reasons)})" if reasons else "no"
     return answer + "".join(yeses)
 
