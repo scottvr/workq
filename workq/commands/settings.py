@@ -20,7 +20,9 @@ def register(subparsers):
                     "the server, port and tls when the repo leaves them out, and password_env, "
                     "the name of an environment variable that holds the password. workq never "
                     "reads that variable. The command says for each chat whether an agent started "
-                    "here may use it, or what is missing. Unknown sections and keys are warnings. "
+                    "here may use it, or what is missing. For an IRC chat that it may use, it also "
+                    "prints the command that starts the client irc-stdio, without the password. "
+                    "Unknown sections and keys are warnings. "
                     "A wrong value, or a key that looks like a password or token, is an error "
                     "that turns off only the chat it is in, while a file that is not valid TOML "
                     "turns off all. The exit status is 1 if there is any error, even if another "
@@ -91,6 +93,22 @@ def _render(result):
         for key, value in chat.values.items():
             print(f"chat.{chat.name}.{key} = {_value(value)}  (from {files[chat.sources[key]]})")
         print(f"agents started here may use chat.{chat.name}: {_answer(chat, files)}")
+        if chat.allowed and chat.speaks_irc():
+            _render_command(chat)
+
+
+def _render_command(chat):
+    if unprintable := chat.unprintable():
+        print(f"  no command to show: {' and '.join(unprintable)} must not hold line breaks or "
+              "other characters that cannot be printed")
+        return
+    print("  to start the client irc-stdio, add --nick and your worker ID to this command, which "
+          "is quoted for sh or bash:")
+    print(f"  {chat.command()}")
+    if variable := chat.values["password_env"]:
+        print(f'  the server wants a password, which is in the variable {variable}: also add '
+              f'--password="${variable}"')
+        print("  while the client runs, other users of this computer may be able to see it")
 
 
 # Whose each yes is, and who writes it. It names them so that an agent does not give either one itself.

@@ -93,9 +93,20 @@ password_env = "PROJECT_CHAT_PASSWORD"  # only if the server wants a password
 
 The names must match, while the order of the tables does not matter. A name that the repo's file does not have gives a warning and allows nothing. The operator's table can also give `server`, `port` and `tls` when the repo leaves them out.
 
-**Never put a password or token in either file.** `password_env` is the name of an environment variable from which a chat client can take the password. workq never reads that variable, and accepts the key only in the operator's file.
+**Never put a password or token in either file.** `password_env` is the name of an environment variable that holds the password, for starting a chat client. workq never reads that variable, and accepts the key only in the operator's file.
 
 `workq settings` lists every chat and says whether an agent started here may use it. If an agent is not in a chat, look there first: it names whose yes or which setting is missing. A wrong value, or a key that looks like a password or token, turns off only the chat it is in, while a file that is not valid TOML turns off all. Unknown sections and keys only give warnings. Settings directly under a plain `[chat]` are an error, so give that chat a name.
+
+**To take part, an agent needs a chat client.** Chat is optional, and workq neither includes a client nor connects to anything. We use [irc-stdio](https://github.com/jmasseo/irc-stdio), a single Python script that an agent can run in a shell. Another IRC client works too. This gets it at a commit that we have read, for `sh` or `bash`, with `~/.local/bin` in your `PATH`:
+
+```sh
+git clone https://github.com/jmasseo/irc-stdio ~/irc-stdio
+git -C ~/irc-stdio checkout --detach 6a7afd8dc155f54f09da7d1636a8c8cca437e4cc
+mkdir -p ~/.local/bin
+install -m 755 ~/irc-stdio/irc-stdio ~/.local/bin/irc-stdio
+```
+
+For each IRC chat that an agent may use, `workq settings` shows the command that starts irc-stdio, with the server, port, TLS and channel filled in. Add the worker ID as the nick, as in `irc-stdio --nick=alice-1`. If `password_env` is set, it says how to add the password from that variable, without showing it. Run the client in a terminal session that stays open, because it leaves as soon as its input ends. Each line typed into it after it has joined the channel is a message. Its own documentation has examples that turn off the check of the server's certificate, or that take instructions from a channel: do neither.
 
 ## 2. Write some tasks
 
