@@ -45,9 +45,9 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 - [ ] (watch-merged-revise) Stop `workq watch` from reporting change requests on finished pull requests.
   Why: a lead may merge a pull request without waiting for the answer to a change request. The request then stays open in the record, and every start of `workq watch` reports it again, as it does now for PR 198 of this repo.
   Done when:
-  - [ ] An unanswered change request is not reported once its pull request is merged or closed, with and without `--worker`, `--once` and `--json`. On an open pull request it is reported as before.
-  - [ ] If it cannot be seen whether the pull request is open, the request is reported, so that none is lost.
-  - [ ] Tests cover each point.
+  - [x] An unanswered change request is not reported once its pull request is merged or closed, with and without `--worker`, `--once` and `--json`. On an open pull request it is reported as before.
+  - [x] If it cannot be seen whether the pull request is open, the request is reported, so that none is lost.
+  - [x] Tests cover each point.
 
 - [ ] (visible-controls) Show control characters in text from the queue instead of sending them to the terminal.
   Why: the reasons of change requests, pauses, releases and holds are text that somebody else wrote. An escape sequence in one can clear the screen, change what earlier lines say or set the window's title. `workq review` shows such characters in a visible form already, with `_visible` in `workq/reviewing.py`.
