@@ -1,0 +1,19 @@
+{
+  "task": "wq-a63d2190",
+  "state": "claimed",
+  "heading": [
+    "Taking over"
+  ],
+  "text": "(offer-idle) Put a task on offer if a request for changes is not answered in time. Needs: hand-over Why: the lease and the deadline end when a task is submitted. After that, a pull request whose worker is gone can hold up a sprint for as long as nobody notices. Not part of this: which models are allowed to take over, because workq knows only what a worker says about itself. Who reviews in time. Done when: - [ ] `takeover_after` in a `[takeover]` table of the repo's settings says after how many hours a request for changes that is not answered puts the task on offer. Without it, nothing is offered. The time runs from the request and starts again with each push to the pull request's branch. It never runs while the worker waits for a review. - [ ] Nothing is taken from the first worker, who can still answer as long as nobody has taken the task over. Two who act at the same moment cannot both succeed, and the one who was too late is told. - [ ] `workq claim TASK` takes such a task over, as after `workq handover`. Without a name, `workq claim` and `workq worker` choose one only if the operator's own file has `take_over = true` in `[worker]`, which is off by default. - [ ] `workq status` and `workq watch` say when a task is on offer, and since when. `docs/CLAIMS.md`, `docs/BOOTSTRAP.md` and the quick start describe it, and say that it is a convention and not a wall.",
+  "base": "3080ab6deaab46d51a381c4b78886f8ea927e26d",
+  "worker": "jmasseo-1",
+  "attempt": "at-3347944a",
+  "branch": "workq/wq-a63d2190/at-3347944a",
+  "expires_at": "2027-01-01T17:46:09Z",
+  "deadline": "2027-01-01T20:46:09Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.5.7",
+  "worker_version": "0.5.5+ebc45f9",
+  "version_attempt": "at-3347944a"
+}
