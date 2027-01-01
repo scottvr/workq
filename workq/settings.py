@@ -195,6 +195,7 @@ WORKER_DEFAULTS = {
     "hours": "00:00-24:00",
     "save_every": 15,
     "commands": {},
+    "presence": False,
 }
 _COMMAND_EXAMPLE = 'command = ["claude", "-p"]'
 _ID_EXAMPLE = 'alice-1 = ["claude", "-p"]'
@@ -608,6 +609,9 @@ def _validate_worker(key, value):
         if not isinstance(value, str) or parse_hours(value) is None:
             return ('must be a start and a different end in local time, such as "22:00-07:00", '
                     f'and "{WORKER_DEFAULTS["hours"]}" for the whole day')
+    elif key == "presence":
+        if type(value) is not bool:
+            return f"must be a boolean, not {type(value).__name__}"
     elif type(value) is not int:
         return f"must be an integer, not {type(value).__name__}"
     elif value < 1:
