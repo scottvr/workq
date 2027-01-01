@@ -15,5 +15,11 @@
   "reason": null,
   "target": "sprint/toward-0.5.0",
   "worker_version": "0.4.0+0c73067",
-  "version_attempt": "at-35e15254"
+  "version_attempt": "at-35e15254",
+  "revise": {
+    "id": "rv-2648922c",
+    "reason": "Three tests in tests/test_working.py fail on GitHub's Windows run, because work.txt is written there with CRLF line endings. Write it with newline=\"\\n\" in the stand-in agent and in test_a_save_waits_while_the_agents_git_is_at_work. Nothing in workq/ needs a change. Details are in my comment on the PR.",
+    "requested_at": "2027-01-01T04:19:20Z",
+    "answered": false
+  }
 }
