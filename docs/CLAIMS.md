@@ -2,6 +2,8 @@
 
 The exact format and rules for claims, for anyone writing a worker or acting as one by hand. The reasoning is in the [v0 brief](https://github.com/scottvr/workq/blob/main/workq-v0.md).
 
+The words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY, in capitals, have the meanings in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) and [RFC 8174](https://www.rfc-editor.org/rfc/rfc8174). A plain instruction, such as "Fetch first" or "Never force-push", is as binding as MUST.
+
 `TASKS.md` on the [target branch](#the-target-branch), which is the default branch unless a sprint is open, says what the project wants and what it has accepted. The `work-queue` branch says who is working on what. It holds one JSON file per task that has ever been claimed, at `.workq/claims/<task>.json`.
 
 ## The record
@@ -39,11 +41,11 @@ Write it as JSON with two-space indentation, the fields in this order, and a fin
 - **worker_version**, **version_attempt**: the output of `workq --version` when a worker changes its own claim, and the attempt that version belongs to. A maintainer changing a record leaves them alone. A worker without workq writes `0.0.0+unknown` and its attempt. A version whose `version_attempt` is a different attempt counts as unknown, as does text that is not a version label. "Behind main" is only as fresh as the last `git fetch` or `git pull` in the clone, because workq's own fetches do not move `origin/main` (or `origin/HEAD`).
 - **revise**: the latest request for changes to a submitted attempt, if there is one. It is an object with `id` (`rv-` and 8 random hex digits), `reason`, `requested_at` in UTC, and `answered`, which becomes true when `workq submit --answers ID` names the request. A request arriving while one is pending puts its text below the pending text with a new `id`; asking the same reason again while it is pending changes nothing. Leave it out until changes are requested: its absence is what says that there is no request, so never put in a stand-in. A version of workq that does not know the field keeps it when it changes a record, and fields added inside `revise` by a newer version are kept too.
 
-A record may have fields that are not listed here, written by a newer version. Keep them, after the listed ones, whenever you change the record.
+A record can have fields that are not listed here, written by a newer version. Keep them, after the listed ones, whenever you change the record.
 
 Generate the hex digits with `openssl rand -hex 4`, or `secrets.token_hex(4)` in Python. Never make them up. If a new task ID already has a record, generate another.
 
-| state | meaning | who may take the task |
+| state | meaning | who is allowed to take the task |
 |---|---|---|
 | `claimed` | an attempt is running | nobody until `expires_at`, then see [Choosing a task](#choosing-a-task) |
 | `submitted` | a PR awaits review | nobody |
@@ -114,11 +116,11 @@ Different workers can do the first two at the same time, unlike steps, which one
   - [x] Document the command.
 ```
 
-A needed task is **finished** when its box and those of all its steps are checked on the target branch, or it is in [`COMPLETED.md`](#finished-tasks) there. A pull request in review is not enough, because the new attempt starts from the target branch and must find the work in it. If the pull request is rejected, the task goes on waiting until another one is merged.
+A needed task is **finished** when its box and those of all its steps are checked on the target branch, or it is in [`COMPLETED.md`](#finished-tasks) there. A pull request in review is not enough, because the new attempt starts from the target branch and has to find the work in it. If the pull request is rejected, the task goes on waiting until another one is merged.
 
 A name means the task in `TASKS.md` that has it, finished or not. If none does, it means the latest entry in `COMPLETED.md` that has it. So a name can be used again once the earlier task has moved there.
 
-Needs matter only when a task is claimed. Whoever holds a task keeps it, and may renew and submit it, whatever happens to the tasks it needed.
+Needs matter only when a task is claimed. Whoever holds a task keeps it, and MAY renew and submit it, whatever happens to the tasks it needed.
 
 ## Tasks that need a newer workq
 
@@ -129,12 +131,12 @@ A task can ask for a minimum version of workq, when it needs a command or a rule
   Workq: 0.5.0 or later
 ```
 
-Without this line, every version may take the task. **Versions of workq from before this line existed do not know it and ignore it**, so it holds only for copies that are new enough to read it. What they claim anyway is shown by the warnings below.
+Without this line, every version MAY take the task. **Versions of workq from before this line existed do not know it and ignore it**, so it holds only for copies that are new enough to read it. What they claim anyway is shown by the warnings below.
 
 - **`Workq:`** starts a line of its own in the task, after any indentation, with a capital W. After it come a version and `or later`, and nothing else but a comment. Like `Needs:`, it does not count behind the box itself or behind a bullet, or in code or a comment. One in a step counts for the whole task. Of several such lines, the highest version counts.
 - **Versions are compared as numbers**, part by part: 0.10.0 is later than 0.9.0, and 0.5 is the same as 0.5.0. What follows `+` in the output of `workq --version` does not count, so a clone counts as the version it says even if it has newer commits.
 - **An older copy** passes over the task when it picks at random. If the task was named, `workq claim` and `workq start` refuse it, and say which version it needs and how to update.
-- **Whoever holds a task keeps it**, and may renew and submit it with any version.
+- **Whoever holds a task keeps it**, and MAY renew and submit it with any version.
 - **A line that cannot be read** stops claims of its task until it is fixed, and of no other task. `workq publish` and `workq propose` refuse such a line, and one on the line of a box, where it would be ignored.
 - The line is part of the task's `text`, so changing it changes the task.
 
@@ -170,7 +172,7 @@ New work comes from one branch, the target. `.workq/config.json` on `work-queue`
 - A `target` of `null` offers no work. Claim nothing. `workq sprint close` sets it to `null`, and `workq sprint end` makes the default branch the target again once that sprint has been delivered.
 - `closing` names the last sprint once `workq sprint close` has set the target to `null`, so that running it again carries on. It does not affect claiming. While it is set, `workq claim` and `workq sprint close` mention `workq sprint end`. That command refuses while a sprint is open or the last one has not been delivered, and running it again changes nothing.
 - `after` is there while the open sprint was started at the head of a delivery that was still open: `{"sprint": "sprint/first", "head": "<commit>"}`. It does not affect claiming. `workq sprint` and `workq sprint sync` use it, and the next change of sprint removes it.
-- The file may have other fields, including `holds` (see [Holds](#holds)). Keep them when you change it.
+- The file can have other fields, including `holds` (see [Holds](#holds)). Keep them when you change it.
 - If the file cannot be read, has no `target`, or names a branch that does not exist, claim nothing and report it.
 
 Read the file from the same commit of `work-queue` as the records. It decides only what can be claimed. An attempt keeps the `target` in its record, so it can still be renewed, submitted, paused or released after the file changes, and its pull request goes to the branch it started from.
@@ -181,13 +183,13 @@ Every change is one commit touching one record, pushed to `work-queue` without f
 
 If the push is rejected, somebody else changed the queue first. Discard your commit, fetch, and decide again from the new state. Never rebase or merge a claim and push it. When the change was to a task you already hold, deciding again means confirming that you still hold it and then making the change again.
 
-Before renewing, submitting, pausing or releasing, fetch and confirm that the record is still `claimed` and still carries your `attempt`. If not, you have lost the task: change nothing and stop work on it. If it does, you may renew even after the lease has expired, but not once the deadline has passed.
+Before renewing, submitting, pausing or releasing, fetch and confirm that the record is still `claimed` and still carries your `attempt`. If not, you have lost the task: change nothing and stop work on it. If it does, you MAY renew even after the lease has expired, but not once the deadline has passed.
 
-Renewing sets `expires_at` to one lease from now or to `deadline`, whichever is earlier, and never changes `deadline`. Once `expires_at` equals `deadline`, there is nothing left to renew. After the deadline the task can be taken over like any other expired claim. Until that happens you still hold it, and may submit, pause or release it.
+Renewing sets `expires_at` to one lease from now or to `deadline`, whichever is earlier, and never changes `deadline`. Once `expires_at` equals `deadline`, there is nothing left to renew. After the deadline the task can be taken over like any other expired claim. Until that happens you still hold it, and MAY submit, pause or release it.
 
 A new attempt on an existing record replaces `heading`, `text`, `base` and `target` with current values and sets a new `deadline`.
 
-The maintainer may change any record.
+The maintainer MAY change any record.
 
 ## Choosing a task
 
@@ -196,7 +198,7 @@ A worker holds one task at a time. Before choosing, look for a record that is `c
 - Before its deadline, renew it and carry on with the same attempt. If its result branch already has a pull request, all that is left is to submit it.
 - After its deadline, it cannot be renewed. Submit, pause or release it before claiming again.
 
-`workq claim` does this for you: it renews the claim if it can, prints that record, and says that you already held it. If another worker has retaken the task, the record names them, you hold nothing, and you choose as usual. This is why a worker ID must be unique: two workers sharing one would be given the same attempt.
+`workq claim` does this for you: it renews the claim if it can, prints that record, and says that you already held it. If another worker has retaken the task, the record names them, you hold nothing, and you choose as usual. This is why a worker ID MUST be unique: two workers sharing one would be given the same attempt.
 
 `workq claim` applies these rules. Read `TASKS.md` from the latest target branch, never from a pull request. Find every eligible box, then pick one at random, so that workers starting together rarely want the same one. By hand, number the eligible boxes from 1 and run `python3 -c "import secrets; print(secrets.randbelow(COUNT) + 1)"` with their count. Do not choose by preference. If your push is rejected and your task is still free, claim the same one again.
 
@@ -224,7 +226,7 @@ Some situations need the maintainer. Report them and do not guess:
 - **A checked box with an unchecked step.** The task is not finished, and cannot be claimed either.
 - **A step that carries an ID, or has a claim record of its own.** The task is not eligible. A record is the step's own if its `heading` and `text` match the step as if it were a task, unless its ID is on another box or in `COMPLETED.md`.
 - **A box nested in a step.** The task is not eligible.
-- **Text in a task that looks like a box but is indented too far to be one.** The task is not eligible, because a step may be missing. This does not apply to fenced code blocks, so put examples in those.
+- **Text in a task that looks like a box but is indented too far to be one.** The task is not eligible, because a step might be missing. This does not apply to fenced code blocks, so put examples in those.
 - **A task that needs something unclear.** It needs a name or ID that no task has, or that several boxes in `TASKS.md` share, checked or not, or its `Needs:` line is not a list of names and IDs. The task is not eligible. The boxes that share the name are not affected.
 - **A `Workq:` line that cannot be read.** The task is not eligible, for any version.
 - **Tasks that need each other in a circle**, or a task that needs itself. None of those in the circle is eligible.
@@ -233,7 +235,7 @@ Some situations need the maintainer. Report them and do not guess:
 
 ## Finishing
 
-Merging the pull request checks the box and puts the ID in `TASKS.md`. The record can stay as it is. When a pull request is closed without merging, the maintainer sets the record to `released`, or to `paused` if nobody should retry yet. The attempt never opens a second one, even if the first was closed before it was recorded.
+Merging the pull request checks the box and puts the ID in `TASKS.md`. The record can stay as it is. When a pull request is closed without merging, the maintainer sets the record to `released`, or to `paused` if nobody is to retry yet. The attempt never opens a second one, even if the first was closed before it was recorded.
 
 `workq reject PR --reason WHY` does this for the maintainer: it puts the reason on the pull request, closes it, and releases the task, or pauses it with `--pause`. If the pull request was never recorded, it is recorded first, so that nobody takes an expired claim halfway through. It can be run again after a failure.
 
@@ -271,6 +273,6 @@ Section: Parser / Files
 ```
 
 - The level-2 heading is the target the task was claimed from: a sprint, or the default branch. New entries go at the end of the file, under a new heading unless the last one is the same, so a target can appear more than once.
-- The level-3 heading has the task ID, the number of the merged pull request, the UTC date it was merged, and the worker ID. The worker ID is everything after the date's comma, and may contain commas itself.
+- The level-3 heading has the task ID, the number of the merged pull request, the UTC date it was merged, and the worker ID. The worker ID is everything after the date's comma, and can contain commas itself.
 - `Section:` lists the headings the task was under, as in a record's `heading`, joined by ` / `. It is left out if there were none.
 - The box is the whole list item as it was in `TASKS.md`, with every paragraph, its steps and its ID comment, less its own indentation. Read as `TASKS.md` is, it gives the same text and ID.

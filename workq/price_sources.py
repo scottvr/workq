@@ -449,7 +449,7 @@ def _check_notes(value):
     elif isinstance(value, str):
         for sentence in re.split(r"[.;]\s+", value.strip().rstrip(".")):
             if _NOTE_ON_MONEY.search(sentence) and not _KNOWN_CATALOG_NOTE.fullmatch(sentence):
-                raise ValueError(f"it has a note that may change its price: {sentence[:200]!r}")
+                raise ValueError(f"it has a note that might change its price: {sentence[:200]!r}")
 
 
 def _no_constant(name):

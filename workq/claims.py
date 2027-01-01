@@ -256,7 +256,7 @@ def parse_record(path, content):
 def claim_record(snapshot, heading, text, base, worker, *, task=None, lease=DEFAULT_LEASE,
                  deadline=DEFAULT_DEADLINE, take_expired=False, target=None, now=None,
                  worker_version=None):
-    """Return the record for a new claim on `snapshot`, or raise why it may not be taken."""
+    """Return the record for a new claim on `snapshot`, or raise why it cannot be taken."""
     now = _utc(now)
     if task is not None and not _TASK_ID.fullmatch(task):
         raise ValueError(f"not a task ID: {task!r}")
@@ -286,7 +286,7 @@ def claim_record(snapshot, heading, text, base, worker, *, task=None, lease=DEFA
 
 
 def renewal(snapshot, task, attempt, *, lease=DEFAULT_LEASE, now=None, worker_version=None):
-    """Return the record after renewing `task`, or raise why it may not be renewed."""
+    """Return the record after renewing `task`, or raise why it cannot be renewed."""
     now = _utc(now)
     claim = snapshot.held(task, attempt)
     expires_at = now + lease
@@ -302,7 +302,7 @@ def renewal(snapshot, task, attempt, *, lease=DEFAULT_LEASE, now=None, worker_ve
 
 
 def submission(snapshot, task, attempt, pr, *, worker_version=None):
-    """Return the record after submitting `task` as PR `pr`, or raise why it may not be."""
+    """Return the record after submitting `task` as PR `pr`, or raise why it cannot be."""
     if type(pr) is not int or pr < 1:
         raise ValueError(f"not a pull request number: {pr!r}")
     claim = snapshot.held(task, attempt)
@@ -367,13 +367,13 @@ def stopped_record(claim, state, reason, *, worker_version=None):
 
 
 def stopping(snapshot, task, attempt, state, reason, *, worker_version=None):
-    """Return the record after pausing or releasing `task`, or raise why it may not be."""
+    """Return the record after pausing or releasing `task`, or raise why it cannot be."""
     return stopped_record(snapshot.held(task, attempt), state, reason,
                           worker_version=worker_version)
 
 
 def rejection(snapshot, task, attempt, pr, reason, *, pause=False):
-    """Return the record after rejecting submitted PR `pr`, or raise why it may not be."""
+    """Return the record after rejecting submitted PR `pr`, or raise why it cannot be."""
     claim = snapshot.claims.get(task)
     if claim is None or (claim.attempt, claim.state, claim.pr) != (attempt, "submitted", pr):
         raise NotOwner(f"{task} is no longer submitted as PR {pr} by {attempt}; "

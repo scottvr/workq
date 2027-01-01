@@ -183,8 +183,8 @@ class ProposeTest(test_choosing.ChoosingTest):
         code, out, err = self.propose()
         self.assertEqual((code, err), (0, ""))
         self.assertNotIn("\x1b", out)
-        self.assertIn("#1  alice (may write)", out)
-        self.assertIn("#2  bob (may not write)", out)
+        self.assertIn("#1  alice (has write access)", out)
+        self.assertIn("#2  bob (no write access)", out)
         self.assertIn("Bad [31m title", out)
         self.assertNotIn("#3", out)
 
@@ -210,7 +210,7 @@ class ProposeTest(test_choosing.ChoosingTest):
         self.assertIn("- [ ] Edited.", out)
         self.assertNotIn("\x1b", out)
         self.assertIn("alice", err)
-        self.assertIn("may write", err)
+        self.assertIn("has write access", err)
         self.assertEqual((git(self.remote, "for-each-ref"), git(self.remote, "show", "trunk:TASKS.md")),
                          before)
         code, out, err = self.propose(path)

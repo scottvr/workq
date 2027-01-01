@@ -47,7 +47,7 @@ workq check-backend --provider local --base-url http://localhost:11434/v1 \
 - **By hand.** `workq prices set PROVIDER MODEL --input USD --output USD` is for a gateway with prices of its own, or to replace a published price. Add `--cached-input` and `--cache-write` if the model has them. Include any surcharge you pay. There is one price for all prompt lengths, so if long prompts cost more, give that price. A refresh never changes it, and when it expires you have to set it again.
 - **Removing.** `workq prices remove PROVIDER MODEL` forgets a price that you added or set.
 
-Where workq cannot tell which of two prices applies, it takes the higher. A gateway may use a provider's regional endpoint, for example, so its prices include the surcharge for that, usually 10%. The ledger can therefore show a little more than you are charged.
+Where workq cannot tell which of two prices applies, it takes the higher. A gateway might use a provider's regional endpoint, for example, so its prices include the surcharge for that, usually 10%. The ledger can therefore show a little more than you are charged.
 
 ## What workq cannot know about a gateway
 

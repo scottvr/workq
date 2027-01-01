@@ -2,7 +2,7 @@
 
 Two people run `workq worker` on two machines, one of them with Windows, and check that the queue recovers when a worker dies. [The brief](../workq-v0.md#release-exercise) says what has to happen. This says who types what, and what you should then see. Where you see something else, write it down with the time: that is what the exercise is for.
 
-The two are **Alice**, who also owns the repo and leads, and **Bob**. Either may be the one on Windows.
+The two are **Alice**, who also owns the repo and leads, and **Bob**. Either can be the one on Windows.
 
 **It takes about two hours.** Most of one hour is a single wait in [step 5](#5-another-worker-takes-the-task-over), for the claim of a dead worker to run out. No option shortens that for `workq worker`. Each of you runs an agent on four small tasks at most, which costs whatever your provider charges for that.
 
@@ -28,7 +28,7 @@ git pull
 gh api -X PUT repos/ALICE/workq-exercise/collaborators/BOB
 ```
 
-Put your GitHub logins in place of `ALICE` and `BOB`. `workq init` lists what it will do, and asks before it does it. It ends with `This repo is set up`. On a free plan GitHub may refuse to protect a private repo; it says so, and you can go on.
+Put your GitHub logins in place of `ALICE` and `BOB`. `workq init` lists what it will do, and asks before it does it. It ends with `This repo is set up`. On a free plan GitHub might refuse to protect a private repo; it says so, and you can go on.
 
 **Bob:** accept the invitation at `https://github.com/ALICE/workq-exercise/invitations`, then:
 

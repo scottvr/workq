@@ -697,7 +697,7 @@ def _body(kind, data):
         text = f": {data['text']}" if data["text"] else ""
         access = ""
         if "may_write" in data:
-            access = {True: ", may write", False: ", may not write",
+            access = {True: ", has write access", False: ", no write access",
                       None: ", write access unknown"}[data["may_write"]]
         return (f"feedback: PR {data['pr']} for {data['task']} ({data['attempt']}, "
                 f"{data['worker']}): {data['author']} ({data['association']}{access}) {what}{text} "

@@ -320,7 +320,7 @@ class CommandTest(test_settings.SettingsTest):
                 code, data, shown = self.everything()
                 self.assertEqual((code, self.allowed(data)), (0, {"discord": False}))
                 self.assertIn(message, shown)
-                self.assertIn("chat discord may not be used", shown)
+                self.assertIn("chat discord cannot be used here", shown)
 
     def test_a_webhook_url_in_either_file_is_an_error_and_is_not_repeated(self):
         other = f"https://ptb.discordapp.com/api/v10/webhooks/{ID}/{TOKEN}?wait=true"

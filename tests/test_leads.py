@@ -119,9 +119,9 @@ class LeadTest(test_choosing.ChoosingTest):
 
     def test_settings_shows_the_leads_and_whether_you_are_one(self):
         self.settings()
-        for name, answer in (("grace", "the gh login grace may run lead commands here"),
-                             ("mallory", "the gh login mallory may not run lead commands here"),
-                             (None, "may run lead commands here: unknown")):
+        for name, answer in (("grace", "the gh login grace can run lead commands here"),
+                             ("mallory", "the gh login mallory is not one of the leads"),
+                             (None, "can run lead commands here: unknown")):
             with self.subTest(name=name):
                 (self.bin / "login").unlink(missing_ok=True)
                 if name:

@@ -128,7 +128,7 @@ def _check_target(queue, claim, target):
     where = f"{TASKS} on {target}"
     if len(matches) != 1:
         raise NotReady(f"{len(matches)} boxes in {where} match {claim.task}, not exactly one: "
-                       "the task may have been edited or removed since it was claimed")
+                       "the task might have been edited or removed since it was claimed")
     if (tuple(matches[0].heading), matches[0].text) != locator:
         raise NotReady(f"{claim.task} has changed in {where} since it was claimed")
     if matches[0].checked:

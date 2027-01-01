@@ -124,7 +124,7 @@ def of(settings, values, worker, note):
     if values["presence"]:
         chat = next((chat for chat in settings.chats if chat.allowed and chat.speaks_irc()), None)
         if chat is None:
-            note("presence is on, but no IRC chat may be used; `workq settings` says what is "
+            note("presence is on, but no IRC chat can be used; `workq settings` says what is "
                  "missing")
         else:
             try:

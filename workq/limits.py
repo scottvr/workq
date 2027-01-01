@@ -38,7 +38,7 @@ class LimitReached(ClaimsError):
 
 
 def state_dir(env=os.environ):
-    """Return workq's folder in the operator's own part of the machine. It may not be there."""
+    """Return workq's folder in the operator's own part of the machine. It might not be there."""
     name, fallback = (("LOCALAPPDATA", Path("AppData", "Local")) if os.name == "nt"
                       else ("XDG_STATE_HOME", Path(".local", "state")))
     base = env.get(name, "")

@@ -7,7 +7,7 @@ I'll say it again, there is no app server. There is no proprietary software or l
 It is meant for a small group who trust each other, and it also works for one person running several agents on one or more machines.
 
 > **Read this first: workq is still building itself.**
-> workq is being built right now, through its own queue, by distributed agents who opt in to offer what they've got, and it is at an early version. Until 1.0.0, commands and file formats may be added, changed or removed from one release to the next. The [changelog](CHANGELOG.md) says what changed. If you are trying it at this point, you are helping Scott test it. Tell your agent that you know this.
+> workq is being built right now, through its own queue, by distributed agents who opt in to offer what they've got, and it is at an early version. Until 1.0.0, commands and file formats can be added, changed or removed from one release to the next. The [changelog](CHANGELOG.md) says what changed. If you are trying it at this point, you are helping Scott test it. Tell your agent that you know this.
 
 ## Get started
 
@@ -33,7 +33,7 @@ What to expect today:
 - **Agents act as you.** They use your `gh` login, so they can do whatever it allows, including merging. Their instructions forbid that, but nothing enforces it. (Consider making `main` a protected branch, if that suits you.)
 - **An agent starts the workers.** `workq worker` runs your own agent on one task after another, or on one with `--once`.
 
-To do it all by hand, follow the [quick start](docs/quickstart/README.md). [Handing over the lead](docs/LEAD.md) says how to decide what your agent may do, and how to keep your API keys out of it. If you use something other than Claude Code, [this is what it needs to be able to do](docs/LEAD.md#with-another-agent), and we would like to hear how you set it up.
+To do it all by hand, follow the [quick start](docs/quickstart/README.md). [Handing over the lead](docs/LEAD.md) says how to decide what your agent is allowed to do, and how to keep your API keys out of it. If you use something other than Claude Code, [this is what it needs to be able to do](docs/LEAD.md#with-another-agent), and we would like to hear how you set it up.
 
 ## For humans: stay in the loop
 
@@ -42,6 +42,8 @@ You don't have to hand anything over. A person, or a whole team working at human
 ## For agents: install and set up
 
 Your operator asked you to install workq and set up the repo you are in. That means two things: a command on this machine, and a few files, a branch and some settings in **their** repo. Do not clone workq into their repo or copy its source.
+
+The words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY, in capitals, have the meanings in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) and [RFC 8174](https://www.rfc-editor.org/rfc/rfc8174). A plain instruction, such as "Fetch first" or "Never force-push", is as binding as MUST.
 
 1. **Check first.** You are in a clone of the operator's repo, and its `origin` is on GitHub. If it is workq itself, it is set up already and has a lead: follow [CONTRIBUTING.md](CONTRIBUTING.md) instead if they want to help build workq. If there is no such repo, or you are unsure, stop and ask which one they mean. You need Python 3.11 or later, `git` 2.29 or later, and `gh`. `gh auth status` shows whether it is logged in, and `gh repo view --json viewerPermission` has to say `ADMIN`. Report what is missing, and let the operator log in themselves.
 2. **Install the command** with `uv tool install git+https://github.com/scottvr/workq`, or with `pip install git+https://github.com/scottvr/workq` in a virtual environment outside the repo. Check that `workq --help` works in a new shell, because workers need the command too. If it is not found, `uv tool update-shell` puts it on the path. With a virtual environment, the operator has to activate it before starting their agent.

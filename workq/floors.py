@@ -51,7 +51,7 @@ def allows(floor, label):
 
 
 def refusal(floor, label=None):
-    """Say why this copy, of version `label`, may not take a task that asks for `floor`, or None."""
+    """Say why this copy, of version `label`, must not take a task that asks for `floor`, or None."""
     label = label or __version__
     if allows(floor, label):
         return None

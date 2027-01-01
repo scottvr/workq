@@ -648,7 +648,7 @@ class WatchTest(WatchRepo):
         self.assertEqual([(item["id"], item["may_write"]) for item in events
                           if item["event"] == "feedback"], [(2, True), (3, False), (4, None)])
         code, out, err = self.watch(Clock(), "--once", "--worker", "bob")
-        self.assertIn("lead (OWNER, may write) commented: Fix it.", out)
+        self.assertIn("lead (OWNER, has write access) commented: Fix it.", out)
         self.assertEqual(len(self.feedback(self.watch(Clock(), "--once", "--json")[1])), 4)
 
     def test_once_says_how_things_stand(self):
