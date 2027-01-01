@@ -131,7 +131,7 @@ workq status
 
 `--status` should show `running now: nothing` and `workers up: none`, while the run still counts under `runs today`. `workq status` still shows the task as `claimed` by `alice-1`, with a `lease` that has less than an hour left. Write down the time at which it ends, and the attempt ID, which starts with `at-`.
 
-**Alice:** start nothing until step 6.
+**Alice:** start nothing until step 6. A worker that is started again with the same ID takes the task up again, even after the claim has run out, as long as nobody else has taken it.
 
 ## 4. While you wait: a limit, one merge and one rejection
 
@@ -201,13 +201,13 @@ Bob's worker takes the task, with a new attempt ID, and submits **pull request B
 workq worker --once --worker alice-1
 ```
 
-It finds nothing to do, and does not touch Bob's result. Then try to act for the old attempt. Put the task ID and the old attempt ID in place of `TASK` and `OLD`:
+It says `nothing to claim`, because Bob's result is submitted, and does not touch it. Then try to act for the old attempt. Put the task ID and the old attempt ID in place of `TASK` and `OLD`:
 
 ```sh
 workq renew TASK --attempt OLD
 ```
 
-It is refused, and nothing changes.
+It is refused, with a message that says the task belongs to Bob's attempt, and nothing changes.
 
 **Alice:** merge B, with the three commands from step 4.
 

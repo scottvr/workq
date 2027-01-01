@@ -65,8 +65,8 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Why: 0.6.0 is released when two people have done the exercise in `workq-v0.md`, on two machines, one of them with Windows. The brief says what has to happen, and not who types what and when.
   Not part of this: doing the exercise, and changes to the code.
   Done when:
-  - [ ] `docs/EXERCISE.md` leads two people through it in a throwaway repo, one step at a time, with the command for each step and what each of them should then see: setting up, competing for one task, stopping one worker in the middle of a task, another worker taking it over, the first one coming back, a worker that reaches its limit, one result merged and one rejected.
-  - [ ] A list at the end says what to compare afterwards: the boxes, the pull requests, the claims, and `workq worker --status` on each machine.
-  - [ ] It says about how long the whole exercise takes, and what to do while waiting: a claim of `workq worker` runs out only after 60 minutes, and no option shortens that. The steps that one person can try alone were tried, and the pull request says which were not.
+  - [x] `docs/EXERCISE.md` leads two people through it in a throwaway repo, one step at a time, with the command for each step and what each of them should then see: setting up, competing for one task, stopping one worker in the middle of a task, another worker taking it over, the first one coming back, a worker that reaches its limit, one result merged and one rejected.
+  - [x] A list at the end says what to compare afterwards: the boxes, the pull requests, the claims, and `workq worker --status` on each machine.
+  - [x] It says about how long the whole exercise takes, and what to do while waiting: a claim of `workq worker` runs out only after 60 minutes, and no option shortens that. The steps that one person can try alone were tried, and the pull request says which were not.
 
 <!-- end of tasks -->
