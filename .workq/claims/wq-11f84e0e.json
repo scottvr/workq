@@ -1,6 +1,6 @@
 {
   "task": "wq-11f84e0e",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Watching"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-11f84e0e/at-12d22ae6",
   "expires_at": "2027-01-01T07:49:52Z",
   "deadline": "2027-01-01T10:49:52Z",
-  "pr": null,
+  "pr": 210,
   "reason": null,
   "target": "sprint/toward-0.6.0",
   "worker_version": "0.5.0+abea844",
