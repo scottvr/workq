@@ -20,6 +20,7 @@ def register(subparsers):
     parser.add_argument("--yes", action="store_true", help="go ahead without asking")
     parser.set_defaults(run=run)
     parser.workq_mutates = True
+    parser.workq_glance = None
 
 
 @reporting_errors

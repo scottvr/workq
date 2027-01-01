@@ -43,6 +43,7 @@ def register(subparsers):
                       help="print the rows under a header, cut to the width of a terminal")
     parser.set_defaults(run=run)
     parser.workq_mutates = False
+    parser.workq_glance = ["--table"]
 
 
 @reporting_errors

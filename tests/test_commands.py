@@ -85,6 +85,9 @@ class CommandsTest(unittest.TestCase):
         with self.assertRaises(catalog.CatalogError):
             catalog.describe(parser)
         demo.workq_mutates = True
+        with self.assertRaisesRegex(catalog.CatalogError, "demo does not say how to take a look"):
+            catalog.describe(parser)
+        demo.workq_glance = None
         data = catalog.describe(parser)
         [command] = data["commands"]
         self.assertEqual((command["name"], command["help"], command["mutates"]),
@@ -95,6 +98,16 @@ class CommandsTest(unittest.TestCase):
         self.assertEqual(command["options"][0], {
             "name": "--flag", "help": "a flag", "required": False, "takes_value": False,
             "choices": None, "default": False})
+
+    def test_the_overview_gives_the_order_of_a_few_looks(self):
+        commands = catalog.describe()["commands"]
+        placed = sorted((command["overview"], command["name"]) for command in commands
+                        if command["overview"] is not None)
+        self.assertEqual(placed, [(1, "status"), (2, "who"), (3, "worker"), (4, "show")])
+        self.assertEqual(len({number for number, _ in placed}), len(placed))
+        for command in commands:
+            if command["overview"] is not None:
+                self.assertIsNotNone(command["glance"], command["name"])
 
     def test_it_needs_no_repo_network_or_gh(self):
         directory = tempfile.TemporaryDirectory()

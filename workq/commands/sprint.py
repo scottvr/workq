@@ -30,6 +30,7 @@ def register(subparsers):
                       help="print one line per sprint, cut to the width of a terminal")
     parser.set_defaults(run=run_list, parser=parser, action=None)
     parser.workq_mutates = False
+    parser.workq_glance = ["--table"]
     actions = parser.add_subparsers(title="actions", metavar="ACTION", dest="action")
     opening = actions.add_parser(
         "open", help="start a sprint and send new work to it",

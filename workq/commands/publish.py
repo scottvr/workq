@@ -30,6 +30,7 @@ def register(subparsers):
                         help="also merge the pull request if GitHub allows it")
     parser.set_defaults(run=run, usage_error=parser.error)
     parser.workq_mutates = True
+    parser.workq_glance = None  # --form needs a template in the repo
 
 
 @reporting_errors

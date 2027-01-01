@@ -23,6 +23,7 @@ def register(subparsers):
                         help="pause the task, so that nobody retries until you release it")
     parser.set_defaults(run=run)
     parser.workq_mutates = True
+    parser.workq_glance = None
 
 
 @reporting_errors

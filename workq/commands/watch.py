@@ -71,6 +71,7 @@ def register(subparsers):
                                                        "on IRC (default workq)")
     parser.set_defaults(run=run)
     parser.workq_mutates = False
+    parser.workq_glance = None
 
 
 def _seconds(value):

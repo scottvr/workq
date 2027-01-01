@@ -8,3 +8,4 @@ def register(subparsers):
     add_stop_arguments(parser)
     parser.set_defaults(run=lambda args: stop(args, Queue(".").release))
     parser.workq_mutates = True
+    parser.workq_glance = None
