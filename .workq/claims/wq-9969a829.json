@@ -15,5 +15,11 @@
   "reason": null,
   "target": "sprint/toward-0.5.0",
   "worker_version": "0.4.0+0c73067",
-  "version_attempt": "at-4660b28e"
+  "version_attempt": "at-4660b28e",
+  "revise": {
+    "id": "rv-08226df4",
+    "reason": "Two sentences: say in both documents that the opencode settings have not been tried with a real agent yet (or with what version, if somebody has by then), and say in the quick start that Claude Code uses the operator's default model unless --model names another. Details are in my comment on the PR.",
+    "requested_at": "2027-01-01T05:24:11Z",
+    "answered": false
+  }
 }
