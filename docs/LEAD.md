@@ -89,6 +89,14 @@ This prevents mistakes. It is not protection: whoever has write access to the re
 
 It is your project, so this is your choice. Settle these before you start, and tell the agent:
 
+- **Delivering a sprint.** After reviewing the pull request from `workq sprint close`, run
+  `workq sprint deliver` to see the delivery and its destination. Add `--yes` to wait up to an
+  hour for each pull request's checks and merge with a merge commit. The command checks that
+  the default branch contains the delivery head and has exactly its tested files. If the next
+  sprint is already open, it opens or resumes the sync pull request and merges it too.
+  Run the same command again after a failure. If the files differ, inspect the default branch
+  and settle the difference before syncing. With no next sprint open, delivery ends at verification.
+
 - **Merging.** Everything, everything except certain kinds of change, or nothing without you. With [sprints](../workq-v0.md#sprints), a common split is that the agent merges tasks into the sprint, and you merge the sprint. Once `workq sprint close` has opened the delivery pull request, open the next sprint at once with `workq sprint open NAME` if there is to be one: it starts at the delivery's head, so workers go on while you or your operator look at the delivery. **Merge a delivery with a merge commit** (`gh pr merge PR --merge`), never a squash, because after a squash Git does not know the changes as the same and they conflict with themselves. Then run `workq sprint sync` and merge the pull request it opens, with a merge commit too; that brings late fixes into the open sprint. `workq sprint` says what is needed, also if the delivery was squashed or closed. The repo has to allow merge commits, and the default branch cannot require a linear history. `workq sprint end` is for going back to working without sprints.
 - **New tasks.** Whether it is allowed to publish tasks, or only draft them.
 - **What always comes to you.** For example spending money, credentials, new dependencies, looser branch protection, and changes to the basic design.

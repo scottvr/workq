@@ -15,6 +15,7 @@ import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from workq import check_wait
 from workq.access import admin_needed
 from workq.claims import CONFIG, TIME_FORMAT, ClaimsError, LostRace, NotAvailable
 from workq.completed import MOVED, TASKS, move_finished, report_kept
@@ -254,7 +255,100 @@ def close_sprint(queue, pulls, test, note=lambda message: None):
     return Closing(branch, pr=pulls.create(side, default, f"Deliver {branch}", body))
 
 
-def sync_sprint(queue, pulls, note=lambda message: None):
+def deliver_sprint(queue, pulls, yes, show, note):
+    """Deliver the closing sprint or the predecessor that the open sprint started from."""
+    config = queue.config(queue.load()) or {}
+    default = queue.default_branch()
+    target = config.get("target")
+    after = _after(config) if target and target.startswith(_PREFIX) else None
+    branch = config.get("closing") if target is None else None
+    if after:
+        branch = after["sprint"]
+    if not branch or not branch.startswith(_PREFIX):
+        raise SprintError("no closed sprint to deliver; run `workq sprint close` first")
+    side = _side(branch)
+    candidates = [pull for pull in pulls.from_branch(side) if pull.state in ("open", "merged")]
+    if len(candidates) != 1 or candidates[0].base != default:
+        raise SprintError(f"expected one open or merged pull request from {side} into {default}; "
+                          "check `workq sprint` and run `workq sprint close` if needed")
+    pull = candidates[0]
+    state, base, head, _, _ = pulls.progress(pull.number)
+    if base != default or state not in ("open", "merged") or not _COMMIT.fullmatch(head):
+        raise SprintError(f"PR {pull.number} changed; check it and run this again")
+    if after and head != after["head"]:
+        raise SprintError(f"PR {pull.number} changed since {target} opened; check its head")
+    if state == "open":
+        if queue.fetch_branch(side) != head:
+            raise SprintError(f"PR {pull.number} does not match {side}")
+        if not _contains(queue.repo, head, queue.fetch_branch(branch)):
+            raise SprintError(f"{branch} changed since testing; check PR {pull.number}")
+        show(f"Merge PR {pull.number} from {side} into {default} at {head}")
+    else:
+        show(f"PR {pull.number} from {side} was merged into {default} at head {head}")
+    show(f"Verify the files on {default} against {head}")
+    if not yes:
+        if after:
+            existing = _open_sync(pulls, target)
+            if existing:
+                show(f"Merge PR {existing.number} from {existing.branch} into {target} "
+                     f"to bring in {default}")
+            else:
+                show(f"Bring {default} into {target} with a merge commit if needed")
+        show("Run with --yes to proceed")
+        return
+    if state == "open":
+        _deliver_merge(pulls, pull.number, side, default, head, note)
+    main = queue.fetch_branch(default, fresh=True)
+    if not _contains(queue.repo, main, head) or not queue.same_files(main, head):
+        raise SprintError(f"PR {pull.number} delivered {head}, but {default} at {main} must "
+                          "contain that commit and have exactly its tested files; check the merge "
+                          "before syncing")
+    show(f"Verified the tested files on {default} at {main}")
+    current = queue.config(queue.load()) or {}
+    if current.get("target") != target or _after(current) != after:
+        raise SprintError("the sprint changed during delivery; run this again")
+    if not after:
+        return
+    if queue.fetch_branch(default, fresh=True) != main:
+        raise SprintError(f"{default} changed during delivery; run this again")
+    number = sync_sprint(queue, pulls, note, expected=(target, main))
+    if number is None:
+        return
+    sync = pulls.get(number)
+    prefix = _SYNC_PREFIX + target.removeprefix(_PREFIX) + "-"
+    if sync.fork or sync.base != target or not sync.branch.startswith(prefix):
+        raise SprintError(f"PR {number} is not a sync into {target}")
+    source = queue.fetch_branch(sync.branch, fresh=True)
+    if source != main:
+        raise SprintError(f"PR {number} must point at {main}; check the sync before merging")
+    show(f"Merge PR {number} from {sync.branch} into {target} at {source}")
+    _deliver_merge(pulls, number, sync.branch, target, source, note, queue=queue, default=default)
+    if not _contains(queue.repo, queue.fetch_branch(target, fresh=True), source):
+        raise SprintError(f"{target} does not yet contain PR {number}; check it and run again")
+    show(f"Synced {default} into {target}")
+
+
+def _deliver_merge(pulls, number, branch, base, head, note, *, queue=None, default=None):
+    if not pulls.allows_merge_commits():
+        raise SprintError("enable merge commits on GitHub before delivering a sprint")
+    check_wait.wait(pulls, number, head, check_wait.MINUTES, note)
+    pull = pulls.get(number)
+    if pull.fork or pull.branch != branch or pull.base != base or pull.state != "open":
+        raise SprintError(f"PR {number} changed while waiting; check it and run this again")
+    if default and queue.fetch_branch(default, fresh=True) != head:
+        raise SprintError(f"{default} changed while waiting; check PR {number}")
+    pulls.merge(number, head, merge_commit=True)
+    if pulls.get(number).state != "merged":
+        raise SprintError(f"PR {number} is not merged yet; run this again once it is")
+
+
+def _open_sync(pulls, branch):
+    prefix = _SYNC_PREFIX + branch.removeprefix(_PREFIX) + "-"
+    return next((pull for pull in pulls.results()
+                 if pull.state == "open" and pull.branch.startswith(prefix)), None)
+
+
+def sync_sprint(queue, pulls, note=lambda message: None, *, expected=None):
     """Open a pull request that brings the default branch into the open sprint.
 
     Return its number, or None if there is nothing to bring. Running it again while that pull
@@ -271,19 +365,21 @@ def sync_sprint(queue, pulls, note=lambda message: None):
         raise SprintError(f"PR {number}, which delivers {after['sprint']}, is not merged yet; "
                           "merge it with a merge commit, then run this again")
     main, tip = queue.fetch_branch(default), queue.fetch_branch(branch)
+    if expected is not None and expected != (branch, main):
+        raise SprintError("the sprint or default branch changed during delivery; run this again")
     if _contains(queue.repo, tip, main):
         note(f"{branch} has everything that {default} has; nothing was changed")
         return None
     prefix = _SYNC_PREFIX + branch.removeprefix(_PREFIX) + "-"
-    for pull in pulls.results():
-        if pull.state == "open" and pull.branch.startswith(prefix):
-            if _contains(queue.repo, queue.fetch_branch(pull.branch), main):
-                note(f"PR {pull.number} already brings {default} into {branch}; merge it with a "
-                     "merge commit")
-            else:
-                note(f"PR {pull.number} is open but lacks the newest commits of {default}; merge "
-                     "it with a merge commit, then run this again")
-            return pull.number
+    pull = _open_sync(pulls, branch)
+    if pull:
+        if _contains(queue.repo, queue.fetch_branch(pull.branch), main):
+            note(f"PR {pull.number} already brings {default} into {branch}; merge it with a "
+                 "merge commit")
+        else:
+            note(f"PR {pull.number} is open but lacks the newest commits of {default}; merge "
+                 "it with a merge commit, then run this again")
+        return pull.number
 
     _git(queue.repo, "var", "GIT_COMMITTER_IDENT")
     side = prefix + main[:8]

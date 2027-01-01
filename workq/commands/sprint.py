@@ -5,7 +5,8 @@ from workq import leads
 from workq.claims import TIME_FORMAT, Queue
 from workq.commands import reporting_errors, text
 from workq.github import PullRequests, Repo
-from workq.sprints import close_sprint, end_sprint, list_sprints, open_sprint, sync_sprint
+from workq.sprints import (close_sprint, deliver_sprint, end_sprint, list_sprints, open_sprint,
+                           sync_sprint)
 from workq.status import BLOCKED, WAITING
 from workq.table import print_table
 from workq.visibility import say, to_json
@@ -53,6 +54,15 @@ def register(subparsers):
                               "machine, in a temporary checkout, with sh or, on Windows, cmd.exe")
     closing.set_defaults(run=run_close)
     closing.workq_mutates = True
+    delivery = actions.add_parser(
+        "deliver", help="preview or merge a closed sprint and sync the next one",
+        description="Show the delivery and where it goes. With --yes, wait for checks, merge "
+                    "with a merge commit and verify the files on the default branch. If the "
+                    "next sprint is open, bring the default branch into it the same way. "
+                    "Allow up to an hour per pull request. Run again after a failure.")
+    delivery.add_argument("--yes", action="store_true", help="carry out the delivery")
+    delivery.set_defaults(run=run_deliver)
+    delivery.workq_mutates = True
     syncing = actions.add_parser(
         "sync", help="bring the default branch into the open sprint",
         description="Open a pull request that brings the default branch into the open sprint, "
@@ -116,6 +126,15 @@ def run_close(args):
     else:
         say(f"{result.branch} is closed. It has nothing to deliver")
     say("Run `workq sprint end` to make the default branch the target again.")
+    return 0
+
+
+@reporting_errors
+def run_deliver(args):
+    _refuse_list_options(args)
+    queue = Queue(".")
+    leads.require(queue, "workq sprint deliver")
+    deliver_sprint(queue, PullRequests("."), args.yes, say, _note)
     return 0
 
 

@@ -14,7 +14,7 @@ from unittest import mock
 from tests import test_choosing
 from tests.repos import copy_prepared, git, link_program, link_script
 from workq.claims import MAINTAINER, Queue
-from workq.github import GitHubError, PullRequests, Repo
+from workq.github import CheckResult, GitHubError, PullRequestDetails, PullRequests, Repo
 
 # Keeps its state in github.json beside it. Reports protection in GitHub's shape, which is not the
 # shape it is set in.
@@ -735,6 +735,68 @@ class NoGapTest(SprintTest):
 
     def sync(self):
         return self.workq("sprint", "sync")
+
+    def deliver(self, *args, result="SUCCESS"):
+        def get(pulls, number):
+            pr = next(p for p in self.github()["pulls"] if p["number"] == number)
+            return PullRequestDetails(number, pr["state"].lower(), pr["baseRefName"],
+                                      pr["headRefName"], False, ())
+
+        def progress(pulls, number):
+            pr = get(pulls, number)
+            return (pr.state, pr.base, self.branch(pr.branch), "MERGEABLE",
+                    [CheckResult("tests", result)])
+
+        def merge(pulls, number, commit, *, merge_commit):
+            self.assertTrue(merge_commit)
+            self.assertEqual(commit, self.branch(get(pulls, number).branch))
+            if number == self.delivery()["number"]:
+                self.merge_delivery()
+            else:
+                self.merge_sync()
+
+        with (mock.patch.object(PullRequests, "progress", progress),
+              mock.patch.object(PullRequests, "get", get),
+              mock.patch.object(PullRequests, "merge", merge),
+              mock.patch.object(PullRequests, "allows_merge_commits", return_value=True),
+              mock.patch("workq.check_wait.sleep")):
+            return self.workq("sprint", "deliver", *args)
+
+    def test_deliver_previews_then_merges_both_once(self):
+        before = self.github()
+        code, out, err = self.deliver()
+        self.assertEqual(code, 0, err)
+        self.assertIn("into trunk", out)
+        self.assertIn("into sprint/second", out)
+        self.assertEqual(self.github(), before)
+        for _ in range(2):
+            code, _, err = self.deliver("--yes")
+            self.assertEqual(code, 0, err)
+        self.assertEqual(self.delivery()["state"], "MERGED")
+        self.assertEqual([pr["state"] for pr in self.sync_pulls()], ["MERGED"])
+
+    def test_deliver_stops_on_failed_checks(self):
+        self.assert_refused(self.deliver("--yes", result="FAILURE"), "failed check")
+        self.assertEqual(self.delivery()["state"], "OPEN")
+        self.assertFalse(self.sync_pulls())
+
+    def test_deliver_resumes_an_open_sync(self):
+        self.merge_delivery()
+        self.assert_refused(self.deliver("--yes", result="FAILURE"), "failed check")
+        sync, = self.sync_pulls()
+        self.assertEqual(sync["state"], "OPEN")
+        code, out, err = self.deliver()
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"PR {sync['number']}", out)
+        code, _, err = self.deliver("--yes")
+        self.assertEqual(code, 0, err)
+        self.assertEqual([pr["state"] for pr in self.sync_pulls()], ["MERGED"])
+
+    def test_deliver_refuses_different_files_on_retry(self):
+        self.merge_delivery()
+        self.merge("trunk", "late", "more")
+        self.assert_refused(self.deliver("--yes"), "tested files")
+        self.assertFalse(self.sync_pulls())
 
     def sync_pulls(self):
         return [pull for pull in self.github()["pulls"]
