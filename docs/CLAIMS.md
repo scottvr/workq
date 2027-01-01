@@ -253,6 +253,21 @@ With `takeover_after = HOURS` in a `[takeover]` table of `.workq/settings.toml` 
 
 Another worker takes the task over by writing a new claim over the submitted record, with `continues` as after a handover and `changes` holding the request. Until somebody does, the first worker can still answer. Both change one record, so only one of them succeeds, and the other finds that it does not hold the task. `workq claim TASK` takes a task over. A claim that names no task, and `workq worker`, do so only if the operator's own settings file has `take_over = true` in `[worker]`, which is off by default. The new attempt then goes on as after a handover.
 
+#### Saying until when a task is not taken over
+
+Some work is best finished by whoever began it. A line in the task keeps it from being offered until a date:
+
+```markdown
+- [ ] Rework the parser.
+  Takeover: not before 2027-01-20
+```
+
+- **`Takeover:`** starts a line of its own in the task, after any indentation, with a capital T. After it come `not before` and a date as `YYYY-MM-DD`, and nothing else but a comment. A date is required, so every such wish ends. Like `Needs:`, it does not count behind the box itself or behind a bullet, or in code or a comment. One in a step counts for the whole task. Of several such lines, the latest date counts.
+- **The task is not offered** before the start of that day in UTC. After that the [rules above](#taking-over-an-unanswered-request) apply, and `on_offer_since` is not earlier than that moment. The line does not offer anything by itself.
+- **A line that cannot be read** keeps the task from being offered until it is repaired. It does not stop other claims of the task. `workq status` reports it, and `workq publish` and `workq propose` refuse it, as they refuse one on the line of a box, where it would be ignored.
+- **A lead can still hand the task over** with `workq handover`.
+- The line is part of the task's `text`, so changing it changes the task.
+
 This is a convention and not a wall: whoever can write to the repo can change a record at any time. It keeps workers that follow these rules from waiting for one that is gone, and from taking work that is not.
 
 `workq submit`, run in the attempt's checkout, does everything from checking the box to recording the pull request. It can be run again after a failure.
