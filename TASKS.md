@@ -38,7 +38,7 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] `python3 -m tests.parallel` can run one of several parts of the tests, such as the second of four. Every test is in exactly one part, which part does not depend on the machine, and the parts take about equally long on Windows.
   - [x] Each part fails unless all its tests run and pass. Tests check that the parts together are all tests, with none twice, and that a part that does not exist is refused.
   - [x] Every pull request that ran the Windows job now runs the four, each with a name that starts with `Python 3.x on Windows`. One that fails does not cancel the others.
-  - [ ] The pull request's own checks are green, and its description says how long each of the four took. `AGENTS.md` says how to run one part.
+  - [x] The pull request's own checks are green, and its description says how long each of the four took. `AGENTS.md` says how to run one part.
 
 ## Watching
 
