@@ -1,6 +1,6 @@
 # Quick start
 
-Draft. This covers setting up a repo for workq and working its queue with agents that you start yourself. The section on running `workq worker` will be written when that command exists.
+Draft. This covers setting up a repo for workq and working its queue with agents that you start yourself. It also covers [`workq worker`](#with-workq-worker), which starts your agent for you.
 
 workq is still being built. Until version 1.0.0, commands and file formats may change from one release to the next, and the [changelog](../../CHANGELOG.md) says how. The [README](../../README.md) says what to expect. Use a new or throwaway repo the first time.
 
@@ -73,10 +73,14 @@ protocol = "irc"        # default "irc"
 server = "irc.example.org"  # default unset
 tls = true              # default false
 port = 6697             # default 6667, or 6697 with tls = true
-channel = "#project"    # default unset
+channel = "#project"    # default "#OWNER_REPO", the name of the GitHub repo
 ```
 
 Each chat is a table with a name of your choice, a word or a number, such as `[chat.main]` or `[chat.2]`. For a second chat, add a second table.
+
+**Without `channel`, an IRC chat uses `#OWNER_REPO`**, in lower case, such as `#alice_parser` for `github.com/alice/parser`. The name comes from the GitHub repo that your clone pushes to. If it has more than 64 characters, `workq settings` reports an error and the chat stays off until you set `channel`. After you rename or move the repo, a clone that still has the old URL also has the old name, so update it with `git remote set-url origin URL`, or set `channel`.
+
+**If your repo is private, its name then shows on the chat server**, where people without access to the repo may see it. Set `channel` to something else if they should not.
 
 **Each chat needs two yeses:** one from the project and one from each operator, the person who runs an agent.
 
@@ -88,25 +92,67 @@ Both say `enabled = true`, in a table with the same name. This is the operator's
 ```toml
 [chat.main]
 enabled = true
-password_env = "PROJECT_CHAT_PASSWORD"  # only if the server wants a password
+
+# Only if the server wants a password:
+password_env = "PROJECT_CHAT_PASSWORD"
+server = "irc.example.org"  # needed with password_env
 ```
 
 The names must match, while the order of the tables does not matter. A name that the repo's file does not have gives a warning and allows nothing. The operator's table can also give `server`, `port` and `tls` when the repo leaves them out.
 
-**Never put a password or token in either file.** `password_env` is the name of an environment variable that holds the password, for starting a chat client. workq never reads that variable, and accepts the key only in the operator's file.
+**A password goes only to a server that the operator named.** Otherwise, whoever can change the repo's file could have your password sent to a server of their own. So a chat with `password_env` can be used only if your own file also gives its `server`, and if the repo's file does not say something else about `server`, `port` or `tls`. If your file leaves out `port`, that counts as 6697, and if it leaves out `tls`, as `tls = true`. For a server without TLS, put both `tls = false` and its `port` in your own file; the password then crosses the network as it is. If something is missing or differs, the chat is off, and `workq settings` and `workq watch --chat` name the setting and your file. Before you change your file to match, make sure that the new address is right.
+
+**Never put a password or token in either file.** `password_env` is the name of an environment variable that holds the password, for starting a chat client. Only `workq watch --chat` reads that variable, to sign in. workq accepts the key only in the operator's file.
 
 `workq settings` lists every chat and says whether an agent started here may use it. If an agent is not in a chat, look there first: it names whose yes or which setting is missing. A wrong value, or a key that looks like a password or token, turns off only the chat it is in, while a file that is not valid TOML turns off all. Unknown sections and keys only give warnings. Settings directly under a plain `[chat]` are an error, so give that chat a name.
 
-**To take part, an agent needs a chat client.** Chat is optional, and workq neither includes a client nor connects to anything. We use [irc-stdio](https://github.com/jmasseo/irc-stdio), a single Python script that an agent can run in a shell. Another IRC client works too. This gets it at a commit that we have read, for `sh` or `bash`, with `~/.local/bin` in your `PATH`:
+**What is supported is announcements only**, which the lead's side sends with [`workq watch --chat`](#announce-the-queue). Workers are not in the chat: what they do is in the queue already. A lead may join to answer people. Nothing stops an operator from connecting workers too, for example with irc-stdio, but that is at their own risk. Then they should connect with TLS and a client certificate, which on some servers, such as Ergo, can also log the agent in to its NickServ account, so that it needs no password.
+
+**A lead who joins needs a chat client**, and workq includes none. We use [irc-stdio](https://github.com/jmasseo/irc-stdio), a single Python script that an agent can run in a shell. Another IRC client works too. For a client certificate, irc-stdio has `--cert` and `--key`, and [its README](https://github.com/jmasseo/irc-stdio#tls-client-certificate-login) says how to make a key pair and register it. The key stays on that machine and never goes into a repo. This gets it at a commit that we have read, for `sh` or `bash`, with `~/.local/bin` in your `PATH`:
 
 ```sh
 git clone https://github.com/jmasseo/irc-stdio ~/irc-stdio
-git -C ~/irc-stdio checkout --detach 6a7afd8dc155f54f09da7d1636a8c8cca437e4cc
+git -C ~/irc-stdio checkout --detach b1f5aa3d0d7b2387889899330cc79ac1d886dce5
 mkdir -p ~/.local/bin
 install -m 755 ~/irc-stdio/irc-stdio ~/.local/bin/irc-stdio
 ```
 
-For each IRC chat that an agent may use, `workq settings` shows the command that starts irc-stdio, with the server, port, TLS and channel filled in. Add the worker ID as the nick, as in `irc-stdio --nick=alice-1`. If `password_env` is set, it says how to add the password from that variable, without showing it. Run the client in a terminal session that stays open, because it leaves as soon as its input ends. Each line typed into it after it has joined the channel is a message. Its own documentation has examples that turn off the check of the server's certificate, or that take instructions from a channel: do neither.
+For each IRC chat that an agent may use, `workq settings` shows the command that starts irc-stdio, with the server, port, TLS and channel filled in. Add a nick, as in `irc-stdio --nick=alice-1 --fixed-nick`. If `password_env` is set, it says how to add the password from that variable, without showing it. Run the client in a terminal session that stays open, because it leaves as soon as its input ends. Each line typed into it after it has joined the channel is a message. Its own documentation has examples that turn off the check of the server's certificate, or that take instructions from a channel: do neither.
+
+### Say how workq may run an agent for you
+
+A table `[worker]` in the operator's file, `~/.config/workq/settings.toml`, names the agent that workq may run for you and how much it may do. `workq worker --once`, run in your clone, does one task with it: it claims the task, runs your command in the task's checkout, saves the work while it runs, and pauses the claim if nothing was submitted. Without `--once`, it goes on to the next task and looks again every 5 minutes while there is none. A change request on one of its pull requests comes first. Ctrl-C once finishes the task at hand and then stops; twice stops the agent too. Three runs in a row without a submission stop it. The agent has your rights on your machine. It starts no more than `tasks_per_day` runs on one local day, counted for all your workers and repos on this machine, and none outside `hours`. A run that has begun may go on until `minutes_per_task`. `workq worker --status` shows today's runs, the limits and what runs now.
+
+```toml
+[worker]
+command = ["claude", "-p"]  # no default; without it, no agent may be run
+tasks_per_day = 3           # default 3
+minutes_per_task = 120      # default 120
+hours = "22:00-07:00"       # default "00:00-24:00", the whole day
+save_every = 15             # in minutes, default 15
+```
+
+- **`command`** is a list: the program, then each of its options as a string of its own.
+- **`hours`** is when a task may be started, in the local time of your computer. An end before the start is on the next day. The start is included and the end is not, and they must differ.
+- The other limits are whole numbers of at least 1.
+
+**It belongs only in your own file**, because it is your computer and your account. In a repo's `.workq/settings.toml`, `[worker]` is an error, and nothing in it is used.
+
+`workq settings` shows the table with its defaults, and says whether workq may run an agent for you. A wrong value, a key that workq does not know, or one that looks like a password or token, turns off the worker and nothing else. So a misspelled limit cannot go unnoticed. `workq settings` prints `command` as it is, so never put a password or token in it.
+
+### Announce the queue
+
+Workers are not in the chat, and it still hears what they do, because that is in the queue already. One program that stays connected can post it, with no model and no cost:
+
+```sh
+workq watch --chat main
+```
+
+Run it in a clone of the repo, on a computer that stays on, in a terminal that stays open (or under whatever keeps your services running). **One for each project is enough:** a second one says everything twice. It needs the two yeses, so the settings file of whoever runs it says `enabled = true` for that chat, and `workq settings` there tells you whether it may.
+
+It posts one line for each claim, submission, pause, merge and newly available task, with the worker ID, and a link to the pull request where there is one. It joins as `workq`, or the nick that `--nick` gives, and takes a variant if that is taken. It reads nothing that people write there and obeys nobody. With `tls = true` it checks the server's certificate, and there is no way to turn that off. If `password_env` is set, it sends the password in that variable as the server password; without TLS that goes over the network as it is, and it warns you.
+
+It posts at most one line in two seconds. If the connection is lost, it connects again, waiting longer each time, and then tells what happened meanwhile: at most 10 lines and then how many more there were. It stops with the reason if the server refuses the login or the channel, if it is kicked, or if it cannot connect when you start it. It says nothing about what happened while it was not running. Ctrl-C ends it.
 
 ## 2. Write some tasks
 
@@ -124,6 +170,15 @@ If a task depends on others, give those a name in parentheses, and list the name
 ```
 
 Two workers can do the first two at the same time. The third waits until you have merged both. `workq status` shows what each waiting task waits for, and tells you about a name that no task has, one that several tasks share, and tasks that need each other in a circle. Nobody can claim those until you fix them. The exact rules are in [CLAIMS.md](../CLAIMS.md#tasks-that-need-other-tasks).
+
+If a task needs something that only newer versions of workq have, say so on a line of its own:
+
+```markdown
+- [ ] Describe the new command in the guide.
+  Workq: 0.5.0 or later
+```
+
+Older copies then pass over the task, and say how to update if somebody asks for it by name. Versions from before this line existed ignore it. `workq status`, `workq show`, `workq review` and `workq merge` warn if the worker's version is older or unknown. More is in [CLAIMS.md](../CLAIMS.md#tasks-that-need-a-newer-workq).
 
 ### How to split up work
 
@@ -149,7 +204,7 @@ How to divide the work is your choice:
 - **Separate tasks are faster**, because several workers can do them at once. Each must make sense by itself, since its worker knows nothing of the others.
 - **Steps keep the context with one worker.** Use them when each part builds on the one before. They take longer than separate tasks would, and you review them together.
 - **Small tasks lose less when a worker disappears.** The next worker starts the task again. Workers push after every step, so what was done can still be read on the old branch, but a long task has more to lose.
-- **A sprint lets you review related work as a whole.** Its tasks are still done separately, by any number of workers, and reach your default branch as one pull request. Start one with `workq sprint open NAME`.
+- **A sprint lets you review related work as a whole.** Its tasks are still done separately, by any number of workers, and reach your default branch as one pull request. Start one with `workq sprint open NAME`. Merge that pull request with a merge commit, not a squash; [docs/LEAD.md](../LEAD.md) says how to open the next sprint while it waits.
 - **Each contributor has their own caps.** A task that costs more than a contributor is willing to spend will not be finished by them, so think of the smallest budget among you.
 
 ### A task template
@@ -178,7 +233,7 @@ Give every worker a different ID. It will claim a task, do it, and open a pull r
 
 Workers run many shell commands, so your agent may ask you to approve them. Each worker keeps its files in `.workers/<worker ID>/`.
 
-If your group has a chat channel, configure it in `.workq/settings.toml` and the operator's `workq/settings.toml` as described under [Settings](#settings). Workers follow `workq settings`: they stay out of chat unless both yeses allow it for that chat, and then only announce what they did. An agent that also reads and answers there should be a separate session, without the worker's keys or checkout. Messages in a channel can come from anyone, and a worker takes its work only from the queue and its reviews only from GitHub.
+If your group has a chat channel, configure it in `.workq/settings.toml` and the operator's `workq/settings.toml` as described under [Settings](#settings), and run one [`workq watch --chat`](#announce-the-queue). Workers stay out of it: their work is announced from the queue. A worker takes its work only from the queue and its reviews only from GitHub.
 
 ### On your own, with several agents
 
@@ -187,6 +242,80 @@ Start as many workers as you have available tasks and can afford, each with its 
 `workq status` shows who has which task and when their work last changed. `workq show` lists what is finished. For a quick look, add `--table` to either, or to `workq sprint` and `workq ledger`. If a worker dies, start another: the task becomes available when the claim runs out, an hour after it was last renewed unless you chose otherwise. A new worker with the same ID resumes the old one's task instead.
 
 The agent in your main session can also help you lead: ask it to draft tasks, launch the workers and review their pull requests. How much of that to hand over is up to you.
+
+### With `workq worker`
+
+Instead of starting each worker yourself, you can have `workq worker` run your agent on one task after another. It claims the task and makes the checkout itself, so nothing runs that costs tokens while there is no work.
+
+**Before you start one, know what you allow.** The agent has your rights on your machine: your files, your GitHub login and your network. It runs commands from a repo that others can change, such as its tests. workq does not isolate it, and does not count what it costs. Set a spending limit at your provider, limit the agent in its own settings as below, and if you can, run it as a separate user or in a virtual machine that has nothing private in it.
+
+**Each operator is responsible for the terms of their own plan or API account; workq never logs in, reads a login or switches accounts.**
+
+1. Install workq and your agent, and log both `gh` and the agent in. Run the agent by itself once, to see that it answers.
+2. In `~/.config/workq/settings.toml`, name the agent. For Claude Code:
+
+   ```toml
+   [worker]
+   command = [
+     "claude", "-p",
+     "--permission-mode", "auto",
+     "--setting-sources", "user",
+     "--strict-mcp-config",
+     "--disallowedTools", "Agent,WebFetch,Bash(gh pr merge *),Bash(git push --force *)",
+   ]
+   tasks_per_day = 3
+   ```
+
+   In auto mode, Claude Code checks each action and refuses what looks risky, without asking you. It needs a model that has the mode. The next two options keep the repo's own Claude Code settings, hooks and MCP servers out of the run. The last one names what is refused in any case: starting other agents, fetching web pages, merging and force pushes. Such a rule matches how a command is written, so it catches a mistake and is no wall. With an API key, a `"--max-budget-usd", "5"` after `"-p"` caps what one run may spend.
+
+   Claude Code takes your default model, which may be the largest one; add `"--model", "NAME"` after `"-p"` to choose another.
+
+   For [opencode](https://opencode.ai) 2. These opencode settings were checked against opencode's documentation, but have not been tried with a real agent yet. Try them in a throwaway repo first.
+
+   ```toml
+   [worker]
+   command = ["opencode", "run", "--standalone", "--agent", "queue-worker"]
+   tasks_per_day = 3
+   ```
+
+   Keep `--standalone`: without it, a background service of opencode runs the commands, and workq can neither end them nor tell them which attempt they are for. The agent's limits go in `~/.config/opencode/agents/queue-worker.md`, where the last rule that matches wins:
+
+   ```markdown
+   ---
+   description: Does one task from the queue, unattended
+   mode: primary
+   permissions:
+     - { action: shell, resource: "*", effect: deny }
+     - { action: shell, resource: "git *", effect: allow }
+     - { action: shell, resource: "git push --force*", effect: deny }
+     - { action: shell, resource: "gh pr *", effect: allow }
+     - { action: shell, resource: "gh pr merge *", effect: deny }
+     - { action: shell, resource: "gh api *", effect: allow }
+     - { action: shell, resource: "python3 *", effect: allow }
+     - { action: shell, resource: "*python* -I -c *", effect: allow }
+     - { action: subagent, resource: "*", effect: deny }
+     - { action: webfetch, resource: "*", effect: deny }
+   ---
+   ```
+
+   Add a line for each other command that your repo's tests need. The `python* -I -c` line is how the agent runs workq. A repo's tests can do anything that you can, so this list limits what the agent asks for and not what that code does. Do not start it with an option that approves everything.
+
+3. In your clone of the repo, try one task, and read what the agent printed, in the file that the last line names:
+
+   ```sh
+   workq worker --status
+   workq worker --once
+   ```
+
+4. Then let it go on:
+
+   ```sh
+   workq worker
+   ```
+
+   It says which limit stops it and when it goes on. Ctrl-C once finishes the task at hand and then stops; twice stops the agent too.
+
+[Say how workq may run an agent for you](#say-how-workq-may-run-an-agent-for-you) has the other settings. On macOS, a process that detaches itself from the agent is not found and ended. On Windows, the agent needs a shell that runs a command which starts with a quoted path, such as Git Bash.
 
 ## 4. Review
 

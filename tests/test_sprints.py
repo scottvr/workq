@@ -527,7 +527,6 @@ class CloseTest(SprintTest):
         self.assert_refused(self.open("second"), "has not been delivered")
         self.close()
         [pull] = self.closing_pulls()
-        self.assert_refused(self.open("second"), "is not closed until PR")
         self.set_state(pull["number"], "MERGED")
         self.assertEqual(self.open("second")[0], 0)
         self.assertEqual(self.read_config(), {"target": "sprint/second"})
@@ -704,6 +703,178 @@ class EndTest(SprintTest):
         self.assertIn("new work goes to trunk", out)
         self.assertEqual(self.read_config(),
                          {"target": "trunk", "later": [1], "holds": [hold]})
+
+
+class NoGapTest(SprintTest):
+    """A new sprint while the last one's delivery pull request is open."""
+
+    opened_already = True
+
+    def prepare(self):
+        super().prepare()
+        self.merge("sprint/first", "code", "a\nb\nc\nd\ne\nf\ng\n")
+        self.assertEqual(self.close()[0], 0)
+        self.assertEqual(self.open("second")[0], 0)
+
+    def delivery(self):
+        return next(pull for pull in self.github()["pulls"]
+                    if pull["headRefName"] == "sprint-close/first")
+
+    def merge_delivery(self, squash=False):
+        """Merge the delivery into the default branch, as GitHub would."""
+        number = self.delivery()["number"]
+        head = self.branch("sprint-close/first")
+        if squash:
+            commit = git(self.repo, "commit-tree", f"{head}^{{tree}}", "-p",
+                         self.branch("trunk"), "-m", "Squashed")
+        else:
+            commit = git(self.repo, "commit-tree", f"{head}^{{tree}}", "-p",
+                         self.branch("trunk"), "-p", head, "-m", "Merged")
+        git(self.repo, "push", "--quiet", "origin", f"{commit}:refs/heads/trunk")
+        self.set_state(number, "MERGED")
+
+    def sync(self):
+        return self.workq("sprint", "sync")
+
+    def sync_pulls(self):
+        return [pull for pull in self.github()["pulls"]
+                if pull["headRefName"].startswith("sprint-sync/")]
+
+    def merge_sync(self):
+        """Merge the newest sync pull request into the sprint, with a merge commit."""
+        pull = self.sync_pulls()[-1]
+        git(self.repo, "fetch", "--quiet", "origin")
+        git(self.repo, "checkout", "--quiet", "--detach", "origin/sprint/second")
+        git(self.repo, "merge", "--quiet", "--no-ff", "-m", "Sync",
+            f"origin/{pull['headRefName']}")
+        with mock.patch.dict(os.environ, {"MERGING": "1"}):
+            git(self.repo, "push", "--quiet", "origin", "HEAD:refs/heads/sprint/second")
+        self.set_state(pull["number"], "MERGED")
+
+    def listed(self):
+        code, out, err = self.workq("sprint", "--json")
+        self.assertEqual(code, 0, err)
+        return json.loads(out)
+
+    def test_the_new_sprint_starts_at_the_head_of_the_delivery_and_takes_claims(self):
+        head = self.branch("sprint-close/first")
+        self.assertEqual(self.branch("sprint/second"), head)
+        self.assertEqual(self.read_config(), {
+            "target": "sprint/second", "after": {"sprint": "sprint/first", "head": head}})
+        self.assertIn("- [ ] Two.", self.file("sprint/second", "TASKS.md"))
+        code, out, err = self.workq("claim", "Two.", "--worker", "eve")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["target"], "sprint/second")
+        self.assertEqual(self.open("second")[0], 0)  # again: nothing to do
+
+    def test_the_list_shows_the_delivery_and_the_open_sprint(self):
+        data = self.listed()
+        self.assertEqual(data["open"]["branch"], "sprint/second")
+        self.assertEqual([sprint["branch"] for sprint in data["delivering"]], ["sprint/first"])
+        self.assertEqual((data["past"], data["advice"]), ([], []))
+        code, out, _ = self.workq("sprint")
+        self.assertIn("delivering: sprint/first", out)
+        self.assertIn("open: sprint/second", out)
+        self.assertIn("delivering", self.workq("sprint", "--table")[1])
+
+    def test_it_waits_for_the_delivery_before_syncing_or_closing(self):
+        for result in (self.sync(), self.close()):
+            self.assert_refused(result, f"PR {self.delivery()['number']}")
+        self.assertEqual(self.read_config()["target"], "sprint/second")
+        self.assertEqual(self.sync_pulls(), [])
+
+    def test_a_late_fix_comes_into_the_sprint_and_running_again_changes_nothing(self):
+        self.merge_delivery()
+        self.merge("trunk", "code", "a, fixed\nb\nc\nd\ne\nf\ng\n")
+        self.merge("sprint/second", "code", "a\nb\nc\nd\ne\nf\ng, from the second\n")
+        self.assertTrue(any("workq sprint sync" in line for line in self.listed()["advice"]))
+        code, out, err = self.sync()
+        self.assertEqual(code, 0, err)
+        [pull] = self.sync_pulls()
+        self.assertIn(f"PR {pull['number']}", out)
+        self.assertEqual(pull["baseRefName"], "sprint/second")
+        self.assertIn("merge commit", pull["body"])
+        self.assertNotIn("conflicts", err)
+        again = self.sync()
+        self.assertEqual((again[0], again[1]), (0, out))
+        self.assertEqual(len(self.sync_pulls()), 1)
+
+        self.merge_sync()
+        self.assertEqual(self.file("sprint/second", "code"),
+                         "a, fixed\nb\nc\nd\ne\nf\ng, from the second")
+        self.assertEqual(self.listed()["advice"], [])
+        code, out, err = self.sync()
+        self.assertEqual((code, out), (0, ""), err)
+        self.assertEqual(len(self.sync_pulls()), 1)
+        self.assertEqual(self.close()[0], 0)
+
+    def test_after_a_squash_only_what_changed_since_conflicts(self):
+        self.merge_delivery(squash=True)
+        # The second sprint changed a line that the first had added: no conflict with itself.
+        self.merge("sprint/second", "code", "a\nb\nc\nd\ne\nf\ng, from the second\n")
+        self.merge("trunk", "code", "a, fixed\nb\nc\nd\ne\nf\ng\n")
+        self.assert_refused(self.close(), "squash")
+        code, _, err = self.sync()
+        self.assertEqual(code, 0, err)
+        self.assertIn("squashed", err)
+        self.assertNotIn("conflicts", err)
+        self.merge_sync()
+        self.assertEqual(self.file("sprint/second", "code"),
+                         "a, fixed\nb\nc\nd\ne\nf\ng, from the second")
+        # A later fix needs nothing special.
+        self.merge("trunk", "code", "a, fixed\nb\nc\nd, too\ne\nf\ng\n")
+        code, _, err = self.sync()
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("squashed", err)
+        self.assertNotIn("conflicts", err)
+        self.merge_sync()
+        self.assertEqual(self.close()[0], 0)
+
+    def test_a_fix_to_a_line_that_the_sprint_changed_is_reported_as_a_conflict(self):
+        self.merge_delivery()
+        self.merge("sprint/second", "code", "a, second\nb\nc\nd\ne\nf\ng\n")
+        self.merge("trunk", "code", "a, fixed\nb\nc\nd\ne\nf\ng\n")
+        code, _, err = self.sync()
+        self.assertEqual(code, 0, err)
+        self.assertIn("it conflicts in code", err)
+        self.assertEqual(len(self.sync_pulls()), 1)
+        self.assertEqual(len(git(self.repo, "worktree", "list").splitlines()), 1)
+
+    def test_a_delivery_closed_without_merging_is_said_and_nothing_is_lost(self):
+        head = self.branch("sprint-close/first")
+        self.set_state(self.delivery()["number"], "CLOSED")
+        [line] = self.listed()["advice"]
+        self.assertIn("closed without merging", line)
+        self.assertIn("sprint/second has that work", line)
+        self.assertIn("to do: ", self.workq("sprint")[1])
+        self.assertEqual(self.branch("sprint-close/first"), head)
+        self.assertEqual(self.close()[0], 0)  # and it delivers both
+
+
+class RejectedDeliveryTest(SprintTest):
+    opened_already = True
+
+    def test_without_a_next_sprint_the_list_says_what_to_do(self):
+        self.merge("sprint/first", "work", "done\n")
+        self.close()
+        self.set_state(self.github()["pulls"][0]["number"], "CLOSED")
+        code, out, err = self.workq("sprint")
+        self.assertEqual(code, 0, err)
+        self.assertIn("was closed without merging", out)
+        self.assertIn("workq sprint close", out)
+
+    def test_holds_and_paused_tasks_stay_when_the_next_opens_early(self):
+        paused = self.hold("Two.", target="sprint/first")
+        self.queue.pause(paused.task, paused.attempt, "Stuck.")
+        config = {"target": "sprint/first", "holds": [{"text": "One."}]}
+        self.config(json.dumps(config))
+        self.merge("sprint/first", "work", "done\n")
+        self.assertEqual(self.close()[0], 0)
+        before = self.queue.load().claims[paused.task]
+        code, _, err = self.open("second")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.read_config()["holds"], config["holds"])
+        self.assertEqual(self.queue.load().claims[paused.task], before)
 
 
 class ListTest(SprintTest):

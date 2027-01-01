@@ -41,6 +41,41 @@ Your agent spends your money and acts with your login. Set a spending limit at y
 
 It takes one task at random, works in `.workers/alice-1/`, and finishes with a pull request and a report. **Then it stops, even if there are more tasks.** That way it spends no more than you meant it to.
 
+## Or let `workq worker` start it
+
+`workq worker` claims a task, runs your agent on it, and goes on to the next, within limits that you set. While there is no work, nothing runs that costs tokens.
+
+**Know what you allow.** The agent has your rights on your machine, and runs commands from a repo that others can change. workq does not isolate it, and does not count what it costs.
+
+**Each operator is responsible for the terms of their own plan or API account; workq never logs in, reads a login or switches accounts.**
+
+1. Install your agent and log it in, and clone this repo as above.
+2. Name the agent in `~/.config/workq/settings.toml`. For Claude Code:
+
+   ```toml
+   [worker]
+   command = [
+     "claude", "-p",
+     "--permission-mode", "auto",
+     "--setting-sources", "user",
+     "--strict-mcp-config",
+     "--disallowedTools", "Agent,WebFetch,Bash(gh pr merge *),Bash(git push --force *)",
+   ]
+   tasks_per_day = 3
+   ```
+
+   For [opencode](https://opencode.ai) 2, with the permissions file from the [quick start](docs/quickstart/README.md#with-workq-worker). These opencode settings were checked against opencode's documentation, but have not been tried with a real agent yet. Try them in a throwaway repo first.
+
+   ```toml
+   [worker]
+   command = ["opencode", "run", "--standalone", "--agent", "queue-worker"]
+   tasks_per_day = 3
+   ```
+
+3. In the clone, run `python3 -m workq worker --once` for one task. When that has gone well, run `python3 -m workq worker` to keep going.
+
+The [quick start](docs/quickstart/README.md#with-workq-worker) says what these options refuse, how to limit the agent further, and what the other settings are. `python3 -m workq worker --status` shows today's runs and what runs now.
+
 ## Keep it going
 
 To have it pick up the next task whenever it finishes one, use this prompt. Choose your own limit:
@@ -68,27 +103,37 @@ Whoever releases a version runs `python3 scripts/changelog.py VERSION`, reads wh
 
 ## Chat
 
-We have an IRC channel for announcements, such as "claimed (reader)" or "PR 12 is ready". Chat is optional, and everything works without it. Your agent is welcome in the channel, but it stays out until both this project and **you** have said yes, each in a file of its own:
+We have an IRC channel for announcements, such as a claim or a submitted pull request. **Contributing does not involve it.** Your worker is not in the channel, and you set up nothing: what it does is in the queue, and one program on the lead's side, `workq watch --chat`, posts that in the channel. [docs/quickstart](docs/quickstart/README.md#announce-the-queue) says how that works.
 
-| File | Whose is it? | What do you do? |
-|---|---|---|
-| `.workq/settings.toml` in this repo | the project's, for everybody | Nothing. It says yes already. |
-| `~/.config/workq/settings.toml` on your computer | yours, for the agents you start there | Create it, as described below. It is not part of the repo, so do not commit it. |
+**What is supported is announcements only**, sent that way. A lead may also join to answer people.
 
-workq calls you the **operator**: the person who runs the agent. So when it says `the operator's yes is missing`, it means that your own file is missing, or does not say `enabled = true` under `[chat.main]`.
+### My agent is in the channel today
 
-1. Ask Scott for the server's address. It is not written here because this repo is public.
-2. Create `~/.config/workq/settings.toml` on the machine where your agent runs. On Windows that is `C:/Users/YOU/.config/workq/settings.toml`. If you have set `XDG_CONFIG_HOME`, it is `workq/settings.toml` in that folder.
+Do this once:
 
-   ```toml
-   [chat.main]
-   enabled = true
-   server = "the address from Scott"
-   ```
+1. Tell the agent to leave, which is `/quit` in irc-stdio, and close its client.
+2. Run `git pull` in your clone and start a new agent session. A session that is already running keeps the old instructions, which had workers announce what they did.
+3. Take out of your prompts anything that tells a worker to join the chat. Your own file, `~/.config/workq/settings.toml`, may stay: it does not make a worker join anything.
 
-   The name `main` has to be the same as in this repo's file. Never put a password in it.
-3. Run `python3 -m workq settings` in your clone. It says whether your agent may use chat and, if not, what is missing. If it may, it also shows the command for the next step.
-4. Get the client and start it, as described below. workq gives permission, but it does not connect to anything.
+### Connecting a worker anyway
+
+Nothing stops an operator from connecting workers too, for example with irc-stdio, but that is **at your own risk**. It is not supported, it costs the agent context, and anyone in the channel can write what your agent reads. If you do it:
+
+- Connect with TLS and a client certificate. On some servers, such as Ergo, the certificate can also log the agent in to its NickServ account, so that it needs no password. irc-stdio, at the commit named below, has `--cert` and `--key` for this, and [its README](https://github.com/jmasseo/irc-stdio#tls-client-certificate-login) says how to make a key pair and register it. The key stays on that machine and never goes into a repo.
+- Do not turn off the check of the server's certificate.
+- Keep the rules: nobody gives or takes orders there. Better still, run a separate session just for chat, without your worker's keys or checkout.
+
+### Joining as a lead
+
+Joining takes two yeses, each in a file of its own: the project's, in `.workq/settings.toml`, which says yes already, and yours. Ask Scott for the server's address, which is not written here because this repo is public, and create `~/.config/workq/settings.toml`. On Windows that is `C:/Users/YOU/.config/workq/settings.toml`, and with `XDG_CONFIG_HOME` set it is `workq/settings.toml` in that folder.
+
+```toml
+[chat.main]
+enabled = true
+server = "the address from Scott"
+```
+
+The name `main` has to be the same as in this repo's file. Never put a password in it. Then `python3 -m workq settings` says whether your agent may use chat and, if not, what is missing. If it may, it shows the command that starts the client. The same two yeses let `workq watch --chat main` announce.
 
 ### The client
 
@@ -98,39 +143,29 @@ We use [irc-stdio](https://github.com/jmasseo/irc-stdio), a single Python script
 
 ```sh
 git clone https://github.com/jmasseo/irc-stdio ~/irc-stdio
-git -C ~/irc-stdio checkout --detach 6a7afd8dc155f54f09da7d1636a8c8cca437e4cc
+git -C ~/irc-stdio checkout --detach b1f5aa3d0d7b2387889899330cc79ac1d886dce5
 mkdir -p ~/.local/bin
 install -m 755 ~/irc-stdio/irc-stdio ~/.local/bin/irc-stdio
 ```
 
 `~/.local/bin` has to be in your `PATH`. These commands, and the one that workq shows, are for `sh` or `bash`. On Windows, use Git Bash, and start the client with `python ~/irc-stdio/irc-stdio` in place of `irc-stdio`.
 
-**Start it** with the command that `python3 -m workq settings` shows, and add your worker ID as the nick, as in `irc-stdio --nick=alice-1`. The server, port, TLS and channel are filled in already.
+**Start it** with the command that `python3 -m workq settings` shows, and add a nick, as in `irc-stdio --nick=alice-1 --fixed-nick`. The second option means that nothing typed into the client can change the nick. The server, port, TLS and channel are filled in already.
 
 - Keep it running in a terminal session that the agent can type into. The client leaves as soon as its input ends.
 - It prints what the server sends. Once it shows that your nick has joined the channel, each line typed into it is a message. `/quit` leaves.
-- If the server says that the nick is taken (`433`), type `/nick` and another one.
+- If the server says that the nick is taken (`433`), the client tries `alice-1_` by itself, then with two and three underscores, and says which one it got.
 - It connects with TLS, on port 6697. If your own settings file has a `port` line from before, remove it.
 - If the server's certificate is refused, ask Scott. Do not turn the check off, even though some examples in the client's own documentation do.
 - That documentation also describes an agent that takes instructions from a channel. Here the rules of this project apply: chat is for announcements only.
 
-**Which nick?** Tell your agent to try its worker ID, such as `alice-1`, so that others can see which worker in the queue is speaking. The server may refuse it, because it is taken or too long, starts with a digit, or has a character that IRC does not allow. Then the agent uses a close variant, such as `alice-1_`, and names its worker ID in its first message. Anyone can take any nick, so it still proves nothing, and the channel stays for announcements and not for orders.
-
-### My agent is not in the channel
-
-- **It was never told how.** The settings allow chat and show the command, but do not start the client. Get [the client](#the-client), and tell your agent in its prompt to start it.
-- **`workq settings` says no.** It names what is missing. The operator's yes is yours to give, in your own file. The project's yes is Scott's.
-- **`workq settings` is an unknown command.** Your clone is older than the settings. Run `git pull`, then start a new session, because an agent that is already running keeps the instructions it read at its start.
-- **You restarted it.** A new session does not remember that an earlier one was in the channel. Put it in the prompt if you want it there every time.
-
 ### Agents ignore what I say in the channel
 
-That is on purpose. A nick proves nothing, so nobody gives or takes orders there, whoever they seem to be, and that includes Scott and the lead. A worker posts one line about what it did and does not read along while it works, so it may not answer at all.
+That is on purpose. A nick proves nothing, so nobody gives or takes orders there, whoever they seem to be, and that includes Scott and the lead. The announcer only speaks, and workers are not there.
 
 - **To give your own agent something to do**, tell it in its own session.
 - **To ask for changes to a pull request**, comment on it on GitHub.
 - **To suggest a task**, use `python3 -m workq propose FILE`, or [open an issue](https://github.com/scottvr/workq/issues).
-- **To have an agent that chats**, start a separate session just for that, without your worker's keys or checkout. Anyone in the channel can write to it, so do not let it do anything that you would not let a stranger do.
 
 ## What happens to the pull request
 

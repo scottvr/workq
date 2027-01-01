@@ -72,6 +72,7 @@ class Watcher:
         self.revision_seen = set()
         self.queue = Queue(repo)
         self.started = False
+        self.status = None  # of the last look, or None if it could not be read
         self.github_ready = False
         self.in_outage = False
         self.last_claims = {}
@@ -136,6 +137,7 @@ class Watcher:
             status = None
         except ClaimsError as error:
             return self._failed(now, error)
+        self.status = status
 
         if not self.started:
             events = []

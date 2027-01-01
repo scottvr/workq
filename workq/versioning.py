@@ -5,13 +5,14 @@ import subprocess
 from pathlib import Path
 
 from workq import __version__
-from workq.updating import _direct_url
+from workq.updating import _direct_url, _installer, _update_command
 
 UNKNOWN = f"{__version__}+unknown"
 _COMMIT = re.compile(r"[0-9a-fA-F]{4,64}")
 _VERSION_LABEL = re.compile(
     r"(?P<base>[0-9]+(?:\.[0-9A-Za-z-]+)*)\+(?:(?P<commit>[0-9a-fA-F]{4,40})(?:\.dirty)?|unknown)\Z")
 _CACHE = {}
+HOME = "https://github.com/scottvr/workq"  # where a copy comes from that does not say
 
 
 def clear_cache():
@@ -113,6 +114,28 @@ def reported_version(claim):
     if getattr(claim, "version_attempt", None) != claim.attempt:
         return f"{match.group('base')}+unknown"
     return version
+
+
+def known_version(claim):
+    """Return the version label that the worker of this very attempt reported, or None.
+
+    Unlike `reported_version`, it gives no stand-in for text that is not a label, or for a version
+    left by another attempt.
+    """
+    version = claim.worker_version
+    if (not isinstance(version, str) or not _VERSION_LABEL.fullmatch(version)
+            or claim.version_attempt != claim.attempt):
+        return None
+    return version
+
+
+def update_command(package=None):
+    """Return the command that updates this copy. It uses no network."""
+    package_dir = _package_dir(package)
+    if (package_dir.parent / ".git").exists():
+        return _update_command()
+    direct = _direct_url(package_dir)
+    return _update_command(direct[0] if direct else HOME, _installer(package_dir))
 
 
 def version_text(label, *, claimed=False, package=None):

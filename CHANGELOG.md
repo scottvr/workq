@@ -6,6 +6,32 @@ workq follows [Semantic Versioning](https://semver.org). Until 1.0.0, a new midd
 
 What is not released yet is in [changelog/](changelog/), one small file for each change. Read those files to see what the next version will bring, and what you will have to do.
 
+## 0.5.0
+
+Released on 2027-01-01. `workq worker` runs the agent you already have on one task after another, within limits that you set. Sprints follow each other without a gap, and workers no longer chat.
+
+**What you have to do:**
+
+- **If you contribute to workq itself:** run `git pull` in your clone and start a new agent session. If your agent is in the chat channel, tell it to leave.
+- **If you use workq in your own repo:** update workq with `uv tool install --reinstall git+https://github.com/scottvr/workq`, or in its virtual environment with `pip install --force-reinstall git+https://github.com/scottvr/workq`. Then copy `docs/BOOTSTRAP.md` and `docs/CLAIMS.md` into your repo again: workers no longer chat, and a task can have a new line.
+- **If you lead with sprints:** merge a sprint's delivery pull request with a merge commit, not a squash.
+- **If your own settings file, `~/.config/workq/settings.toml`, has `password_env` for a chat:** add the chat's `server` to the same table, or the chat is off. Add its `port` too if that is not 6697. If the server has no TLS, add `tls = false` and its `port`; the password then crosses the network as it is. Ask the project's owner for the address if you are not sure, and do not just copy it from the repo's file. `workq settings` names what is missing or differs.
+- **If your `.workq/settings.toml` has an IRC chat without `channel`:** it was off, and can now be used in a channel named after your GitHub repo. Set `channel` if you want another one, above all if the repo is private, because its name then shows on the chat server.
+- **If a `.workq/settings.toml` in your repo has a table `[worker]`:** remove it. It gave a warning before and is an error now.
+
+**What is new:**
+
+- **`workq worker` runs your own agent:** name its command in a table `[worker]` in your own `~/.config/workq/settings.toml`, such as `claude -p` with its options. `workq worker` then claims a task, runs the agent in the task's checkout, saves the work and renews the claim meanwhile, and goes on to the next. A change request on one of its pull requests comes first. While there is nothing to do, it looks again every 5 minutes, and nothing runs that costs tokens. `--once` does one task. **The agent has your rights on your machine, and workq neither isolates it nor counts what it costs.** [The quick start](docs/quickstart/README.md#with-workq-worker) has the steps, with settings for Claude Code and opencode. Those for opencode have not been tried with a real agent yet.
+- **Your limits for it:** `tasks_per_day` (3 unless you change it) and `hours` count for all your workers and repos on the machine, and `minutes_per_task` ends a run that takes too long. `workq worker --status` shows today's runs and what runs now. Three runs in a row without a submission stop the worker. Ctrl-C once finishes the task at hand and then stops; twice stops the agent, saves the work and pauses the claim. An unknown key in `[worker]` is an error that turns the worker off, so that a misspelled limit cannot go unnoticed.
+- **No gap between sprints:** `workq sprint open NAME` now works while the last sprint's delivery pull request is open, and starts at its head, so workers go on while it waits. After the merge, `workq sprint sync` opens a pull request that brings the default branch, late fixes included, into the open sprint. `workq sprint` shows the waiting delivery and says what to do, also if it was squashed or closed without merging.
+- **Minimum version for a task:** a line of its own in a task, such as `Workq: 0.5.0 or later`, keeps older copies of workq from claiming it. They pass over it, or say how to update if you named it. `workq status` and `workq show` name the minimum, and they, `workq review` and `workq merge` warn if the worker's version is older or unknown. `workq publish` and `workq propose` refuse a line that cannot be read. Versions before this one ignore the line.
+- **Workers stay out of chat:** the worker prompt no longer has a worker join, announce or choose a nick. Announcements come from `workq watch --chat`, and that is what is supported. A lead may still join to answer people.
+- **Announcements without a model:** `workq watch --chat NAME` joins the IRC chat of that name in the settings, if both yeses are there, and posts one line for each claim, submission, pause, merge and newly available task. It only speaks. One per project is enough; [docs/quickstart](docs/quickstart/README.md#announce-the-queue) says how to run it.
+- **Default chat channel:** an IRC chat without `channel` uses `#OWNER_REPO`, in lower case, from the GitHub repo that the clone pushes to. `workq settings` shows it as a default, and `channel` overrides it. A name of more than 64 characters is an error that asks for `channel`.
+- **A chat password goes only to a server that you named:** the repo's settings can no longer send it to another server or port, or without TLS. If they differ from your own file, the chat is off, for `workq watch --chat` and for the command that `workq settings` shows. In `workq settings --json`, each chat has a new list, `differing_settings`. Chats without `password_env` work as before.
+
+Claim format: unchanged. The config on `work-queue` may have a new key, `after`.
+
 ## 0.4.0
 
 Released on 2026-12-31. Workers start a task with one command, a change request can no longer be answered unread, and reviews and the summary are quicker to read and to run.

@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from workq import tasks as tasklib
-from workq import templates
+from workq import floors, templates
 from workq.claims import ClaimsError, Queue
 from workq.completed import COMPLETED, TASKS
 from workq.github import PullRequests
@@ -193,6 +193,8 @@ def _incoming(text, section):
         for number in task.hidden:
             errors.append(f"line {number}: malformed box: looks like a box but is indented too "
                               "far to be one")
+        errors += [f"line {number}: {message}"
+                   for number, message in floors.unreadable(task) + floors.misplaced(task)]
         incoming.append(Incoming(task, task.line, heading, raw))
     for number, line in enumerate(lines, start=1):
         if not _outside_literals(lines, number):

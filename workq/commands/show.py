@@ -94,6 +94,10 @@ def _show_task(task):
         print("  box: none")
     if task.heading:
         print(f"  section: {' / '.join(task.heading)}")
+    if task.minimum:
+        print(f"  needs workq {task.minimum} or later")
+    if task.version_warning:
+        print(f"  warning: {task.version_warning}")
     steps = task.box.task.steps if task.box else ()
     print(f"\n{task.box.task.own_text if steps else task.text}")
     if steps:

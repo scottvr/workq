@@ -8,10 +8,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from workq.claims import ClaimsError, Queue
+from workq.github import pushed_repo
 
 REPO_PATH = ".workq/settings.toml"
 TLS_PORT = 6697
-# With `tls` on, the default port is TLS_PORT.
+# The most characters in a channel name that workq makes, with its #.
+CHANNEL_LIMIT = 64
+# With `tls` on, the default port is TLS_PORT. The default channel of an IRC chat is named after the
+# GitHub repo, as `_repo_channel` does it.
 DEFAULTS = {
     "enabled": False,
     "use": "announce",
@@ -24,6 +28,9 @@ DEFAULTS = {
 }
 _REPO_KEYS = tuple(key for key in DEFAULTS if key != "password_env")
 _OPERATOR_KEYS = ("enabled", "server", "port", "tls", "password_env")
+# Where a password may go is up to the operator alone, so a chat with one is checked against the
+# operator's own file. These count as said there if it leaves them out.
+_PASSWORD_DEFAULTS = {"port": TLS_PORT, "tls": True}
 # GitHub logins, including those of bots and of accounts that a company manages.
 _LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*(?:\[bot\])?")
 # A name that TOML allows without quotes, so that messages and `chat.NAME.key` stay unambiguous.
@@ -57,10 +64,13 @@ class Entry:
     wrong: list
     repo_file: str
     operator_file: str
+    # What the operator's table says, whether or not the repo's overrules it.
+    operator_values: dict = field(default_factory=dict)
 
     @property
     def allowed(self):
-        return not self.wrong and not self.missing_yes() and not self.missing_settings()
+        return not (self.wrong or self.missing_yes() or self.missing_settings()
+                    or self.differing_settings())
 
     def speaks_irc(self):
         return self.values["protocol"].casefold() == "irc"
@@ -97,16 +107,53 @@ class Entry:
         if self.missing_yes():
             return []
         missing = []
-        if not self.values["server"].strip():
-            missing.append({"setting": "server", "files": [self.repo_file, self.operator_file]})
+        if self.values["password_env"]:
+            server, files = self.operator_values.get("server", ""), [self.operator_file]
+        else:
+            server, files = self.values["server"], [self.repo_file, self.operator_file]
+        if not server.strip():
+            missing.append({"setting": "server", "files": files})
         if not self.values["channel"].strip():
             missing.append({"setting": "channel", "files": [self.repo_file]})
         return missing
+
+    def differing_settings(self):
+        """Return where a chat with a password is not at the address in the operator's own file.
+
+        Otherwise whoever can change the repo's file could have the password sent to them.
+        """
+        if not self.values["password_env"] or self.missing_yes():
+            return []
+        own = {**_PASSWORD_DEFAULTS, **self.operator_values}
+        # A server that the operator did not name is missing, which missing_settings() says.
+        return [{"setting": key, "value": self.values[key], "operator_value": own[key],
+                 "file": self.operator_file}
+                for key in ("server", "port", "tls")
+                if str(own.get(key, "")).strip() and self.values[key] != own[key]]
+
+    def setting_problems(self):
+        """Return in words which settings are missing or differ, and in which files."""
+        problems = []
+        if missing := [f"{item['setting']} (set it in {' or '.join(item['files'])})"
+                       for item in self.missing_settings()]:
+            problems.append(f"missing: {', '.join(missing)}")
+        # json.dumps escapes whatever could forge a line of output.
+        if differing := [
+                f"{item['setting']} ({json.dumps(item['value'])} in {self.repo_file}, but "
+                f"{json.dumps(item['operator_value'])} "
+                f"{'in' if item['setting'] in self.operator_values else 'if not set in'} "
+                f"{item['file']})" for item in self.differing_settings()]:
+            problems.append(f"differs: {', '.join(differing)}")
+        if problems and self.values["password_env"]:
+            problems.append("a password goes only to the server, port and tls in the operator's "
+                            "own file")
+        return problems
 
     def to_data(self):
         return {"allowed": self.allowed, "repo_yes": self.repo_yes,
                 "operator_yes": self.operator_yes, "wrong": list(self.wrong),
                 "missing_yes": self.missing_yes(), "missing_settings": self.missing_settings(),
+                "differing_settings": self.differing_settings(),
                 "command": self.command()}
 
 
@@ -120,6 +167,57 @@ class Lead:
         return login.casefold() in {name.casefold() for name in self.logins}
 
 
+# The operator's `[worker]` table. Without `command` there is no agent to run.
+WORKER_DEFAULTS = {
+    "command": (),
+    "tasks_per_day": 3,
+    "minutes_per_task": 120,
+    "hours": "00:00-24:00",
+    "save_every": 15,
+}
+_COMMAND_EXAMPLE = 'command = ["claude", "-p"]'
+_HOURS = re.compile(r"([01][0-9]|2[0-3]):([0-5][0-9])-(?:([01][0-9]|2[0-3]):([0-5][0-9])|24:00)")
+
+
+@dataclass(frozen=True)
+class Worker:
+    """The operator's `[worker]` table. With errors it has only defaults, and so no command."""
+    values: dict
+    sources: dict
+    operator_file: str
+    errors: tuple = ()
+
+    @property
+    def allowed(self):
+        return not self.errors and bool(self.values["command"])
+
+    def to_data(self):
+        return {"allowed": self.allowed, "wrong": bool(self.errors),
+                "settings": {**self.values, "command": list(self.values["command"])},
+                "sources": dict(self.sources)}
+
+
+def parse_hours(text):
+    """Return the start and end of `HH:MM-HH:MM` in minutes after midnight, or None if wrong.
+
+    An end before the start is on the next day. The whole day is 00:00-24:00, so an end that equals
+    the start is wrong, because it could mean all day or never.
+    """
+    match = _HOURS.fullmatch(text)
+    if not match:
+        return None
+    start = int(match[1]) * 60 + int(match[2])
+    end = 24 * 60 if match[3] is None else int(match[3]) * 60 + int(match[4])
+    return None if start == end else (start, end)
+
+
+def within_hours(hours, time):
+    """Return whether the local `time` is in `hours`, which include their start and not their end."""
+    start, end = parse_hours(hours)
+    now = time.hour * 60 + time.minute
+    return start <= now < end if start < end else now >= start or now < end
+
+
 @dataclass
 class Settings:
     default_branch: str
@@ -128,6 +226,7 @@ class Settings:
     operator_path: str = ""
     chats: list = field(default_factory=list)
     lead: Lead | None = None  # None if the repo's file has no [lead] table
+    worker: Worker | None = None  # None if the operator's file has no [worker] table
     warnings: list = field(default_factory=list)
     errors: list = field(default_factory=list)
 
@@ -140,6 +239,7 @@ class Settings:
             "sources": {f"chat.{chat.name}.{key}": source
                         for chat in self.chats for key, source in chat.sources.items()},
             "chat": {chat.name: chat.to_data() for chat in self.chats},
+            "worker": self.worker.to_data() if self.worker else None,
             "warnings": list(self.warnings),
             "errors": list(self.errors),
         }
@@ -154,6 +254,7 @@ class _File:
     warnings: list = field(default_factory=list)
     errors: list = field(default_factory=list)
     lead: Lead | None = None
+    worker: Worker | None = None
 
     @classmethod
     def broken(cls, error):
@@ -227,16 +328,21 @@ def build_settings(queue, *, env=None):
     unmatched = [] if repo.unreadable else [
         f"{op_label}: [chat.{name}] allows nothing, because {repo_label} has no [chat.{name}]"
         for name in orphans]
+    if operator.unreadable:
+        operator.worker = _worker(op_label, {}, operator.errors)
+    chats = [_resolve(name, repo, operator, repo_label, op_label)
+             for name in [*repo.chats, *orphans]]
+    channel_errors = _name_channels(chats, queue)
     return Settings(
         default_branch=branch,
         repo_present=repo_present,
         lead=repo.lead,
+        worker=operator.worker,
         operator_present=op_present,
         operator_path=op_label,
-        chats=[_resolve(name, repo, operator, repo_label, op_label)
-               for name in [*repo.chats, *orphans]],
+        chats=chats,
         warnings=repo.warnings + operator.warnings + unmatched,
-        errors=repo.errors + operator.errors,
+        errors=repo.errors + operator.errors + channel_errors,
     )
 
 
@@ -244,7 +350,8 @@ def _resolve(name, repo, operator, repo_label, op_label):
     repo_values = repo.chats.get(name, {})
     op_values = operator.chats.get(name, {})
     values, sources = {}, {}
-    for key, default in DEFAULTS.items():
+    defaults = {**DEFAULTS, **_PASSWORD_DEFAULTS} if "password_env" in op_values else DEFAULTS
+    for key, default in defaults.items():
         if key in repo_values:
             values[key], sources[key] = repo_values[key], "repo"
         elif key in op_values and key != "enabled":
@@ -263,7 +370,38 @@ def _resolve(name, repo, operator, repo_label, op_label):
                if file.is_wrong(name)],
         repo_file=repo_label,
         operator_file=op_label,
+        operator_values=op_values,
     )
+
+
+def _name_channels(chats, queue):
+    """Give each IRC chat without a channel the one named after the GitHub repo, if there is one.
+
+    Return the errors. A name that is too long is not cut, because two repos could then share one.
+    """
+    unnamed = [chat for chat in chats
+               if chat.sources["channel"] == "default" and chat.speaks_irc()]
+    channel = _repo_channel(queue) if unnamed else ""
+    if len(channel) <= CHANNEL_LIMIT:
+        for chat in unnamed:
+            chat.values["channel"] = channel
+        return []
+    errors = []
+    for chat in unnamed:
+        # Without the project's yes the chat is off anyway. That is also how a table looks here
+        # that has an error, and it may well set a channel.
+        if chat.repo_yes:
+            chat.wrong.append("repo")
+            errors.append(f"{chat.repo_file}: chat.{chat.name}.channel is not set, and the name "
+                          f"made from the GitHub repo, {channel}, has {len(channel)} characters. "
+                          f"The most is {CHANNEL_LIMIT}, so set `channel` there")
+    return errors
+
+
+def _repo_channel(queue):
+    """Return `#OWNER_REPO` in lower case, or "" if the clone does not push to a GitHub repo."""
+    names = pushed_repo(queue.repo, queue.remote)
+    return f"#{'_'.join(names)}".lower() if names else ""
 
 
 def _parse_file(text, display, *, operator):
@@ -277,6 +415,16 @@ def _parse_file(text, display, *, operator):
             continue
         if key == "lead" and not operator:
             _parse_lead(result, value, display)
+            continue
+        if key == "worker":
+            if operator:
+                _parse_worker(result, value, display)
+            else:
+                result.errors += [
+                    f"{display}: [worker] belongs only in the operator's own file, "
+                    "~/.config/workq/settings.toml, because whoever runs an agent decides which "
+                    "one and how much it may do. Nothing in it is used",
+                    *_secret_errors({key: value}, "", display)]
             continue
         result.errors += _secret_errors({key: value}, "", display)
         if _looks_secret(key):
@@ -335,6 +483,54 @@ def _parse_lead(result, table, display):
                           f"spaces, such as {example}")
     result.errors += errors
     result.lead = Lead(errors=tuple(errors)) if errors else Lead(logins=tuple(logins))
+
+
+def _worker(display, values, errors=()):
+    return Worker(values={**WORKER_DEFAULTS, **values},
+                  sources={key: "operator" if key in values else "default"
+                           for key in WORKER_DEFAULTS},
+                  operator_file=display, errors=tuple(errors))
+
+
+def _parse_worker(result, table, display):
+    values, errors = {}, []
+    if not isinstance(table, dict):
+        errors.append(f"{display}: worker must be a table, [worker], with {_COMMAND_EXAMPLE}")
+        table = {}
+    for key, value in table.items():
+        secrets = _secret_errors({key: value}, "worker", display)
+        errors += secrets
+        if key not in WORKER_DEFAULTS:
+            if not secrets:
+                # A misspelled limit, or one that only a later workq knows, must not go unnoticed.
+                errors.append(f"{display}: unknown key worker.{key}. The keys are "
+                              f"{', '.join(WORKER_DEFAULTS)}")
+        elif problem := _validate_worker(key, value):
+            errors.append(f"{display}: worker.{key} {problem}")
+        else:
+            values[key] = tuple(value) if key == "command" else value
+    result.errors += errors
+    result.worker = _worker(display, {} if errors else values, errors)
+
+
+def _validate_worker(key, value):
+    """Return what is wrong with the value, without repeating it, or None."""
+    if key == "command":
+        if not isinstance(value, list) or not all(isinstance(word, str) for word in value):
+            return f"must be a list of strings, the program and its options, such as {_COMMAND_EXAMPLE}"
+        if not value or not value[0].strip():
+            return f"must start with the name of a program, such as {_COMMAND_EXAMPLE}"
+        if any("\0" in word for word in value):
+            return "must not hold a null character"
+    elif key == "hours":
+        if not isinstance(value, str) or parse_hours(value) is None:
+            return ('must be a start and a different end in local time, such as "22:00-07:00", '
+                    f'and "{WORKER_DEFAULTS["hours"]}" for the whole day')
+    elif type(value) is not int:
+        return f"must be an integer, not {type(value).__name__}"
+    elif value < 1:
+        return "must be at least 1"
+    return None
 
 
 def _name_error(name, display):

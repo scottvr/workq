@@ -1,11 +1,13 @@
 """`workq watch`: print one line with the time whenever the queue changes."""
 import argparse
 import json
+import sys
 from datetime import datetime, timezone
 
-from workq import watching
+from workq import announcing, settings, watching
 from workq.claims import Queue
 from workq.commands import reporting_errors
+from workq.github import PullRequests
 
 
 def register(subparsers):
@@ -39,7 +41,14 @@ def register(subparsers):
                     "remote or GitHub could not be reached. It prints all feedback on the open "
                     "pull requests, or with --since only what was written from then on, and then "
                     "also the changes of claims from then on. A claim whose pull request has been "
-                    "merged is left out.")
+                    "merged is left out. --chat NAME announces each claim, submission, pause, merge "
+                    "and newly available task in the IRC channel of [chat.NAME], one line each "
+                    "and not more than one in two seconds, if both the repo's and your settings "
+                    "file say enabled = true. With tls = true it checks the server's certificate. "
+                    "A password comes from the variable that password_env names. It ignores what "
+                    "people write there. After a lost connection it connects again and tells "
+                    f"what happened meanwhile, at most {announcing.BACKLOG} lines and then a "
+                    "count. One such watch for each project is enough.")
     parser.add_argument("--every", type=_seconds, default=60, metavar="SECONDS",
                         help="how often to look, in seconds (default 60, minimum 15)")
     parser.add_argument("--since", type=_moment, metavar="TIME",
@@ -51,6 +60,11 @@ def register(subparsers):
     parser.add_argument("--once", action="store_true",
                         help="look one time, print how things stand and exit")
     parser.add_argument("--json", action="store_true", help="print one JSON object per line")
+    parser.add_argument("--chat", metavar="NAME",
+                        help="announce the queue in the IRC chat [chat.NAME] of the settings; not "
+                             "with --once, --since, --worker or --json")
+    parser.add_argument("--nick", metavar="NICK", help="the nick to use with --chat "
+                                                       "(default workq)")
     parser.set_defaults(run=run)
     parser.workq_mutates = False
 
@@ -78,6 +92,11 @@ def _moment(value):
 @reporting_errors
 def run(args):
     Queue(".").check_clone()
+    if args.chat is not None:
+        return _announce(args)
+    if args.nick is not None:
+        print("workq: --nick is only for --chat", file=sys.stderr)
+        return 1
     watcher = watching.Watcher(".", since=args.since, worker=args.worker, once=args.once)
 
     def emit(event):
@@ -90,6 +109,29 @@ def run(args):
         if args.once:
             return 0 if watching.watch_once(watcher, emit) else 1
         watching.watch_loop(watcher, args.every, emit)
+    except KeyboardInterrupt:
+        return 130
+    return 0
+
+
+def _announce(args):
+    other = [option for option, given in (("--once", args.once), ("--since", args.since),
+                                          ("--worker", args.worker), ("--json", args.json))
+             if given]
+    if other:
+        print(f"workq: --chat cannot be used with {', '.join(other)}", file=sys.stderr)
+        return 1
+    result = settings.build_settings(Queue("."))
+    for error in result.errors:
+        print(f"workq: error: {error}", file=sys.stderr)
+    target = announcing.target(result, args.chat)
+    nick = announcing.check_nick(args.nick if args.nick is not None else "workq")
+    if target.password and not target.tls:
+        print(f"workq: warning: sending the password to {target.server} without TLS",
+              file=sys.stderr)
+    news = announcing.News(watching.Watcher("."), PullRequests(".").web())
+    try:
+        announcing.announce(news, target, nick, args.every, watching._now)
     except KeyboardInterrupt:
         return 130
     return 0

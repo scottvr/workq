@@ -3,7 +3,9 @@
 Opening and closing are lists of steps whose results can be seen on the remote. Each run looks at
 the remote, skips what is already there and does the rest, so running a command again finishes an
 interrupted one. Listing changes nothing.
-Nothing in the clone's working tree, index or branches is touched.
+Nothing in the clone's working tree, index or branches is touched. A sprint may open while the
+last one's delivery pull request is open: it starts at that request's head, and `sync` then brings
+the default branch into it.
 """
 import contextlib
 import os
@@ -22,8 +24,10 @@ from workq.status import (AVAILABLE, BLOCKED, CLAIMED, IN_REVIEW, PAUSED, WAITIN
 from workq.tasks import parse_tasks, shorten
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+_COMMIT = re.compile(r"[0-9a-f]{40,64}")
 _PREFIX = "sprint/"
 _SIDE_PREFIX = "sprint-close/"
+_SYNC_PREFIX = "sprint-sync/"
 
 
 class SprintError(ClaimsError):
@@ -73,6 +77,8 @@ class Sprints:
     open: Sprint | None = None
     closing: Sprint | None = None
     past: list = field(default_factory=list)  # latest first, unless asked otherwise
+    delivering: list = field(default_factory=list)  # closed, with their pull request still open
+    advice: list = field(default_factory=list)  # what the lead should do now, one line each
     github_error: str | None = None  # why pull requests could not all be checked
 
     def to_data(self):
@@ -88,6 +94,8 @@ class Sprints:
                            for claim in waiting.unfinished],
                 "pull_request": waiting.pr, "undelivered": waiting.undelivered}
         return {"target": self.target, "open": opened, "closing": closing,
+                "delivering": [sprint.to_data() for sprint in self.delivering],
+                "advice": list(self.advice),
                 "past": [sprint.to_data() for sprint in self.past],
                 "github_error": self.github_error}
 
@@ -109,12 +117,21 @@ def open_sprint(queue, pulls, github, name, note=lambda message: None):
         return branch
     if target not in (None, default):
         raise SprintError(f"{target} is open; close it before opening another sprint")
-    if config and config.get("closing"):
-        _check_closed(queue, pulls, snapshot, config["closing"], default, note)
+    last = config.get("closing") if config else None
+    head = delivery = None  # of the delivery that this sprint starts from, if there is one
+    exists = queue.has_branch(branch)
+    if last:
+        waiting = _waiting(queue, pulls, snapshot, last, default)
+        # An earlier run may have made the branch before that delivery was merged.
+        left = (exists and queue.has_branch(_side(last))
+                and queue.fetch_branch(branch) == queue.fetch_branch(_side(last)))
+        if left or waiting.pr and not waiting.unfinished:
+            head, delivery = queue.fetch_branch(_side(last)), waiting.pr
+        else:
+            _check_closed(queue, pulls, snapshot, last, default, note)
 
     # Everything the steps need is checked before the first of them.
-    start, _ = queue.read_branch(default)
-    exists = queue.has_branch(branch)
+    start = head or queue.read_branch(default)[0]
     if (any(claim.target == branch for claim in snapshot.claims.values())
             or queue.has_branch(_side(branch)) or pulls.from_branch(_side(branch))
             or exists and not _contains(queue.repo, start, queue.fetch_branch(branch))):
@@ -132,7 +149,13 @@ def open_sprint(queue, pulls, github, name, note=lambda message: None):
         note(f"{default} has no branch protection, so {branch} has none either")
     else:
         github.protect(branch, protection)
-    _write_config(queue, config, {"target": branch}, f"Open {branch}")
+    change = {"target": branch}
+    if head:
+        change["after"] = {"sprint": last, "head": head}
+    _write_config(queue, config, change, f"Open {branch}")
+    if delivery:
+        note(f"PR {delivery}, which delivers {last}, is still open, so {branch} starts at its "
+             f"head. Merge it with a merge commit, then run `workq sprint sync`")
     return branch
 
 
@@ -181,6 +204,8 @@ def close_sprint(queue, pulls, test, note=lambda message: None):
     if not queue.has_branch(branch):
         raise SprintError(f"{branch} does not exist")
     _git(queue.repo, "var", "GIT_COMMITTER_IDENT")  # merging needs a name and an email address
+    if config["target"]:
+        _check_predecessor(queue, pulls, config, branch, default)
 
     _write_config(queue, config, {"target": None, "closing": branch}, f"Close {branch}")
     # Loaded after that commit, so no claim made before it is missed and none can follow it.
@@ -229,6 +254,144 @@ def close_sprint(queue, pulls, test, note=lambda message: None):
     return Closing(branch, pr=pulls.create(side, default, f"Deliver {branch}", body))
 
 
+def sync_sprint(queue, pulls, note=lambda message: None):
+    """Open a pull request that brings the default branch into the open sprint.
+
+    Return its number, or None if there is nothing to bring. Running it again while that pull
+    request is open changes nothing.
+    """
+    config = queue.config(queue.load())
+    default = queue.default_branch()
+    branch = config and config["target"]
+    if not branch or not branch.startswith(_PREFIX):
+        raise SprintError("no sprint is open")
+    after = _after(config)
+    state, number = _delivery(pulls, after)
+    if state == "open":
+        raise SprintError(f"PR {number}, which delivers {after['sprint']}, is not merged yet; "
+                          "merge it with a merge commit, then run this again")
+    main, tip = queue.fetch_branch(default), queue.fetch_branch(branch)
+    if _contains(queue.repo, tip, main):
+        note(f"{branch} has everything that {default} has; nothing was changed")
+        return None
+    prefix = _SYNC_PREFIX + branch.removeprefix(_PREFIX) + "-"
+    for pull in pulls.results():
+        if pull.state == "open" and pull.branch.startswith(prefix):
+            if _contains(queue.repo, queue.fetch_branch(pull.branch), main):
+                note(f"PR {pull.number} already brings {default} into {branch}; merge it with a "
+                     "merge commit")
+            else:
+                note(f"PR {pull.number} is open but lacks the newest commits of {default}; merge "
+                     "it with a merge commit, then run this again")
+            return pull.number
+
+    _git(queue.repo, "var", "GIT_COMMITTER_IDENT")
+    side = prefix + main[:8]
+    if queue.has_branch(side):  # from an earlier run
+        source = queue.fetch_branch(side)
+    else:
+        source = main
+        if state == "merged" and _squashed(queue.repo, after["head"], main, tip):
+            # The delivery was squashed, so Git would take its work for new changes on both
+            # sides. This commit has the files of the default branch, and says that it holds
+            # the delivery's head, which leaves only what was changed after that.
+            source = _git(queue.repo, "commit-tree", f"{main}^{{tree}}", "-p", main, "-p",
+                          after["head"], "-m", f"Merge what {default} has of "
+                          f"{after['sprint']}, which was squashed").stdout.strip()
+            note(f"the delivery of {after['sprint']} was squashed; the pull request makes up "
+                 "for that")
+        queue.push_branch(source, side)
+    conflicts = _conflicts(queue.repo, tip, source)
+    body = (f"Brings `{default}` into `{branch}`.\n\n**Merge it with a merge commit**, as with "
+            f"`gh pr merge --merge`. After a squash, Git does not know that `{branch}` has "
+            "these changes.\n")
+    number = pulls.create(side, branch, f"Bring {default} into {branch}", body)
+    if conflicts:
+        note(f"it conflicts in {', '.join(conflicts)}. Solve it on {side}: git fetch, git switch "
+             f"{side}, git merge origin/{branch}, then commit and push")
+    return number
+
+
+def _after(config):
+    """Return what the config says about the sprint that the open one started behind, or None."""
+    after = config.get("after") if config else None
+    if (isinstance(after, dict) and isinstance(after.get("sprint"), str)
+            and isinstance(after.get("head"), str) and _COMMIT.fullmatch(after["head"])):
+        return after
+    return None
+
+
+def _delivery(pulls, after):
+    """Return (state, number) of the pull request that delivers the sprint in `after`."""
+    if not after:
+        return None, None
+    found = {pull.state: pull.number for pull in pulls.from_branch(_side(after["sprint"]))}
+    for state in ("open", "merged", "closed"):
+        if state in found:
+            return state, found[state]
+    return None, None
+
+
+def _squashed(repo, head, main, tip):
+    """Whether the delivery at `head` reached `main` without its commits, and `tip` has nothing
+    of `main` since then."""
+    if _contains(repo, main, head):
+        return False
+    base = _git(repo, "merge-base", main, tip).stdout.strip()
+    return _contains(repo, head, base)
+
+
+def _check_predecessor(queue, pulls, config, branch, default):
+    """Raise if the sprint before this one still stands in the way of closing it."""
+    after = _after(config)
+    state, number = _delivery(pulls, after)
+    if state == "open":
+        raise SprintError(f"PR {number}, which delivers {after['sprint']}, is still open; merge or "
+                          "close it first")
+    if state == "merged" and _squashed(queue.repo, after["head"], queue.fetch_branch(default),
+                                       queue.fetch_branch(branch)):
+        raise SprintError(f"{after['sprint']} was delivered by a squash; run `workq sprint sync` "
+                          "and merge its pull request first")
+
+
+def _conflicts(repo, tip, commit):
+    """Return the files in which merging `commit` into `tip` conflicts."""
+    with _checkout(repo, tip) as directory:
+        merged = _git(directory, "merge", "--quiet", "--no-ff", "--no-commit", commit, ok=(0, 1))
+        if not merged.returncode:
+            return []
+        files = _git(directory, "diff", "--name-only", "--diff-filter=U").stdout.split("\n")[:-1]
+        if not files:
+            raise SprintError(f"git merge failed: {merged.stderr.strip()}")
+        return files
+
+
+def _advise(queue, pulls, config, found):
+    """Add to `found` what the lead should do about deliveries and the default branch."""
+    default = queue.default_branch()
+    after = _after(config)
+    state, number = _delivery(pulls, after)
+    if state == "closed":
+        found.advice.append(
+            f"PR {number}, which delivers {after['sprint']}, was closed without merging. Nothing "
+            f"is lost: {found.target} has that work and delivers it when it closes. To deliver it "
+            f"now, reopen PR {number} and merge it with a merge commit")
+    closing = config.get("closing")
+    if closing:
+        pulled = {pull.state: pull.number for pull in pulls.from_branch(_side(closing))}
+        if set(pulled) == {"closed"}:
+            found.advice.append(
+                f"PR {pulled['closed']}, which delivers {closing}, was closed without merging. "
+                "Run `workq sprint close` again to open a new one. To go on without that work, "
+                f"run `workq sprint open NAME`; {closing} and {_side(closing)} keep it")
+    if (found.target and found.target.startswith(_PREFIX) and state != "open"
+            and queue.has_branch(found.target)
+            and not _contains(queue.repo, queue.fetch_branch(found.target),
+                              queue.fetch_branch(default))):
+        found.advice.append(f"{default} has commits that {found.target} lacks: run "
+                            "`workq sprint sync`")
+
+
 def list_sprints(queue, pulls, *, reverse=False):
     """Return the Sprints there have been. This changes no branch, record or pull request.
 
@@ -264,6 +427,14 @@ def list_sprints(queue, pulls, *, reverse=False):
         if waiting is None or waiting:
             found.closing = sprints.pop(closing)
             found.closing.waiting = waiting
+    if not found.github_error:
+        try:
+            _advise(queue, pulls, config, found)
+        except GitHubError as error:
+            found.github_error = str(error)
+    for branch, sprint in list(sprints.items()):
+        if any(pull.state == "open" for pull in sprint.pulls):
+            found.delivering.append(sprints.pop(branch))
     found.past = list(sprints.values())
     if not reverse:
         found.past.reverse()
@@ -372,7 +543,8 @@ def _create(queue, branch, commit, default, note):
 
 def _write_config(queue, seen, change, message):
     """Change the config from what it was when it was checked, however often the queue moves."""
-    wanted = {**{name: value for name, value in (seen or {}).items() if name != "closing"},
+    wanted = {**{name: value for name, value in (seen or {}).items()
+                 if name not in ("closing", "after")},
               **change}
     while seen != wanted:
         snapshot = queue.load()
@@ -414,7 +586,9 @@ def _describe(snapshot, branch, default, test, pulls, moved):
               if claim.target == branch and pulls.merged(claim)]
     if moved:
         lines += ["", f"{len(moved)} finished tasks move to `COMPLETED.md`."]
-    return "\n".join([*lines, "", f"`{test}` passed on the result.", ""])
+    return "\n".join([*lines, "", f"`{test}` passed on the result.", "",
+                      "**Merge this with a merge commit**, not a squash, so that Git knows that "
+                      f"`{default}` has the sprint's commits.", ""])
 
 
 def _time(value):

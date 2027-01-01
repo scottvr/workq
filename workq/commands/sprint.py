@@ -6,7 +6,7 @@ from workq import leads
 from workq.claims import TIME_FORMAT, Queue
 from workq.commands import reporting_errors, text
 from workq.github import PullRequests, Repo
-from workq.sprints import close_sprint, end_sprint, list_sprints, open_sprint
+from workq.sprints import close_sprint, end_sprint, list_sprints, open_sprint, sync_sprint
 from workq.status import BLOCKED, WAITING
 from workq.table import print_table
 
@@ -33,7 +33,9 @@ def register(subparsers):
     opening = actions.add_parser(
         "open", help="start a sprint and send new work to it",
         description="Create sprint/NAME from the default branch, protect it the same way, and make "
-                    "it the target of new claims. This needs admin access on GitHub, which "
+                    "it the target of new claims. While the pull request that delivers the last "
+                    "sprint is still open, the new one starts at that request's head instead. "
+                    "This needs admin access on GitHub, which "
                     "only the project's lead needs and a worker does not.")
     opening.add_argument("name", metavar="NAME", help="a name no sprint has used before")
     opening.set_defaults(run=run_open)
@@ -43,12 +45,22 @@ def register(subparsers):
         description="Stop new claims, then list what is still claimed or submitted and exit with "
                     f"status {UNFINISHED}. Once nothing is, merge the default branch and the "
                     "sprint on a branch named sprint-close/NAME, run the tests there, and open the "
-                    "pull request to the default branch. Merging it is up to you.")
+                    "pull request to the default branch. Merging it is up to you: use a merge "
+                    "commit, not a squash.")
     closing.add_argument("--test", required=True, type=text, metavar="COMMAND",
                          help="the shell command that runs the repo's tests. It runs on this "
                               "machine, in a temporary checkout, with sh or, on Windows, cmd.exe")
     closing.set_defaults(run=run_close)
     closing.workq_mutates = True
+    syncing = actions.add_parser(
+        "sync", help="bring the default branch into the open sprint",
+        description="Open a pull request that brings the default branch into the open sprint, "
+                    "with any late fixes of the last delivery. It is needed when `workq sprint` "
+                    "says so. Merge it with a merge commit. If the last delivery was squashed, "
+                    "the pull request makes up for that. Running it again while the pull request "
+                    "is open changes nothing.")
+    syncing.set_defaults(run=run_sync)
+    syncing.workq_mutates = True
     ending = actions.add_parser(
         "end", help="make the default branch the target again",
         description="Make the default branch the target for new claims again after a sprint has "
@@ -107,6 +119,16 @@ def run_close(args):
 
 
 @reporting_errors
+def run_sync(args):
+    _refuse_list_options(args)
+    leads.require(Queue("."), "workq sprint sync")
+    number = sync_sprint(Queue("."), PullRequests("."), _note)
+    if number:
+        print(f"PR {number} brings the default branch into the open sprint")
+    return 0
+
+
+@reporting_errors
 def run_end(args):
     _refuse_list_options(args)
     leads.require(Queue("."), "workq sprint end")
@@ -137,6 +159,10 @@ def _show_sprints(sprints):
     if sprints.closing:
         print(f"\nclosing: {_opened(sprints.closing)}")
         _show_waiting(sprints.closing.waiting)
+    for sprint in sprints.delivering:
+        print(f"\ndelivering: {_opened(sprint)}: {_pulls(sprint, sprints)}")
+        print("  waiting for it to be merged, with a merge commit, or closed")
+    _show_advice(sprints)
     if sprints.past:
         print("\npast:")
         for sprint in sprints.past:
@@ -146,6 +172,7 @@ def _show_sprints(sprints):
 def _show_table(sprints):
     rows = [(state, sprint.branch, f"{sprint.opened_at:%Y-%m-%d}", _pulls(sprint, sprints))
             for state, some in (("open", [sprints.open]), ("closing", [sprints.closing]),
+                                ("delivering", sprints.delivering),
                                 ("past", sprints.past))
             for sprint in some if sprint]
     if not sprints.open:
@@ -159,6 +186,14 @@ def _show_table(sprints):
     if sprints.closing:
         print(f"\n{sprints.closing.branch}:")
         _show_waiting(sprints.closing.waiting)
+    _show_advice(sprints)
+
+
+def _show_advice(sprints):
+    if sprints.advice:
+        print()
+    for line in sprints.advice:
+        print(f"to do: {line}")
 
 
 def _counts(sprint):

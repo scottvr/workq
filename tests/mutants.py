@@ -156,8 +156,40 @@ MUTATIONS = (
              "deadline=deadline, take_expired=False, now=now,",
              ("tests.test_choosing.ClaimCommandTest.test_an_expired_claim_is_retaken_under_the_same_id",),
              "the caller may take an expired claim after checking for an open PR"),
+    # Minimum versions.
+    Mutation("workq/floors.py", '_numbers(release) >= _numbers(floor)',
+             'release >= floor',
+             ("tests.test_floors.ComparingTest."
+              "test_versions_are_compared_as_numbers",),
+             'versions are compared as numbers, not as text'),
+    Mutation("workq/versioning.py", 'or claim.version_attempt != claim.attempt):',
+             'or False):',
+             ("tests.test_floors.ComparingTest."
+              "test_only_a_version_of_this_attempt_counts",),
+             'a version that another attempt reported does not count'),
+    Mutation("workq/choosing.py", '        _apply_floors(found, worker_version)\n',
+             '',
+             ("tests.test_floors.ClaimingTest."
+              "test_an_older_copy_passes_over_it_and_a_newer_one_takes_it",),
+             'an older copy may not claim a task that asks for a newer one'),
+    Mutation("workq/choosing.py", '[unmet.get(task.line), *unread]',
+             '[unmet.get(task.line)]',
+             ("tests.test_floors.ClaimingTest."
+              "test_an_unreadable_line_stops_claims_of_that_task_only",),
+             'a line that cannot be read stops claims of its task'),
+    Mutation("workq/merging.py", '            note(f"warning: {warning}")',
+             '            raise CannotMerge(warning)',
+             ("tests.test_floors.MergeTest."
+              "test_an_older_worker_gives_a_warning_and_the_merge_goes_through",),
+             'an older worker gives a warning and does not stop a merge'),
+    Mutation("workq/publishing.py", 'in floors.unreadable(task) + floors.misplaced(task)]',
+             'in ()]',
+             ("tests.test_floors.PublishTest."
+              "test_lines_that_do_not_work_are_named_and_a_good_one_is_published",),
+             'a line that would not work is not published'),
     # Publishing rules.
-    Mutation("workq/templates.py", "if number and tasklib._NEEDS.match(line):", "if False:",
+    Mutation("workq/templates.py", "if number and (tasklib._NEEDS.match(line) or tasklib._FLOOR.match(line)):",
+             "if False:",
              ("tests.test_templates.TemplatePublishTest."
               "test_a_needs_line_is_not_what_follows_a_label",),
              "a Needs line does not fill in the label above it"),
@@ -200,6 +232,53 @@ MUTATIONS = (
              ("tests.test_leads.LeadTest."
               "test_a_lead_is_let_through_whatever_the_case",),
              "logins are compared without regard to case"),
+    Mutation("workq/settings.py", 'server, files = self.operator_values.get("server", ""), [self.operator_file]',
+             'server, files = self.values["server"], [self.operator_file]',
+             ("tests.test_settings.SettingsTest."
+              "test_a_chat_with_a_password_must_be_where_the_operators_file_says",),
+             "a chat with a password needs the server in the operator's file"),
+    Mutation("workq/settings.py", 'and self.values[key] != own[key]]',
+             'and False]',
+             ("tests.test_announcing.NewsTest."
+              "test_a_repo_file_that_changes_after_the_yes_does_not_get_the_password",),
+             "a changed repo file does not get the password"),
+    Mutation("workq/settings.py", 'own = {**_PASSWORD_DEFAULTS, **self.operator_values}',
+             'own = {**self.values, **self.operator_values}',
+             ("tests.test_settings.SettingsTest."
+              "test_a_chat_with_a_password_must_be_where_the_operators_file_says",),
+             "a port or tls that the operator leaves out counts as TLS on its port"),
+    Mutation("workq/settings.py", 'if not self.values["password_env"] or self.missing_yes():',
+             'if self.missing_yes():',
+             ("tests.test_announcing.NewsTest."
+              "test_without_a_password_the_repos_address_still_overrules_the_operators",),
+             "a chat without a password is not checked against the operator's address"),
+    Mutation("workq/commands/watch.py", 'if target.password and not target.tls:',
+             'if False:',
+             ("tests.test_announcing.NewsTest."
+              "test_a_password_goes_out_without_tls_only_if_the_operator_says_so_and_with_a_warning",),
+             "a password without TLS gives a warning"),
+    Mutation("workq/settings.py", "if len(channel) <= CHANNEL_LIMIT:", "if True:",
+             ("tests.test_settings.SettingsTest."
+              "test_a_name_of_more_than_64_characters_is_an_error_and_is_not_cut",),
+             "a default channel name that is too long is an error"),
+    Mutation("workq/settings.py", 'if chat.sources["channel"] == "default" and', "if",
+             ("tests.test_settings.SettingsTest."
+              "test_a_channel_in_the_settings_overrides_the_name_of_the_repo",),
+             "a channel in the settings overrides the name of the repo"),
+    Mutation("workq/settings.py", "_worker(display, {} if errors else values, errors)",
+             "_worker(display, values, errors)",
+             ("tests.test_worker_settings.ParsingTest."
+              "test_a_wrong_value_is_an_error_and_leaves_no_command",),
+             "a wrong [worker] leaves no command"),
+    Mutation("workq/settings.py", "            if operator:\n                _parse_worker(",
+             "            if True:\n                _parse_worker(",
+             ("tests.test_worker_settings.WorkerSettingsTest."
+              "test_a_table_in_the_repos_file_is_an_error_and_is_not_used",),
+             "[worker] in a repo's file is an error"),
+    Mutation("workq/settings.py", "if start < end else now >= start or now < end", "",
+             ("tests.test_worker_settings.ParsingTest."
+              "test_hours_include_their_start_and_not_their_end_also_across_midnight",),
+             "hours can go across midnight"),
     Mutation("workq/publishing.py", "if merged_pull:", "if False:",
              ("tests.test_publishing.PublishTest."
               "test_merge_merges_the_pull_request_or_leaves_it_open_on_refusal",),
@@ -235,8 +314,22 @@ MUTATIONS = (
              "a merged result does not count as unfinished work"),
     Mutation("workq/sprints.py", 'if "open" in delivery:\n        waiting.pr = delivery["open"]',
              'if False:\n        waiting.pr = delivery["open"]',
-             ("tests.test_sprints.CloseTest.test_the_next_sprint_waits_for_the_pull_request",),
-             "an open delivery PR blocks closing or opening the next sprint"),
+             ("tests.test_sprints.EndTest.test_it_refuses_while_the_delivery_pull_request_is_open",),
+             "an open delivery PR blocks ending sprint work"),
+    Mutation("workq/sprints.py", "if left or waiting.pr and not waiting.unfinished:",
+             "if left:",
+             ("tests.test_sprints.NoGapTest."
+              "test_the_new_sprint_starts_at_the_head_of_the_delivery_and_takes_claims",),
+             "the next sprint may open while the delivery is open"),
+    Mutation("workq/sprints.py", 'if state == "open":\n        raise SprintError(f"PR {number}, which delivers {after[\'sprint\']}, is still open',
+             'if state == "never":\n        raise SprintError(f"PR {number}, which delivers {after[\'sprint\']}, is still open',
+             ("tests.test_sprints.NoGapTest."
+              "test_it_waits_for_the_delivery_before_syncing_or_closing",),
+             "the next sprint does not close before the last delivery is settled"),
+    Mutation("workq/sprints.py", "return _contains(repo, head, base)", "return False",
+             ("tests.test_sprints.NoGapTest."
+              "test_after_a_squash_only_what_changed_since_conflicts",),
+             "a squashed delivery is made up for"),
     Mutation("workq/sprints.py", "if status:\n                raise SprintError(",
              "if not status:\n                raise SprintError(",
              ("tests.test_sprints.CloseTest."

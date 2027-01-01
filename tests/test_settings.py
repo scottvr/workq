@@ -10,6 +10,7 @@ from unittest import mock
 
 from tests import test_choosing
 from tests.repos import git
+from workq.github import _owner_and_name
 
 DEFAULTS = {"enabled": False, "use": "announce", "protocol": "irc", "server": "",
             "port": 6667, "tls": False, "channel": "", "password_env": ""}
@@ -78,6 +79,7 @@ class SettingsTest(test_choosing.ChoosingTest):
         self.assertEqual(data["chat"], {"main": {
             "allowed": False, "repo_yes": False, "operator_yes": False, "wrong": [],
             "missing_yes": ["repo", "operator"], "missing_settings": [],
+            "differing_settings": [],
             "command": None}})
         code, out, err = self.settings()
         self.assertEqual((code, err), (0, ""))
@@ -136,7 +138,7 @@ port = 7001
         self.assertEqual(data["operator"]["path"], str(path))
         self.assertEqual(data["chat"]["main"], {
             "allowed": True, "repo_yes": True, "operator_yes": True, "wrong": [],
-            "missing_yes": [], "missing_settings": [],
+            "missing_yes": [], "missing_settings": [], "differing_settings": [],
             "command": "irc-stdio --host=operator.example.invalid --port=7001 '--channel=#workq'"})
         code, out, err = self.settings()
         self.assertEqual((code, err), (0, ""))
@@ -302,6 +304,88 @@ thing = 1
         code, data, _ = self.data()
         self.assertTrue(data["chat"]["main"]["allowed"])
 
+    def push_to(self, url):
+        """Make the clone push to `url`, which nothing here does. It still fetches locally."""
+        git(self.repo, "remote", "set-url", "--push", "origin", url)
+
+    def test_an_irc_chat_without_a_channel_is_named_after_the_repo_it_pushes_to(self):
+        self.push_to("https://github.com/Some-Lead/My.Project.git")
+        self.repo_settings('[chat.main]\nenabled = true\nserver = "i.invalid"\n')
+        self.operator_settings("[chat.main]\nenabled = true\n")
+        code, data, err = self.data()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(data["settings"]["chat"]["main"]["channel"], "#some-lead_my.project")
+        self.assertEqual(data["sources"]["chat.main.channel"], "default")
+        self.assertTrue(data["chat"]["main"]["allowed"])
+        code, out, err = self.settings()
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn('chat.main.channel = "#some-lead_my.project"  (from default)\n', out)
+        self.assertEqual(self.commands(out), [["irc-stdio", "--host=i.invalid", "--port=6667",
+                                               "--channel=#some-lead_my.project"]])
+        self.assertEqual(self.gh_calls(), [])
+
+    def test_a_channel_in_the_settings_overrides_the_name_of_the_repo(self):
+        self.push_to("https://github.com/lead/project.git")
+        self.repo_settings('[chat.main]\nchannel = "#Ours"\n[chat.other]\n'
+                           '[chat.matrix]\nprotocol = "matrix"\n')
+        data = self.data()[1]
+        self.assertEqual({name: chat["channel"] for name, chat in data["settings"]["chat"].items()},
+                         {"main": "#Ours", "other": "#lead_project", "matrix": ""})
+        self.assertEqual(data["sources"]["chat.main.channel"], "repo")
+
+    def test_the_name_of_the_repo_is_read_from_every_form_of_its_url(self):
+        for url in ("https://github.com/Lead/a.b_c-d.git", "https://github.com/Lead/a.b_c-d",
+                    "https://github.com/Lead/a.b_c-d/", "https://me:pw@github.com/Lead/a.b_c-d.git",
+                    "ssh://git@github.com/Lead/a.b_c-d.git",
+                    "ssh://git@ssh.github.com:443/Lead/a.b_c-d.git",
+                    "git@github.com:Lead/a.b_c-d.git", "git@github.com:/Lead/a.b_c-d",
+                    "work-github:Lead/a.b_c-d.git"):
+            with self.subTest(url=url):
+                self.assertEqual(_owner_and_name(url), ("Lead", "a.b_c-d"))
+        for url in ("/srv/project.git", "/project.git", "../lead/project.git", "lead/project",
+                    "file:///lead/project.git", "C:/lead/project.git", "C:\\lead\\project",
+                    "https://github.com/project.git", "https://example.org/a/lead/project.git",
+                    "https://github.com/lead/two words", ""):
+            with self.subTest(url=url):
+                self.assertIsNone(_owner_and_name(url))
+
+    def test_a_name_of_more_than_64_characters_is_an_error_and_is_not_cut(self):
+        table = '[chat.{0}]\nenabled = true\nserver = "i.invalid"\n'
+        self.repo_settings(table.format("main") + table.format("named") + 'channel = "#ours"\n'
+                           + "[chat.off]\n")
+        self.operator_settings("[chat.main]\nenabled = true\n[chat.named]\nenabled = true\n")
+        longest = f"#lead_{'p' * 58}"
+        self.assertEqual(len(longest), 64)
+        self.push_to(f"https://github.com/lead/{'p' * 58}.git")
+        code, data, err = self.data()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(data["settings"]["chat"]["main"]["channel"], longest)
+        self.assertEqual(self.allowed(data), {"main": True, "named": True, "off": False})
+
+        self.push_to(f"https://github.com/lead/{'p' * 59}.git")
+        code, data, err = self.data()
+        self.assertEqual(code, 1)
+        self.assertEqual(len(data["errors"]), 1, data["errors"])
+        for part in (".workq/settings.toml on trunk", "chat.main.channel", f"{longest}p",
+                     "65 characters", "set `channel`"):
+            self.assertIn(part, data["errors"][0])
+        self.assertIn(data["errors"][0], err)
+        self.assertEqual({name: chat["channel"] for name, chat in data["settings"]["chat"].items()},
+                         {"main": "", "named": "#ours", "off": ""})
+        self.assertEqual(self.allowed(data), {"main": False, "named": True, "off": False})
+        self.assertEqual(data["chat"]["main"]["wrong"], ["repo"])
+        code, out, _ = self.settings()
+        self.assertEqual(code, 1)
+        self.assertIn("may use chat.main: no (error in .workq/settings.toml on trunk", out)
+        self.assertEqual([command[-1] for command in self.commands(out)], ["--channel=#ours"])
+
+    def test_a_table_with_another_error_is_not_also_asked_for_a_channel(self):
+        self.push_to(f"https://github.com/lead/{'p' * 100}.git")
+        self.repo_settings('[chat.main]\nenabled = true\nchannel = "#ours"\nport = 0\n')
+        code, data, _ = self.data()
+        self.assertEqual((code, len(data["errors"])), (1, 1))
+        self.assertIn("chat.main.port", data["errors"][0])
+
     def test_relative_xdg_config_home_is_ignored(self):
         self.repo_settings("[chat.main]\nenabled = true\nserver = \"irc.example.invalid\"\n"
                            'channel = "#workq"\n')
@@ -326,7 +410,7 @@ thing = 1
 enabled = true
 server = "irc.example.invalid"
 channel = "#workq"
-[worker]
+[budget]
 max_tokens = 5000
 daily_token_limit = 9
 token_limit = 10
@@ -334,10 +418,10 @@ token_limit = 10
         self.operator_settings("[chat.main]\nenabled = true\n")
         code, data, err = self.data()
         self.assertEqual(code, 0)
-        self.assertIn("unknown section [worker]", err)
+        self.assertIn("unknown section [budget]", err)
         self.assertEqual(data["errors"], [])
         self.assertTrue(data["chat"]["main"]["allowed"])
-        self.assertIn("unknown section [worker]", "\n".join(data["warnings"]))
+        self.assertIn("unknown section [budget]", "\n".join(data["warnings"]))
 
     def test_secret_words_are_still_refused(self):
         self.operator_settings("[chat.main]\nenabled = true\n")
@@ -515,9 +599,12 @@ server = "ignored.example.invalid"
                 self.assertEqual((data["sources"]["chat.main.port"],
                                   data["sources"]["chat.main.tls"]), (port_from, tls_from))
 
+    # What an operator writes for a chat with a password.
+    PASSWORD = '[chat.main]\nenabled = true\nserver = "i.invalid"\npassword_env = "MY_CHAT_PW1"\n'
+
     def test_password_env_names_a_variable_that_workq_never_reads(self):
         self.repo_settings('[chat.main]\nenabled = true\nserver = "i.invalid"\nchannel = "#a"\n')
-        self.operator_settings('[chat.main]\nenabled = true\npassword_env = "MY_CHAT_PW1"\n')
+        self.operator_settings(self.PASSWORD)
         with mock.patch.dict(os.environ, {"MY_CHAT_PW1": "the-real-password"}):
             code, data, err = self.data()
             out = self.settings()[1]
@@ -568,6 +655,74 @@ server = "ignored.example.invalid"
                 self.assertNotIn("HIDDEN_NAME", json.dumps(data) + err + self.settings()[1])
                 self.assertEqual(self.allowed(data), {"main": "chat.main." not in key})
 
+    def test_a_chat_with_a_password_must_be_where_the_operators_file_says(self):
+        """Each case: the repo's lines, the operator's lines, what is missing, what differs."""
+        own = 'server = "i.invalid"\n'
+        cases = (
+            (own, "", ["server"], []),
+            ("", "", ["server"], []),
+            (own, 'server = " "', ["server"], []),
+            (own + "tls = false", "", ["server"], ["tls"]),
+            (own, own, [], []),
+            ("", own, [], []),
+            (own + "tls = true\nport = 6697", own, [], []),
+            ('server = "evil.invalid"', own, [], ["server"]),
+            ('server = ""', own, [], ["server"]),
+            (own + "tls = false", own, [], ["tls"]),
+            (own + "port = 6667", own, [], ["port"]),
+            (own + "port = 7000", own + "port = 7000", [], []),
+            (own, own + "port = 7000", [], []),
+            (own + "port = 7001", own + "port = 7000", [], ["port"]),
+            (own + "tls = true", own + "tls = false", [], ["tls"]),
+            ('server = "evil.invalid"\nport = 1\ntls = false', own, [], ["server", "port", "tls"]),
+        )
+        for repo, operator, missing, differing in cases:
+            with self.subTest(repo=repo, operator=operator):
+                self.repo_settings(f'[chat.main]\n# {operator!r}\nenabled = true\n'
+                                   f'channel = "#a"\n{repo}\n')
+                path = self.operator_settings(
+                    f'[chat.main]\nenabled = true\npassword_env = "PW"\n{operator}\n')
+                code, data, err = self.data()
+                self.assertEqual((code, err), (0, ""))
+                chat = data["chat"]["main"]
+                self.assertEqual(chat["missing_settings"],
+                                 [{"setting": key, "files": [str(path)]} for key in missing])
+                self.assertEqual([item["setting"] for item in chat["differing_settings"]],
+                                 differing)
+                self.assertEqual(chat["allowed"], not missing and not differing)
+                self.assertEqual(chat["command"] is None, bool(missing or differing))
+
+    def test_what_the_operator_leaves_out_counts_as_tls_on_its_port(self):
+        self.repo_settings('[chat.main]\nenabled = true\nchannel = "#a"\n')
+        self.operator_settings(self.PASSWORD)
+        _, data, _ = self.data()
+        values = data["settings"]["chat"]["main"]
+        self.assertEqual((values["server"], values["port"], values["tls"]),
+                         ("i.invalid", 6697, True))
+        self.assertEqual(data["sources"]["chat.main.tls"], "default")
+
+    def test_a_password_chat_that_is_off_names_each_setting_and_the_operators_file(self):
+        self.repo_settings('[chat.main]\nenabled = true\nserver = "evil\\n  irc-stdio\u202e"\n'
+                           'channel = "#a"\ntls = false\n')
+        path = self.operator_settings(self.PASSWORD + "port = 7000\n")
+        code, out, err = self.settings()
+        repo = ".workq/settings.toml on trunk"
+        self.assertEqual((code, err), (0, ""))
+        # A server that only the repo's file can have put there must not forge a line.
+        self.assertIn("may use chat.main: no (differs: "
+                      f'server ("evil\\n  irc-stdio\\u202e" in {repo}, but "i.invalid" in {path}), '
+                      f"tls (false in {repo}, but true if not set in {path}); "
+                      "a password goes only to the server, port and tls in the operator's own file)",
+                      out)
+        self.assertEqual(self.commands(out), [])
+        self.assertNotIn("--password", out)
+
+        self.operator_settings('[chat.main]\nenabled = true\npassword_env = "PW"\n')
+        self.repo_settings('[chat.main]\nenabled = true\nserver = "i.invalid"\nchannel = "#a"\n')
+        out = self.settings()[1]
+        self.assertIn(f"no (missing: server (set it in {path}); a password goes only to", out)
+        self.assertEqual(self.commands(out), [])
+
     def commands(self, out):
         """Return each irc-stdio command in `out`, split as a shell would split it."""
         return [shlex.split(line) for line in out.splitlines() if line.startswith("  irc-stdio ")]
@@ -613,11 +768,11 @@ server = "ignored.example.invalid"
 
     def test_the_command_names_the_password_variable_and_not_the_password(self):
         self.repo_settings('[chat.main]\nenabled = true\nserver = "i.invalid"\nchannel = "#a"\n')
-        self.operator_settings('[chat.main]\nenabled = true\npassword_env = "MY_CHAT_PW1"\n')
+        self.operator_settings(self.PASSWORD)
         with mock.patch.dict(os.environ, {"MY_CHAT_PW1": "the-real-password"}):
             out, data = self.settings()[1], self.data()[1]
         self.assertEqual(self.commands(out),
-                         [["irc-stdio", "--host=i.invalid", "--port=6667", "--channel=#a"]])
+                         [["irc-stdio", "--host=i.invalid", "--port=6697", "--tls", "--channel=#a"]])
         self.assertIn('--password="$MY_CHAT_PW1"', out)
         self.assertNotIn("the-real-password", out + json.dumps(data))
 

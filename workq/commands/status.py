@@ -18,7 +18,9 @@ def register(subparsers):
         "status", help="show the state of every unchecked task",
         description="Show whether each unchecked task is available, claimed, awaiting review, "
                     "paused, waiting for tasks that it needs, or blocked until the maintainer "
-                    "settles something. Show how many steps of a task are finished. Also show "
+                    "settles something. Show how many steps of a task are finished, and the "
+                    "oldest workq that a task asks for, with a warning if its worker uses an "
+                    "older or unknown one. Also show "
                     "unfinished claims on other targets, and pull requests that were opened but "
                     "not recorded. Run it in a clone of the repo. It changes "
                     "nothing. If pull requests cannot be checked, it shows the rest and exits with "
@@ -128,6 +130,10 @@ def _notes(entry, now):
     notes = [entry.reason] if entry.reason and not (running or in_review) else []
     if entry.unrecorded_pr:
         notes.append(_unrecorded(entry))
+    if entry.minimum:
+        notes.append(_minimum(entry))
+    if entry.version_warning:
+        notes.append(f"warning: {entry.version_warning}")
     return [note if note.startswith(label) else f"{label}: {note}" for note in notes]
 
 
@@ -145,6 +151,10 @@ def _unrecorded(entry):
             "will record it")
 
 
+def _minimum(entry):
+    return f"needs workq {entry.minimum} or later"
+
+
 def _show_entry(entry, status):
     task, claim, now = entry.task, entry.claim, status.checked_at
     name = _name(entry) or "no ID yet"
@@ -159,6 +169,10 @@ def _show_entry(entry, status):
         print(f"  steps: {done} of {len(task.steps)} finished{where}")
     if entry.unrecorded_pr:
         print(f"  {_unrecorded(entry)}")
+    if entry.minimum:
+        print(f"  {_minimum(entry)}")
+    if entry.version_warning:
+        print(f"  warning: {entry.version_warning}")
     if entry.renewed_at is None:
         return
     pushed = (f"{_length(now - entry.branch_changed_at)} ago" if entry.branch_changed_at
