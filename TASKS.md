@@ -141,10 +141,10 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] `workq worker --status` shows today's runs, the limits, and what is running now, and changes nothing.
   - [x] Tests cover each point, among them midnight and a change to summer time.
 
-- [ ] (worker-docs) Describe how to contribute with `workq worker`.
+- [x] (worker-docs) Describe how to contribute with `workq worker`.
   Needs: worker-loop, worker-limits
   Why: contributors have to know how to start it, and what they allow when they do.
-  Done when:
+  Done when: <!-- workq:wq-9969a829 -->
   - [x] The quickstart and `CONTRIBUTING.md` go from nothing to a running worker in a few steps, with the settings for Claude Code and for one other agent. Somebody has tried the steps, and the pull request says with what.
   - [x] They say plainly what it may do: the agent has your rights on your machine, runs commands from a repo that others can change, and workq does not isolate it or count what it costs. They say how to limit it in the agent's own settings, and do not recommend an option that skips all permission checks.
   - [x] They say in one sentence that each operator is responsible for the terms of their own plan or API account, and that workq never logs in, reads a login or switches accounts.
