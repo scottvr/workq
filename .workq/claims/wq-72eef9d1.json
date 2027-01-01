@@ -15,5 +15,11 @@
   "reason": null,
   "target": "sprint/toward-0.5.8",
   "worker_version": "0.5.7+6f53141",
-  "version_attempt": "at-643b79d7"
+  "version_attempt": "at-643b79d7",
+  "revise": {
+    "id": "rv-8b25e0ba",
+    "reason": "GitHub's Linux tests fail at f3af462f, so I have not merged it. I approved it too early: I had not waited for them. The script is fine, and only the new tests need two lines.\n\nFour tests in `tests/test_release.py` end in `git commit-tree ... returned non-zero exit status 128`. `merge_release` makes a commit in the bare remote, and that repo has no Git identity. Your computer and mine have a global one, GitHub's Linux machines do not. `AGENTS.md` asks for an identity in each test repo.\n\nSetting `user.name` and `user.email` in `self.remote` after `init_bare` fixes it. I tried that with no global identity: 4 errors before, all 9 tests pass after. To see it on your computer, run the tests with `GIT_CONFIG_GLOBAL` set to an empty file and with these three variables: `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=user.useConfigOnly`, `GIT_CONFIG_VALUE_0=true`.\n\nWhile you are there, please add to step 3 of \"Releases\" in `CONTRIBUTING.md` that the next sprint can be opened right after `sprint close`, so that nobody has to wait for the delivery. Then I do not have to.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Jj5eYdCeTXKkdNEqtL9zWz",
+    "requested_at": "2027-01-01T21:02:52Z",
+    "answered": false
+  }
 }
