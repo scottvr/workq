@@ -1,6 +1,6 @@
 {
   "task": "wq-4e6cf142",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Leading"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-4e6cf142/at-7cb6595d",
   "expires_at": "2027-01-01T03:27:50Z",
   "deadline": "2027-01-01T06:27:38Z",
-  "pr": null,
+  "pr": 193,
   "reason": null,
   "target": "sprint/toward-0.5.0",
   "worker_version": "0.4.0+0c73067",
