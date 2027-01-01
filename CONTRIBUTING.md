@@ -47,7 +47,7 @@ It takes one task at random, works in `.workers/alice-1/`, and finishes with a p
 
 `workq worker` claims a task, runs your agent on it, and goes on to the next, within limits that you set. While there is no work, nothing runs that costs tokens.
 
-**Know what you allow.** The agent has your rights on your machine, and runs commands from a repo that others can change. workq does not isolate it, and does not count what it costs.
+**Know what you allow.** The agent has your rights on your machine, and runs commands from a repo that others can change. workq does not isolate it, and does not count what it costs. [Walls and conventions](docs/WALLS.md) says what really stops a mistake and what does not.
 
 **Each operator is responsible for the terms of their own plan or API account; workq never logs in, reads a login or switches accounts.**
 

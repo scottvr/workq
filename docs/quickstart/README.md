@@ -313,7 +313,7 @@ The agent in your main session can also help you lead: ask it to draft tasks, la
 
 Instead of starting each worker yourself, you can have `workq worker` run your agent on one task after another. It claims the task and makes the checkout itself, so nothing runs that costs tokens while there is no work.
 
-**Before you start one, know what you allow.** The agent has your rights on your machine: your files, your GitHub login and your network. It runs commands from a repo that others can change, such as its tests. workq does not isolate it, and does not count what it costs. Set a spending limit at your provider, limit the agent in its own settings as below, and if you can, run it as a separate user or in a virtual machine that has nothing private in it.
+**Before you start one, know what you allow.** [Walls and conventions](../WALLS.md) has the whole list. The agent has your rights on your machine: your files, your GitHub login and your network. It runs commands from a repo that others can change, such as its tests. workq does not isolate it, and does not count what it costs. Set a spending limit at your provider, limit the agent in its own settings as below, and if you can, run it as a separate user or in a virtual machine that has nothing private in it.
 
 **Each operator is responsible for the terms of their own plan or API account; workq never logs in, reads a login or switches accounts.**
 
