@@ -405,6 +405,37 @@ class PullRequests:
                                       f"{error!r}") from error
         return found
 
+    def logins(self, commits, numbers, *, batch=100):
+        """Return two dicts with the login of each commit's author and each pull request's author.
+
+        GitHub knows a commit's author by the email address in it. Those that it does not know are
+        left out, as are authors whose account is gone.
+        """
+        wanted = [("commit", commit, f'object(oid: "{commit}") '
+                   "{ ... on Commit { author { user { login } } } }")
+                  for commit in sorted(set(commits))]
+        wanted += [("pr", number, f"pullRequest(number: {number}) {{ author {{ login }} }}")
+                   for number in sorted(set(numbers))]
+        found = {"commit": {}, "pr": {}}
+        for start in range(0, len(wanted), batch):
+            chunk = wanted[start:start + batch]
+            fields = "\n".join(f"    {kind}_{key}: {field}" for kind, key, field in chunk)
+            query = ("query Logins($owner: String!, $name: String!) {\n"
+                     f"  repository(owner: $owner, name: $name) {{\n{fields}\n  }}\n}}\n")
+            output = _run("gh", "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
+                          "-f", f"query={query}",
+                          env={**os.environ, "GH_REPO": self._url()})
+            try:
+                repository = json.loads(output)["data"]["repository"]
+                for kind, key, _ in chunk:
+                    author = (repository[f"{kind}_{key}"] or {}).get("author") or {}
+                    user = (author.get("user") or {}) if kind == "commit" else author
+                    if user.get("login"):
+                        found[kind][key] = str(user["login"])
+            except (ValueError, KeyError, TypeError, AttributeError) as error:
+                raise GitHubError(f"cannot read the output of gh api graphql: {error!r}") from error
+        return found["commit"], found["pr"]
+
     def body(self, number):
         """Return the body of pull request `number`."""
         output = _run("gh", "pr", "view", str(number), "--repo", self._url(), "--json", "body")

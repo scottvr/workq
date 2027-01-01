@@ -130,7 +130,7 @@ class Details:
 
 def list_finished(queue, pulls, *, reverse=False):
     """Return a Listing of every finished task. This changes no branch, record or pull request."""
-    look = _Look(queue, pulls)
+    look = Look(queue, pulls)
     found, seen = [], set()
     for box in look.boxes:
         task = box.task
@@ -150,7 +150,7 @@ def list_finished(queue, pulls, *, reverse=False):
 
 def show_task(queue, pulls, task_id, *, reverse=False):
     """Return the Details of one task. This changes no branch, record or pull request."""
-    look = _Look(queue, pulls)
+    look = Look(queue, pulls)
     boxes = [box for box in look.boxes if look.id_of(box) == task_id]
     box = next((box for box in boxes if box.task.checked), boxes[0] if boxes else None)
     attempts, unreadable = look.attempts(task_id)
@@ -191,7 +191,7 @@ def show_task(queue, pulls, task_id, *, reverse=False):
     return details
 
 
-class _Look:
+class Look:
     """One look at the queue, the branches with boxes, and GitHub."""
 
     def __init__(self, queue, pulls):
@@ -235,7 +235,7 @@ class _Look:
         """Return the Result that delivered a task, or None. The latest attempt's comes first."""
         claim = self.snapshot.claims.get(task_id)
         merged = [pull for pull in self.results if pull.state == "merged"]
-        own = [pull for pull in merged if claim and _delivers(pull, claim)]
+        own = [pull for pull in merged if claim and delivers(pull, claim)]
         others = [pull for pull in merged if pull.branch.startswith(f"workq/{task_id}/")]
         return max(own or others, key=lambda pull: pull.merged_at, default=None)
 
@@ -262,7 +262,7 @@ class _Look:
         version_claim = None
         if pull:
             done.pr, done.merged_at = pull.number, pull.merged_at
-            if claim and _delivers(pull, claim):
+            if claim and delivers(pull, claim):
                 done.worker, version_claim = claim.worker, claim
             else:
                 owner = next((attempt.claim for attempt in self.attempts(task_id)[0]
@@ -296,7 +296,7 @@ class _Look:
         found = list(attempts.values())
         for pull in sorted(self.results, key=lambda pull: pull.number):
             owner = next((attempt for attempt in found
-                          if attempt.claim and _delivers(pull, attempt.claim)), None)
+                          if attempt.claim and delivers(pull, attempt.claim)), None)
             if owner:
                 owner.pull = pull
             elif pull.branch.startswith(f"workq/{task_id}/"):
@@ -320,7 +320,7 @@ def _completed_facts(box, task_id):
     return None
 
 
-def _delivers(pull, claim):
+def delivers(pull, claim):
     """Whether `pull` is the pull request of the attempt in `claim`."""
     return pull.number == claim.pr if claim.pr is not None else pull.branch == claim.branch
 
