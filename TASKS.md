@@ -79,15 +79,15 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Dashboard
 
-- [ ] (dashboard) Turn the pane for Claude Code into a dashboard that an owner wants to keep open.
+- [x] (dashboard) Turn the pane for Claude Code into a dashboard that an owner wants to keep open.
   Why: `/workq` shows the text of each command, one below the other. That is correct, but it does not show at a glance how the project stands. The lead does this task, because it has to be tried with an owner's login on a real queue.
   Not part of this: a web page, and anything in the pane that changes the queue, the repo or the settings.
-  Done when:
-  - [ ] Every command that `workq commands --json` has a look for can print the same facts with `--json`. `hold`, `prices` and `propose` cannot do that yet. `workq commands --json` says for each look how to ask for its data.
-  - [ ] `/workq` opens on the facts of `workq overview`: what waits for the lead, with the command for the next step, who works on what and for how long, a bar for the progress of the sprint, and the latest events. Waiting, working, done and failed things can be told apart at a glance, and not by color alone.
-  - [ ] Each of the other looks has a view of its own that is made from its data, in the same style: `status`, `who`, `sprint`, `show`, `summary`, `propose`, `hold`, `worker --status`, `settings`, `check-setup`, `prices`, `ledger` and `commands`. A click leads from one to another.
-  - [ ] A look that the dashboard does not know is shown as a plain table or list, and one without data as text, so that a new command appears without a change here. Errors, a missing `workq` and a version that is too old are said in plain words.
-  - [ ] It stays quick and quiet: it looks only while it is on screen, at no command more than once a minute, keeps the last facts on screen while it looks, and says how old they are. It makes no model call.
-  - [ ] Its tests cover every view with data from a made-up project. It has been tried on this repo's queue with the owner's login, in a narrow and in a wide pane, and the owner has seen it before it is merged. Its README shows how to turn it on, and the README of workq names it.
+  Done when: <!-- workq:wq-f5060c42 -->
+  - [x] Every command that `workq commands --json` has a look for can print the same facts with `--json`. `hold`, `prices` and `propose` cannot do that yet. `workq commands --json` says for each look how to ask for its data.
+  - [x] `/workq` opens on the facts of `workq overview`: what waits for the lead, with the command for the next step, who works on what and for how long, a bar for the progress of the sprint, and the latest events. Waiting, working, done and failed things can be told apart at a glance, and not by color alone.
+  - [x] Each of the other looks has a view of its own that is made from its data, in the same style: `status`, `who`, `sprint`, `show`, `summary`, `propose`, `hold`, `worker --status`, `settings`, `check-setup`, `prices`, `ledger` and `commands`. A click leads from one to another.
+  - [x] A look that the dashboard does not know is shown as a plain table or list, and one without data as text, so that a new command appears without a change here. Errors, a missing `workq` and a version that is too old are said in plain words.
+  - [x] It stays quick and quiet: it looks only while it is on screen, at no command more than once a minute, keeps the last facts on screen while it looks, and says how old they are. It makes no model call.
+  - [x] Its tests cover every view with data from a made-up project. It has been tried on this repo's queue with the owner's login, in a narrow and in a wide pane, and the owner has seen it before it is merged. Its README shows how to turn it on, and the README of workq names it.
 
 <!-- end of tasks -->

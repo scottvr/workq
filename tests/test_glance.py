@@ -1,4 +1,5 @@
-"""Every `glance` of `workq commands --json` can be run by a program without asking."""
+"""Every `glance` and `data` of `workq commands --json` can be run by a program without asking."""
+import json
 import os
 import sys
 import unittest
@@ -66,6 +67,34 @@ class GlanceTest(test_choosing.ChoosingTest):
                 self.assertIn(code, (0, 1) if name == "check-setup" else (0,), err)
                 self.assertTrue(out, err)
                 self.assertEqual(self.everything(), before)
+
+    def test_every_look_gives_its_facts_as_json_and_changes_nothing(self):
+        looks = [command for command in catalog.describe()["commands"]
+                 if command["glance"] is not None]
+        before = self.everything()
+        for command in looks:
+            with self.subTest(command["name"]):
+                self.assertEqual(command["data"][-1], "--json")
+                self.assertNotIn("--table", command["data"])
+                code, out, err = self.workq(command["name"], *command["data"])
+                self.assertIn(code, (0, 1) if command["name"] == "check-setup" else (0,), err)
+                self.assertIsInstance(json.loads(out), dict)
+                self.assertEqual(self.everything(), before)
+
+    def test_holds_prices_and_proposals_as_json(self):
+        self.assertEqual(json.loads(self.workq("hold", "--json")[1]), {"holds": []})
+        self.assertEqual(self.workq("hold", "Two.", "--for", "bob")[0], 0)
+        [hold] = json.loads(self.workq("hold", "--json")[1])["holds"]
+        self.assertEqual((hold["text"], hold["for"]), ("Two.", "bob"))
+        self.assertEqual(json.loads(self.workq("propose", "--json")[1]), {"proposals": []})
+        table = json.loads(self.workq("prices", "--json")[1])
+        model = table["providers"][0]["models"][0]
+        self.assertIn("input", model["tiers"][0]["rates"])
+        self.assertIs(type(model["expired"]), bool)
+        for args in (("hold", "Two.", "--end", "--json"), ("propose", "--show", "1", "--json")):
+            code, out, err = self.workq(*args)
+            self.assertEqual((code, out), (1, ""))
+            self.assertIn("--json only goes with the list", err)
 
 
 if __name__ == "__main__":

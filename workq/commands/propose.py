@@ -4,6 +4,7 @@ import sys
 
 from workq import proposing
 from workq.commands import reporting_errors
+from workq.visibility import to_json
 
 
 def register(subparsers):
@@ -22,6 +23,8 @@ def register(subparsers):
                         help="an idea or Markdown tasks, or - for stdin")
     parser.add_argument("--show", type=_number, metavar="N",
                         help="print the text of proposal issue N")
+    parser.add_argument("--json", action="store_true",
+                        help="print the list of open proposals as JSON")
     parser.set_defaults(run=run)
     parser.workq_mutates = True
     parser.workq_glance = []
@@ -41,6 +44,8 @@ def _number(value):
 def run(args):
     if args.show is not None and args.file is not None:
         raise proposing.ProposeError("give either FILE or --show N, not both")
+    if args.json and (args.show is not None or args.file is not None):
+        raise proposing.ProposeError("--json only goes with the list, without FILE and --show")
     if args.show is not None:
         issue, may_write = proposing.proposal_issue(".", args.show)
         print(f"proposal #{issue.number} by {proposing.safe_line(issue.author)} "
@@ -52,6 +57,9 @@ def run(args):
         return 0
     if args.file is None:
         proposals = proposing.list_proposals(".")
+        if args.json:
+            print(to_json({"proposals": [item.to_data() for item in proposals]}))
+            return 0
         if not proposals:
             print("no open proposals")
             return 0

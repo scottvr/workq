@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 from workq import prices
 from workq.price_sources import SOURCES
 from workq.prices import PriceError
+from workq.visibility import to_json
 
 
 def register(subparsers):
@@ -14,6 +15,7 @@ def register(subparsers):
         description="Show the price of each model in USD per million tokens, where it came from, "
                     "and how long ago it was checked. Expired prices are refreshed before a new "
                     "task. If that fails, paid calls are refused.")
+    parser.add_argument("--json", action="store_true", help="print the same facts as JSON")
     parser.set_defaults(run=run_list)
     parser.workq_mutates = False
     parser.workq_glance = []
@@ -78,6 +80,9 @@ def run_list(args):
     except PriceError as error:
         return _fail(error)
     day = prices.today()
+    if args.json:
+        print(to_json(table.to_data(day)))
+        return 0
     print(f"USD per million tokens. Prices expire {table.lifetime} days after they are checked.")
     for provider, entries in table.entries.items():
         print(f"\n{provider}")
