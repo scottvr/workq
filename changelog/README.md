@@ -14,4 +14,4 @@ Claim format: unchanged.
 
 If readers have to do something after updating, replace `nothing` with a list on the lines below, such as `- **If you use workq in your own repo:** copy `docs/BOOTSTRAP.md` again.` If the claim format changed, say how after `Claim format:`.
 
-At a release, `python3 scripts/changelog.py VERSION` shows what these files make, and `--write` puts it into [CHANGELOG.md](../CHANGELOG.md) and removes them.
+A [release](../CONTRIBUTING.md#releases) puts them into [CHANGELOG.md](../CHANGELOG.md) and removes them. To see what they make so far, run `python3 scripts/changelog.py VERSION`.
