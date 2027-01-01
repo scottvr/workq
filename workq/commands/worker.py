@@ -75,7 +75,8 @@ def run(args):
         return {record.worker for record in queue.load().claims.values() if record.state in OPEN}
 
     def runner_for(name):
-        return _Runner(root, name, command or command_of(name), worker, looping.Stop(_note))
+        return _Runner(root, name, command or command_of(name), worker, looping.Stop(_note),
+                       hide=current.chat_secrets)
 
     if args.once:
         try:
@@ -123,9 +124,10 @@ def _status(as_json):
 class _Runner:
     """What one worker does, one run at a time."""
 
-    def __init__(self, root, name, command, worker, stop):
+    def __init__(self, root, name, command, worker, stop, *, hide=()):
         self.root, self.name, self.command, self.worker = root, name, command, worker
         self.stop = stop
+        self.hide = hide  # the variables with chat secrets, which the agent does not get
         self.tried = set()  # change requests that got a run, whether it answered them or not
         self.said = None
         self.done = None  # (delivered, line) of the last run
@@ -206,7 +208,7 @@ class _Runner:
         try:
             return working.run_agent(
                 self.command, folder, record, text, log, minutes, self.worker.values["save_every"],
-                version=versioning.current_version(), note=_note), log
+                version=versioning.current_version(), note=_note, hide=self.hide), log
         finally:
             self._waits()
 

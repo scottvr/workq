@@ -259,6 +259,8 @@ class Settings:
     worker: Worker | None = None  # None if the operator's file has no [worker] table
     warnings: list = field(default_factory=list)
     errors: list = field(default_factory=list)
+    # The names of the variables that the operator's file gives a chat's password or webhook in.
+    chat_secrets: tuple = ()
 
     def to_data(self):
         return {
@@ -285,6 +287,7 @@ class _File:
     errors: list = field(default_factory=list)
     lead: Lead | None = None
     worker: Worker | None = None
+    chat_secrets: tuple = ()
 
     @classmethod
     def broken(cls, error):
@@ -368,6 +371,7 @@ def build_settings(queue, *, env=None):
         repo_present=repo_present,
         lead=repo.lead,
         worker=operator.worker,
+        chat_secrets=operator.chat_secrets,
         operator_present=op_present,
         operator_path=op_label,
         chats=chats,
@@ -468,6 +472,9 @@ def _parse_text(text, display, *, operator):
     except tomllib.TOMLDecodeError as error:
         return _File.broken(f"{display}: invalid TOML: {error}")
     result = _File()
+    if operator:
+        # Also from a table that is wrong in some way: the variable may be set all the same.
+        result.chat_secrets = tuple(sorted(set(_named_variables(data.get("chat")))))
     for key, value in data.items():
         if key == "chat":
             continue
@@ -519,6 +526,19 @@ def _parse_text(text, display, *, operator):
             "name and put them in a table of its own, such as [chat.main]. The repo's and the "
             "operator's file must use the same name.")
     return result
+
+
+def _named_variables(value):
+    """Yield every name that a password_env or webhook_env holds, however deep in `value`."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key in ("password_env", "webhook_env") and isinstance(item, str):
+                yield item
+            else:
+                yield from _named_variables(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _named_variables(item)
 
 
 def _parse_lead(result, table, display):

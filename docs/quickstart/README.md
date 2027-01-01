@@ -163,6 +163,7 @@ With `presence = true` in `[worker]`, `workq worker` sits in the project's IRC c
 - While it has no work, it is set to away, with a message that says that it waits for a task, is outside its `hours`, or has reached `tasks_per_day`. `/who` shows who is there and who is away.
 - While it works, it is not away, and it says in the channel which task it has.
 - It reads nothing that people write there. None of it reaches the agent, and you cannot give it orders there.
+- The agent's environment is left without the variables that `password_env` and `webhook_env` name in your file, for every chat and also with `presence` off. That is no wall: the agent has your rights and could still find a secret elsewhere on your computer.
 - Work never waits for the chat. If the server cannot be reached or the connection drops, the worker carries on and tries again. If the server refuses the login or the channel, or somebody kicks it, it stays out until you start it again.
 
 Versions of workq before this one take `presence` for a mistake and turn the worker off.

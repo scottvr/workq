@@ -32,7 +32,11 @@ with open("work.txt", "w", newline="\\n") as file:
     file.write("done\\n")
 queue = Queue(".")
 mode = sys.argv[1]
-if mode == "finish":
+if mode == "environment":
+    with open(sys.argv[2] + ".env", "w", encoding="utf-8") as file:
+        json.dump(dict(os.environ), file)
+    queue.submit(task, attempt, 5)
+elif mode == "finish":
     queue.submit(task, attempt, 5)
 elif mode == "fail":
     sys.exit(2)
@@ -298,6 +302,27 @@ class OwnCommandTest(AgentRepo):
         self.assertEqual(code, 1)
         self.assertIn("names no agent for the worker ID small", err)
         self.assertEqual(self.queue.load().claims, {})
+
+
+class AgentEnvironmentTest(AgentRepo):
+    """What the agent gets of the environment that the worker was started in."""
+
+    def test_the_agent_does_not_get_the_variables_of_chat_secrets(self):
+        self.agent("environment")
+        with (self.root / "config" / "workq" / "settings.toml").open("a", encoding="utf-8") as file:
+            # Nobody allows these chats, and the last table is wrong. The names count all the same.
+            file.write('[chat.main]\npassword_env = "MY_CHAT_PASSWORD"\n'
+                       '[chat.news]\nwebhook_env = "MY_WEBHOOK"\n'
+                       '[chat.old]\npassword_env = "MY_OLD_PASSWORD"\nport = "x"\n')
+        values = {"MY_CHAT_PASSWORD": "a", "MY_WEBHOOK": "b", "MY_OLD_PASSWORD": "c",
+                  "MY_LOGIN": "d"}
+        with mock.patch.dict(os.environ, values):
+            code, _, err = self.workq("worker", "--once", "--worker", "w1")
+        self.assertEqual(code, 0, err)
+        seen = json.loads(Path(f"{self.prompt_file}.env").read_text(encoding="utf-8"))
+        self.assertEqual({name: seen.get(name) for name in values},
+                         {"MY_CHAT_PASSWORD": None, "MY_WEBHOOK": None, "MY_OLD_PASSWORD": None,
+                          "MY_LOGIN": "d"})
 
 
 class LoopTest(AgentRepo):
