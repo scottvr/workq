@@ -136,6 +136,19 @@ save_every = 15             # in minutes, default 15
 - **`hours`** is when a task may be started, in the local time of your computer. An end before the start is on the next day. The start is included and the end is not, and they must differ.
 - The other limits are whole numbers of at least 1.
 
+**A worker ID may have a command of its own**, for example to run a large model and a smaller one side by side. A worker ID with a line in `[worker.commands]` runs that command, and every other ID runs `command`:
+
+```toml
+[worker]
+command = ["claude", "-p", "--model", "sonnet"]
+tasks_per_day = 4
+
+[worker.commands]
+alice-large = ["claude", "-p", "--model", "opus"]
+```
+
+Then `workq worker --worker alice-large` uses the large model and `workq worker --worker alice-1` the smaller one, each in a terminal of its own. To keep a hard task for the large one, claim it first with `workq claim TASK --worker alice-large`. The commands here are cut short: give each one the other options that your agent needs. The limits are not per worker ID, so `tasks_per_day` and `hours` still count for everything on your computer. If you leave out `command`, only the IDs in `[worker.commands]` can run an agent. Versions of workq before this one take `commands` for a mistake and turn the worker off.
+
 **It belongs only in your own file**, because it is your computer and your account. In a repo's `.workq/settings.toml`, `[worker]` is an error, and nothing in it is used.
 
 `workq settings` shows the table with its defaults, and says whether workq may run an agent for you. A wrong value, a key that workq does not know, or one that looks like a password or token, turns off the worker and nothing else. So a misspelled limit cannot go unnoticed. `workq settings` prints `command` as it is, so never put a password or token in it.

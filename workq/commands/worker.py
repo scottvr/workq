@@ -19,7 +19,8 @@ def register(subparsers):
         "worker", help="work through the queue with your own agent",
         description="Claim a task, or resume the one the worker ID holds, make its checkout as "
                     "`workq start` does, and run there the command of the [worker] table in your "
-                    "own settings file, with a prompt on its standard input. While it runs, the "
+                    "own settings file, or the one that [worker.commands] gives the worker ID, "
+                    "with a prompt on its standard input. While it runs, the "
                     "work is saved every save_every minutes and the claim renewed; after "
                     "minutes_per_task it is ended. A claim that the agent neither submitted nor "
                     "paused is then paused with the reason. Then it goes on to the next task, and "
@@ -53,14 +54,21 @@ def run(args):
     queue = claims.Queue(".")
     queue.check_clone()
     worker = working.settings_of(settings.build_settings(queue))
-    command = working.find_program(list(worker.values["command"]))
     root = starting.project_root(".")
+
+    def command_of(name):
+        return working.find_program(working.command_of(worker, name))
+
+    # Only the worker ID can change the command. Where it cannot, or is given, a missing program
+    # is said before GitHub is asked who you are.
+    known = args.worker is not None or not worker.values["commands"]
+    command = command_of(args.worker) if known else None
 
     def used():
         return {record.worker for record in queue.load().claims.values() if record.state in OPEN}
 
     def runner_for(name):
-        return _Runner(root, name, command, worker, looping.Stop(_note))
+        return _Runner(root, name, command or command_of(name), worker, looping.Stop(_note))
 
     if args.once:
         try:
