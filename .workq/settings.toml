@@ -1,6 +1,7 @@
 [chat.main]
 enabled = true
 use = "announce"
+tls = true
 channel = "#agents"
 
 [lead]
