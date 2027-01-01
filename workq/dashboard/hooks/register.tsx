@@ -4,8 +4,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Found, Look } from '../types'
-import { clean, draw, firstStyle, hasDesign, span } from './views'
-import type { Style } from './views'
+import { span } from './describe'
+import { clean, draw, styleOf, stylesOf } from './views'
 
 const PANE = 'workq'
 const FORMAT = 1
@@ -17,8 +17,8 @@ const looks = atom({ plugin: 'workq-pane', key: 'looks' } as const,
 const found = atom({ plugin: 'workq-pane', key: 'found' } as const,
   {} as Record<string, Found>, { shape: 'found-1' })
 const current = atom({ plugin: 'workq-pane', key: 'current' } as const, '' as string, { shape: 'current-1' })
-// Which looks the person has switched between their design and the plain view. Later sessions keep it.
-const styles = atom({ plugin: 'workq-pane', key: 'styles' } as const, {} as Record<string, Style>, { shape: 'styles-1' })
+// How the person has chosen to see a look. Later sessions keep it.
+const styles = atom({ plugin: 'workq-pane', key: 'styles' } as const, {} as Record<string, string>, { shape: 'styles-2' })
 const now = atom({ plugin: 'workq-pane', key: 'now' } as const, 0 as number, { shape: 'now-1' })
 
 let workq: readonly string[] = ['workq']
@@ -100,7 +100,7 @@ export const register: Register = (on, options) => {
     const list = await readLooks($)
     await update($, looks, () => list)
     const kept = await $.store.get('styles')
-    await update($, styles, () => (kept && typeof kept === 'object' ? kept : {}) as Record<string, Style>)
+    await update($, styles, () => (kept && typeof kept === 'object' ? kept : {}) as Record<string, string>)
     const names = list.looks.map(one => one.name)
     const asked = e.args.trim()
     if (asked && names.length && !names.includes(asked)) {
@@ -118,9 +118,10 @@ export const register: Register = (on, options) => {
     const name = await read($, current)
     const seen = (await read($, found))[name] ?? NOTHING
     const time = await read($, now)
-    const style = (await read($, styles))[name] ?? firstStyle(name)
-    const restyle = async () => {
-      const chosen = { ...await read($, styles), [name]: style === 'plain' ? 'designed' : 'plain' } as Record<string, Style>
+    const ways = stylesOf(name)
+    const style = styleOf(name, (await read($, styles))[name])
+    const restyle = async (to: string) => {
+      const chosen = { ...await read($, styles), [name]: to }
       await update($, styles, () => chosen)
       await $.store.set('styles', chosen)
     }
@@ -144,12 +145,14 @@ export const register: Register = (on, options) => {
           {tabs.map(tab)}
           {more && <Button key="more" plain dimColor onPress={more}>{' more ›'}</Button>}
         </Box>
-        {!list.error && <Box flexDirection="row" gap={2}>
-          <Text dimColor>{!seen.at ? seen.error ? 'nothing to show' : 'looking…'
-            : age < MINUTE ? 'up to date' : `from ${span(age)} ago`}</Text>
-          {seen.facts && hasDesign(name) && <Button key="style" plain dimColor onPress={restyle}>
-            {style === 'plain' ? ' designed [plain]' : '[designed] plain '}
-          </Button>}
+        {!list.error && <Box flexDirection="row" flexWrap="wrap">
+          <Box marginRight={2}><Text dimColor>{!seen.at ? seen.error ? 'nothing to show' : 'looking…'
+            : age < MINUTE ? 'up to date' : `from ${span(age)} ago`}</Text></Box>
+          {seen.facts && ways.length > 1 && ways.map(one => (
+            <Button key={`style ${one}`} plain dimColor={one !== style} onPress={() => restyle(one)}>
+              {one === style ? `[${one}]` : ` ${one} `}
+            </Button>
+          ))}
         </Box>}
         {seen.error && <Text color="warning" wrap="wrap" maxLines={4}>{`! ${seen.error}`}</Text>}
         <Text> </Text>

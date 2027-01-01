@@ -53,15 +53,15 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] It works from a clone, from `uv tool install` and from `pip install`, on macOS, Linux and Windows. The tests use a stand-in for `claude`, and the pull request says on which systems the real one was tried.
   - [x] `docs/HUMANS.md` or `docs/LEAD.md` says how to turn it on.
 
-- [ ] (archetypes) Describe the views of the dashboard instead of programming each one.
+- [x] (archetypes) Describe the views of the dashboard instead of programming each one.
   Needs: dashboard-home
   Why: the designs in the dashboard's `hooks/views.tsx` are about 300 lines of code for five kinds of layout. A description is less to maintain, and trying another look for a view then takes one word.
   Not part of this: settings with which users change the layout, and `overview`, which stays a design of its own.
-  Done when:
-  - [ ] There are five archetypes: board (things grouped by state), cards (a title with a line of details), bars (one value compared), checklist (a mark, a name, a detail) and table.
-  - [ ] Each look except `overview` is a short description: its archetype, and which field is the title, the state, the value and the details. The designs look as good as before, or the pull request says what was given up.
-  - [ ] The switch in the pane goes through the archetypes that fit the look, besides plain.
-  - [ ] `tests/fields.ts` is made from the descriptions where that is possible.
+  Done when: <!-- workq:wq-c70b4890 -->
+  - [x] There are five archetypes: board (things grouped by state), cards (a title with a line of details), bars (one value compared), checklist (a mark, a name, a detail) and table.
+  - [x] Each look except `overview` is a short description: its archetype, and which field is the title, the state, the value and the details. The designs look as good as before, or the pull request says what was given up.
+  - [x] The switch in the pane goes through the archetypes that fit the look, besides plain.
+  - [x] `tests/fields.ts` is made from the descriptions where that is possible.
 
 ## Releases
 

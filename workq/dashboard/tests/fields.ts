@@ -1,4 +1,6 @@
-// The fields of `workq LOOK --json` that the designs read. tests/test_dashboard.py reads this as JSON.
+// The fields of `workq LOOK --json` that the dashboard reads. Do not write them here yourself: if they
+// are not those of the descriptions in ../hooks/looks.ts, the dashboard's tests fail and print this
+// object as it should be. ../../../tests/test_dashboard.py reads it as JSON.
 export const fields: Record<string, string[]> = {
   "overview": [
     "events",
@@ -38,6 +40,7 @@ export const fields: Record<string, string[]> = {
   "status": [
     "github_error",
     "problems",
+    "target",
     "tasks",
     "tasks[].changes_requested",
     "tasks[].claim",
@@ -106,7 +109,6 @@ export const fields: Record<string, string[]> = {
     "tasks[].worker"
   ],
   "summary": [
-    "by",
     "github_error",
     "groups",
     "groups[].accepted_without_changes",
