@@ -13,7 +13,9 @@ from workq.claims import TIME_FORMAT, LostRace, NotAvailable, Revision
 LONG_AGO = datetime(2020, 1, 1, tzinfo=timezone.utc)
 
 
-class TakingOverTest(test_handing_over.HandingOver):
+class TakingOver(test_handing_over.HandingOver):
+    """A task that bob submitted and was asked to change."""
+
     def offered(self, *, hours=24, asked=LONG_AGO, pushed=LONG_AGO):
         """Give bob a submitted task with a request for changes, and set how long is too long."""
         with mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": pushed.isoformat()}):
@@ -34,6 +36,7 @@ class TakingOverTest(test_handing_over.HandingOver):
         patch.start()
         self.addCleanup(patch.stop)
 
+class TakingOverTest(TakingOver):
     def test_a_named_claim_takes_it_over_and_the_work_goes_on(self):
         self.offered()
         code, out, err = self.claim(self.old.task)

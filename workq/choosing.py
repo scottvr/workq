@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from workq.claims import (DEFAULT_DEADLINE, DEFAULT_LEASE, TIME_FORMAT, ClaimsError,
                           DeadlinePassed, LostRace, NotAvailable, NotOwner, Queue)
-from workq import floors, handing_over, holds, settings
+from workq import floors, handing_over, holds, pins, settings
 from workq.completed import COMPLETED
 from workq.github import GitHubError, PullRequests
 from workq.needs import check_needs
@@ -123,9 +123,14 @@ def _find_offers(found, queue, pulls, now):
     """Note which refused tasks another worker may take over, and say so in their reasons."""
     claims = {line: claim for line, claim in found.records.items()
               if line not in found.unclear and claim.target in (None, found.target)}
+    pinned = {}
+    for task in found.tasks:
+        has_pin, start = pins.not_before(task)
+        if has_pin and task.line in claims:
+            pinned[claims[task.line].task] = start
     try:
         offers = handing_over.offers(queue, claims.values(), pulls,
-                                     now or datetime.now(timezone.utc))
+                                     now or datetime.now(timezone.utc), pinned)
     except GitHubError:
         return  # nobody can tell that the pull request is still open
     found.offered = {line: offers[claim.task] for line, claim in claims.items()

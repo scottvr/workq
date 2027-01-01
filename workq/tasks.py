@@ -12,7 +12,8 @@ beneath it. Each step's box is written as unchecked, so checking one does not ch
 
 A task can start with a name in parentheses, and a line of it that starts with "Needs:" lists the
 tasks it waits for. Both are part of its text. `workq/needs.py` says what they mean. A line that
-starts with "Workq:" sets the oldest version that may take it, as `workq/floors.py` says.
+starts with "Workq:" sets the oldest version that may take it, as `workq/floors.py` says, and one
+that starts with "Takeover:" says from when it can be taken over, as `workq/pins.py` says.
 
 The editing functions take the whole text and return it changed, with everything else as it was.
 Read and write the file as bytes, or with `newline=""`, or Python will change its line endings.
@@ -43,6 +44,7 @@ _TASK_ID = re.compile(r"wq-[0-9a-f]{8}")
 _NAME = re.compile(r"\(([A-Za-z0-9-]+)\)")
 _NEEDS = re.compile(r"[ \t]*Needs:")
 _FLOOR = re.compile(r"[ \t]*Workq:")
+_TAKEOVER = re.compile(r"[ \t]*Takeover:")
 # Lines that a trailing comment would turn into something else: rules, underlines, table rows, link
 # definitions, and hard line breaks made with a backslash.
 _FRAGILE = re.compile(r"[-=*_+|: \t]*$|[ \t]*(?:\||\[[^\]]+\]:)|.*\\$")
@@ -85,6 +87,8 @@ class Task:
     box_text: str = field(default="", compare=False)
     # What follows "Workq:" on each such line, as (line, text as written).
     floors: tuple[tuple[int, str], ...] = field(default=(), compare=False)
+    # The same for each "Takeover:" line.
+    pins: tuple[tuple[int, str], ...] = field(default=(), compare=False)
 
     @property
     def name(self):
@@ -126,9 +130,11 @@ class _Box:
     outer: "_Box | None"  # the box it is nested in
     chunks: list[tuple[str, list]] = field(default_factory=list)  # (kind, lines or the step's box)
     prose: list[int] = field(default_factory=list)  # lines of its own text, outside code
-    # Lines that start with "Needs:" or "Workq:", each as (chunk, line in it, line in the file).
+    # Lines that start with "Needs:", "Workq:" or "Takeover:", each as (chunk, line in it, line in
+    # the file).
     needs: list[tuple[int, int, int]] = field(default_factory=list)
     floors: list[tuple[int, int, int]] = field(default_factory=list)
+    pins: list[tuple[int, int, int]] = field(default_factory=list)
     hidden: list[int] = field(default_factory=list)  # lines that look like a box and are not
     end: int = 0  # last line of the list item, including any boxes nested in it
     task: Task | None = None  # what it reads as, once it is finished
@@ -178,7 +184,7 @@ class _Box:
         self.task = Task(self.heading, text, self.checked, task_id, self.line,
                          tuple(reversed(steps)), own_text, tuple(sorted(nested)),
                          tuple(sorted(hidden)), self._needs(), box_text=first,
-                         floors=self._floors())
+                         floors=self._floors(), pins=self._pins())
 
     def _needs(self):
         """Return what its own lines and those of its steps say that the task needs."""
@@ -195,6 +201,14 @@ class _Box:
         for kind, lines in self.chunks:
             if kind == "step":
                 found += lines[0].task.floors
+        return tuple(sorted(found))
+
+    def _pins(self):
+        """Return the "Takeover:" lines among its own and those of its steps."""
+        found = [(number, rest.strip()) for number, rest in self._labelled(self.pins, _TAKEOVER)]
+        for kind, lines in self.chunks:
+            if kind == "step":
+                found += lines[0].task.pins
         return tuple(sorted(found))
 
     def _labelled(self, places, label):
@@ -435,6 +449,8 @@ def _read(source):
                 owner().needs.append(place)
             elif kind == "text" and _FLOOR.match(raw):
                 owner().floors.append(place)
+            elif kind == "text" and _TAKEOVER.match(raw):
+                owner().pins.append(place)
         for _, box in items:
             if box:
                 box.end = number
