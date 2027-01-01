@@ -67,6 +67,7 @@ claude plugin marketplace remove workq-contrib
 - A view MUST NOT change anything. Show the command for the next step, and let the person run it.
 - What needs the person comes first, then what is going on, then the past.
 - A state always has the same mark and color, those in `MARKS`. Color MUST NOT be the only difference.
+- Marks are plain characters, one cell wide. Do not use emoji.
 - One line for each thing, cut to the width of the pane. Details are dim and on a second line.
 - Show a task by its name and first sentence, not by its ID.
 - Say when there is nothing to show.
