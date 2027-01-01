@@ -73,9 +73,9 @@ class SubmittingTest(test_choosing.ChoosingTest):
     def back(self):
         git(self.repo, "checkout", "--quiet", self.claim.branch)
 
-    def submit(self, description="It parses.\n"):
+    def submit(self, description="It parses.\n", *options):
         with mock.patch("sys.stdin", io.StringIO(description)):
-            return self.workq("submit", self.claim.task, "--attempt", self.claim.attempt)
+            return self.workq("submit", self.claim.task, "--attempt", self.claim.attempt, *options)
 
     def record(self):
         return self.queue.load().claims[self.claim.task]
@@ -94,13 +94,14 @@ class SubmittingTest(test_choosing.ChoosingTest):
         return (git(self.remote, "for-each-ref"), git(self.repo, "rev-parse", "HEAD"),
                 git(self.repo, "status", "--porcelain"), self.on_github())
 
-    def assert_refused(self, reason):
+    def assert_refused(self, reason, *options):
         """Submitting says why not, and changes nothing here, on the remote or on GitHub."""
         before = self.everything()
-        code, out, err = self.submit()
+        code, out, err = self.submit("It parses.\n", *options)
         self.assertEqual((code, out), (1, ""))
         self.assertIn(reason, err)
         self.assertEqual(self.everything(), before)
+        return err
 
     def assert_delivered(self):
         """There is one pull request, it holds the checked box, and the record names it."""

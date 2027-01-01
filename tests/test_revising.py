@@ -138,6 +138,10 @@ class RevisingTest(test_submitting.SubmittingTest):
     def revise(self, reason, number=12):
         return self.workq("revise", str(number), "--reason", reason)
 
+    def answer(self):
+        """Submit, naming the change request that is open now."""
+        return self.submit("", "--answers", self.record().revise.id)
+
     def record(self):
         return self.queue.load().claims[self.claim.task]
 
@@ -179,7 +183,7 @@ class RevisingTest(test_submitting.SubmittingTest):
         old_id = self.record().revise.id
 
         self.work("followup.py")
-        code, out, err = self.submit("Addressed the first request.\n")
+        code, out, err = self.answer()
         self.assertEqual((code, err), (0, ""))
         record = self.record()
         self.assertEqual(json.loads(out), json.loads(record.to_json()))
@@ -203,9 +207,45 @@ class RevisingTest(test_submitting.SubmittingTest):
         self.assertIn(second, self.workq("watch", "--worker", "bob", "--once")[1])
 
         self.work("last.py")
-        code, out, err = self.submit("")
+        code, out, err = self.answer()
         self.assertEqual((code, err), (0, ""))
         self.assertTrue(self.record().revise.answered)
+
+    def test_submit_shows_an_open_request_and_changes_nothing_unless_it_is_named(self):
+        claim = self.start_submitted()
+        reason = "Rename the field.\n\nKeep the old spelling as an alias."
+        self.assertEqual(self.revise(reason)[0], 0)
+        request = self.record().revise.id
+        self.work("unrelated.py")
+        command = f"workq submit {claim.task} --attempt {claim.attempt} --answers {request}"
+        for options in ((), ("--answers", "rv-00000000"), ("--answers", "")):
+            with self.subTest(options):
+                err = self.assert_refused(reason, *options)
+                self.assertIn(f"PR 12 has an open change request, {request}", err)
+                self.assertIn(command, err)
+                self.assertIn("nothing was changed", err)
+                self.assertFalse(self.record().revise.answered)
+
+        code, out, err = self.submit("", "--answers", request)
+        self.assertEqual((code, err), (0, ""))
+        self.assertTrue(self.record().revise.answered)
+
+        code, out, err = self.submit("", "--answers", request)
+        self.assertEqual(code, 0)
+        self.assertIn("already submitted", err)
+
+    def test_answering_a_request_that_was_never_made_is_refused(self):
+        claim = self.start()
+        self.assert_refused("has no change request 'rv-00000000'", "--answers", "rv-00000000")
+        self.write(claim, state="submitted", pr=12)
+        self.add_pull()
+        self.assert_refused("has no change request 'rv-00000000'", "--answers", "rv-00000000")
+
+    def test_watch_names_the_request_to_answer(self):
+        self.start_submitted()
+        self.assertEqual(self.revise("Fix it.")[0], 0)
+        self.assertIn(f"request {self.record().revise.id}): Fix it.",
+                      self.workq("watch", "--worker", "bob", "--once")[1])
 
     def test_revise_refuses_when_no_claim_record_names_the_pull_request(self):
         self.add_pull(number=99, branch="workq/wq-0000000a/at-0000000a")
@@ -327,7 +367,7 @@ class RevisingTest(test_submitting.SubmittingTest):
             self.queue.revise(12, "Second change during push.")
 
         with mock.patch.object(submitting._Checkout, "push", push_and_request):
-            code, out, err = self.submit("Addressed the first change.\n")
+            code, out, err = self.answer()
         self.assertEqual(code, 0)
         self.assertIn("still pending", err)
         record = self.record()
@@ -347,7 +387,8 @@ class RevisingTest(test_submitting.SubmittingTest):
 
         with mock.patch("sys.stdin", NoRead()):
             code, out, err = self.workq("submit", self.claim.task, "--attempt",
-                                        self.claim.attempt)
+                                        self.claim.attempt, "--answers",
+                                        self.record().revise.id)
         self.assertEqual((code, err), (0, ""))
         self.assertTrue(self.record().revise.answered)
 
@@ -362,7 +403,7 @@ class RevisingTest(test_submitting.SubmittingTest):
         loaded = self.queue.load().claims[claim.task]
         self.assertEqual(loaded.revise.unknown, {"future": {"kept": [1, 2]}})
         self.work("after.py")
-        self.assertEqual(self.submit("")[0], 0)
+        self.assertEqual(self.answer()[0], 0)
         saved = json.loads(git(self.remote, "show", f"work-queue:{path}"))
         self.assertEqual(saved["revise"]["future"], {"kept": [1, 2]})
         self.assertTrue(saved["revise"]["answered"])
