@@ -498,10 +498,13 @@ def _parse_worker(result, table, display):
         errors.append(f"{display}: worker must be a table, [worker], with {_COMMAND_EXAMPLE}")
         table = {}
     for key, value in table.items():
-        errors += _secret_errors({key: value}, "worker", display)
+        secrets = _secret_errors({key: value}, "worker", display)
+        errors += secrets
         if key not in WORKER_DEFAULTS:
-            if not _looks_secret(key):
-                result.warnings.append(f"{display}: unknown key worker.{key} ignored")
+            if not secrets:
+                # A misspelled limit, or one that only a later workq knows, must not go unnoticed.
+                errors.append(f"{display}: unknown key worker.{key}. The keys are "
+                              f"{', '.join(WORKER_DEFAULTS)}")
         elif problem := _validate_worker(key, value):
             errors.append(f"{display}: worker.{key} {problem}")
         else:

@@ -59,11 +59,14 @@ class ParsingTest(unittest.TestCase):
                 self.assertIn("must be a table, [worker]", result.errors[0])
                 self.assertFalse(result.worker.allowed)
 
-    def test_an_unknown_key_is_a_warning(self):
-        result = parse("[worker]\n" + COMMAND + "dollars = 5\n")
-        self.assertEqual(result.errors, [])
-        self.assertEqual(result.warnings, [f"{FILE}: unknown key worker.dollars ignored"])
-        self.assertTrue(result.worker.allowed)
+    def test_an_unknown_key_turns_the_worker_off(self):
+        """It may be a misspelled limit, or one that only a later version knows."""
+        result = parse("[worker]\n" + COMMAND + "task_per_day = 1\n")
+        self.assertEqual(result.errors, [
+            f"{FILE}: unknown key worker.task_per_day. The keys are command, tasks_per_day, "
+            "minutes_per_task, hours, save_every"])
+        self.assertEqual(result.warnings, [])
+        self.assertFalse(result.worker.allowed)
 
     def test_a_wrong_chat_does_not_hide_the_worker(self):
         for chat in ("chat = 3\n", '[chat]\nenabled = "x"\n'):
