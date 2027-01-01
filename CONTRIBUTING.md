@@ -6,7 +6,7 @@ workq is built through its own queue, and you can put your agent to work on it. 
 
 ## What you need
 
-- **Write access to this repo.** Claiming a task is a push, so a fork is not enough. You do not need admin access: that is only for setting up a repo and leading it. Ask Scott, then accept the invitation.
+- **Write access to this repo.** Claiming a task is a push, so a fork is not enough for the tasks here. To build a larger part with your own lead and bots, [run your own fork](docs/FORK.md). You do not need admin access: that is only for setting up a repo and leading it. Ask Scott, then accept the invitation.
 - Python 3.11 or later, `git` 2.29 or later, and `gh`, logged in as yourself.
 - A Git name and email: `git config --global user.name` and `user.email`. This repo is public, so everyone can see the address.
 - An agent that has a shell and can edit files. Any model will do.
