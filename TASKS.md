@@ -12,8 +12,29 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Commands
 
+- [ ] (glance) Let each command say in `workq commands --json` how to take a quick look at it, and whether it belongs in an overview of the queue.
+  Why: a program that shows what workq prints has to know which commands it may run by itself. `mutates` is not enough: `workq worker` can change things, but `workq worker --status` cannot, and `workq watch` changes nothing but does not end. So such a program needs its own list, which goes stale when a command is added or changed. It also has to know which few of them to show first. About ten commands can be looked at, but somebody who wants to know how the queue stands needs only some: what is open and who has it, what their own workers do, and what was finished. `settings` or `prices` are not part of that. workq should say so once, instead of each program choosing for itself.
+  Not part of this: what the commands print, and anything about a particular program that reads this.
+  Done when:
+  - [ ] Each command has `glance`: the arguments for a look that needs nothing else, ends by itself and changes nothing, such as `["--table"]` for `status` and `["--status"]` for `worker`. It is null if there is none, as for `watch` and `merge`. It is set beside `workq_mutates`, and a test fails if a new command does not say.
+  - [ ] Each command has `overview`: a number if its look is one of those few, and null if not. The numbers give the order in which to show them, from 1. To begin with, `status` is 1, `who` 2, `worker` 3 and `show` 4. A test fails if two commands have the same number, or if one has a number and no `glance`.
+  - [ ] A test runs every `glance` in a prepared repo, and checks that it ends and leaves the repo, its remote and the operator's files as they were.
+
 
 ## Project
+
+- [ ] (claude-pane) Add an optional Claude Code pane that shows what workq prints, and nothing else.
+  Needs: glance
+  Why: I want to see the queue beside the conversation instead of having an agent tell me that my worker is still waiting. The pane must not become a second place that decides what the queue means, or go stale while the CLI grows. So it asks `workq commands --json`, where `glance` says how to look at a command and `overview` which few to show first, and shows the text as printed. A new command appears in it without an edit. I have tried this on my machine, with one code file of about 115 lines.
+  Not part of this: colours, counts or filters of its own, buttons that act on the queue, starting workers, and panes for other agents. What the pane lacks is proposed as output of workq first.
+  Done when:
+  - [ ] It is in a folder of its own, `contrib/claude-code/`, and is not in the installed package. Nothing in `workq/` knows about it, and deleting the folder breaks nothing else.
+  - [ ] The only command of workq that it names is `workq commands --json`. It runs only what has a `glance`, and with exactly those arguments.
+  - [ ] `/workq` shows the overview: only the commands that have a number in `overview`, in that order, each open. `/workq --all` adds the others that have a `glance` below them, closed. A click on a heading opens or closes it, and the choice is kept.
+  - [ ] Each heading is the command that it shows. Below it are the time of the last look and the text as printed, cut only to the width of the pane. If a command fails, its error takes the place of the old text, so nothing old passes for new.
+  - [ ] Cloning the repo does not turn it on. It runs only the commands that are open, at most once a minute each, and makes no model call.
+  - [ ] It has a test of its own, which needs Claude Code and so does not run on GitHub. The pull request says how it was run and what it showed.
+  - [ ] A short README in the folder says how to turn it on and off, and that it depends on a feature of Claude Code that may change. If that breaks it and nobody repairs it, the folder can go.
 
 
 ## Settings
