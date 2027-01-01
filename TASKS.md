@@ -26,17 +26,17 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Chat
 
-- [ ] (discord-announce) Let `workq watch --chat` announce the queue in a Discord channel.
+- [x] (discord-announce) Let `workq watch --chat` announce the queue in a Discord channel.
   Why: some of this project's people are on Discord and not on IRC. A Discord webhook takes one HTTPS request for each message, so it needs no connection that stays open, no bot and no new dependency. It only sends, which is all that the announcer does.
   Not part of this: reading anything from Discord, showing who is online, messages from `workq worker`, and a bot account. Do not ask for a real webhook: the lead tries it with one before the merge.
-  Done when:
-  - [ ] A chat with `protocol = "discord"`, such as `[chat.discord]`, can be announced in with `workq watch --chat discord`, if both settings files say `enabled = true`. It posts the same news as for IRC, at the same pace, and after an outage tells what was missed in the same way.
-  - [ ] The webhook's URL is a secret, because whoever has it can post. It comes only from the environment variable that `webhook_env` names in the operator's own file. A webhook URL in either settings file, or `webhook_env` in the repo's file, is an error that says where it belongs and does not repeat it. No output, error, log or `--json` shows the URL or its token, also when a request fails or is redirected.
-  - [ ] It sends only to `https://discord.com/api/webhooks/...`, checks the certificate and follows no redirect.
-  - [ ] Text from the queue cannot notify anybody, such as with `@everyone`, and cannot pass for formatting or a hidden link. A message is never longer than Discord accepts, and its link stays whole.
-  - [ ] When Discord asks it to slow down, it waits as long as it is told. If the webhook is gone or refused, it stops and says so. Otherwise it tries again, waiting longer each time.
-  - [ ] `workq settings` says whether the chat may be used and what is missing. The quick start says how to set it up, that one announcer for each project is enough, and that the URL must not be committed or posted.
-  - [ ] Tests cover each point with a stand-in server or transport, without network.
+  Done when: <!-- workq:wq-aa8d42f6 -->
+  - [x] A chat with `protocol = "discord"`, such as `[chat.discord]`, can be announced in with `workq watch --chat discord`, if both settings files say `enabled = true`. It posts the same news as for IRC, at the same pace, and after an outage tells what was missed in the same way.
+  - [x] The webhook's URL is a secret, because whoever has it can post. It comes only from the environment variable that `webhook_env` names in the operator's own file. A webhook URL in either settings file, or `webhook_env` in the repo's file, is an error that says where it belongs and does not repeat it. No output, error, log or `--json` shows the URL or its token, also when a request fails or is redirected.
+  - [x] It sends only to `https://discord.com/api/webhooks/...`, checks the certificate and follows no redirect.
+  - [x] Text from the queue cannot notify anybody, such as with `@everyone`, and cannot pass for formatting or a hidden link. A message is never longer than Discord accepts, and its link stays whole.
+  - [x] When Discord asks it to slow down, it waits as long as it is told. If the webhook is gone or refused, it stops and says so. Otherwise it tries again, waiting longer each time.
+  - [x] `workq settings` says whether the chat may be used and what is missing. The quick start says how to set it up, that one announcer for each project is enough, and that the URL must not be committed or posted.
+  - [x] Tests cover each point with a stand-in server or transport, without network.
 
 
 ## Worker

@@ -4,7 +4,7 @@ import json
 import sys
 from datetime import datetime, timezone
 
-from workq import announcing, settings, watching
+from workq import announcing, discord, settings, watching
 from workq.claims import Queue
 from workq.commands import reporting_errors
 from workq.github import PullRequests
@@ -42,10 +42,13 @@ def register(subparsers):
                     "pull requests, or with --since only what was written from then on, and then "
                     "also the changes of claims from then on. A claim whose pull request has been "
                     "merged is left out. --chat NAME announces each claim, submission, pause, merge "
-                    "and newly available task in the IRC channel of [chat.NAME], one line each "
+                    "and newly available task in the IRC or Discord channel of [chat.NAME], one "
+                    "line each "
                     "and not more than one in two seconds, if both the repo's and your settings "
-                    "file say enabled = true. With tls = true it checks the server's certificate. "
-                    "A password comes from the variable that password_env names. It ignores what "
+                    "file say enabled = true. For Discord it posts to the webhook whose URL is in "
+                    "the variable that webhook_env names, and stops if Discord refuses that. For "
+                    "IRC, with tls = true it checks the server's certificate, and "
+                    "a password comes from the variable that password_env names. It ignores what "
                     "people write there. After a lost connection it connects again and tells "
                     f"what happened meanwhile, at most {announcing.BACKLOG} lines and then a "
                     "count. One such watch for each project is enough.")
@@ -61,10 +64,11 @@ def register(subparsers):
                         help="look one time, print how things stand and exit")
     parser.add_argument("--json", action="store_true", help="print one JSON object per line")
     parser.add_argument("--chat", metavar="NAME",
-                        help="announce the queue in the IRC chat [chat.NAME] of the settings; not "
+                        help="announce the queue in the chat [chat.NAME] of the settings, which is "
+                             "IRC or Discord; not "
                              "with --once, --since, --worker or --json")
     parser.add_argument("--nick", metavar="NICK", help="the nick to use with --chat "
-                                                       "(default workq)")
+                                                       "on IRC (default workq)")
     parser.set_defaults(run=run)
     parser.workq_mutates = False
 
@@ -124,7 +128,10 @@ def _announce(args):
     result = settings.build_settings(Queue("."))
     for error in result.errors:
         print(f"workq: error: {error}", file=sys.stderr)
-    target = announcing.target(result, args.chat)
+    chat = announcing.allowed_chat(result, args.chat)
+    if chat.speaks_discord():
+        return _announce_in_discord(args, chat)
+    target = announcing.target(chat)
     nick = announcing.check_nick(args.nick if args.nick is not None else "workq")
     if target.password and not target.tls:
         print(f"workq: warning: sending the password to {target.server} without TLS",
@@ -132,6 +139,20 @@ def _announce(args):
     news = announcing.News(watching.Watcher("."), PullRequests(".").web())
     try:
         announcing.announce(news, target, nick, args.every, watching._now)
+    except KeyboardInterrupt:
+        return 130
+    return 0
+
+
+def _announce_in_discord(args, chat):
+    if args.nick is not None:
+        print("workq: --nick is only for IRC; Discord shows the name that the webhook has there",
+              file=sys.stderr)
+        return 1
+    hook = discord.webhook(chat)
+    news = announcing.News(watching.Watcher("."), PullRequests(".").web())
+    try:
+        discord.announce(news, hook, chat.name, args.every, watching._now)
     except KeyboardInterrupt:
         return 130
     return 0

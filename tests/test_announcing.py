@@ -209,16 +209,20 @@ def settings(**changes):
     return Settings("main", chats=[Entry("main", values, {}, True, yes, [], "repo", "own", own)])
 
 
+def irc_target(given, name, env):
+    return announcing.target(announcing.allowed_chat(given, name), env)
+
+
 class TargetTest(unittest.TestCase):
     def test_both_yeses_and_the_password_variable(self):
-        target = announcing.target(settings(password_env="PW"), "main", {"PW": "hunter2"})
+        target = irc_target(settings(password_env="PW"), "main", {"PW": "hunter2"})
         self.assertEqual(target, announcing.Target("irc.example.org", 6697, True, "#q", "hunter2"))
 
     def test_a_channel_name_may_have_64_characters_and_no_more(self):
         longest = "#" + "c" * 63
-        self.assertEqual(announcing.target(settings(channel=longest), "main", {}).channel, longest)
+        self.assertEqual(irc_target(settings(channel=longest), "main", {}).channel, longest)
         with self.assertRaisesRegex(announcing.Refused, "not a name that IRC allows"):
-            announcing.target(settings(channel=longest + "c"), "main", {})
+            irc_target(settings(channel=longest + "c"), "main", {})
 
     def test_what_cannot_be_used_says_why(self):
         cases = (
@@ -236,7 +240,7 @@ class TargetTest(unittest.TestCase):
         for given, name, env, message in cases:
             with self.subTest(message=message):
                 with self.assertRaisesRegex(announcing.Refused, message):
-                    announcing.target(given, name, env)
+                    irc_target(given, name, env)
 
 
 class NewsTest(test_watching.WatchTest):
