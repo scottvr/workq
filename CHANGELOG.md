@@ -8,20 +8,21 @@ What is not released yet is in [changelog/](changelog/), one small file for each
 
 ## 0.5.8
 
-Released on 2027-01-01. The dashboard for Claude Code now comes with workq and shows the same facts in several layouts, and leads can merge, deliver and release without watching the checks.
+Released on 2027-01-01. The dashboard for Claude Code now comes with workq and shows the same facts in several layouts, and leads can merge and deliver without watching the checks.
 
 **What you have to do:**
 
-- **If you have the dashboard for Claude Code:** update workq and run `workq dashboard install`. It replaces `workq-pane@workq-contrib`, whose folder is gone. Then start Claude Code again. Which views you had switched between designed and plain is forgotten.
-- **If you have the dashboard for Claude Code:** run `workq dashboard install` after updating workq, and start Claude Code again.
+- **If you contribute to workq itself:** run `git pull` in your clone and start a new agent session.
+- **If you use workq in your own repo:** update workq with `uv tool install --reinstall git+https://github.com/scottvr/workq`, or in its virtual environment with `pip install --force-reinstall git+https://github.com/scottvr/workq`. The documents that you copied have not changed.
+- **If you run `workq worker`:** stop it with Ctrl-C and start it again after you have updated.
+- **If you have the dashboard for Claude Code:** update workq first, then run `workq dashboard install` and start Claude Code again. This replaces `workq-pane@workq-contrib`, whose folder is gone. The layouts that you had chosen are forgotten.
 
 **What is new:**
 
-- **Waiting for checks:** `workq merge PR --commit SHA --wait` waits until every check is done and then merges as without it, and `workq publish FILE --wait` merges its own pull request in the same way. Both say what they wait for, stop at once if a check fails, the head changes or the branch conflicts, and give up after 60 minutes, or as many as `--timeout MINUTES` says.
 - **The dashboard comes with workq:** the dashboard for Claude Code is now in every installed workq, and not only in a clone. `workq dashboard install` installs it or brings it up to date, `workq dashboard` shows how it stands, and `workq dashboard remove` takes it out. It runs the workq that installed it, so that does not have to be on your path.
 - **More ways to see a look:** the switch in the dashboard now offers each layout that fits the look on screen, out of board, cards, bars, checklist and table, and plain. Click a name to choose it. Your choice is kept for each look.
-- **Sprint delivery:** Leads can preview a closed sprint's delivery with `workq sprint deliver`.
-  Add `--yes` to wait for checks, merge, verify the tested files and sync the next open sprint.
+- **Waiting for checks:** `workq merge PR --commit SHA --wait` waits until every check is done and then merges as without it, and `workq publish FILE --wait` merges its own pull request in the same way. Both say what they wait for, stop at once if a check fails, the head changes or the branch conflicts, and give up after 60 minutes, or as many as `--timeout MINUTES` says.
+- **Delivering a sprint:** `workq sprint deliver` shows what delivering a closed sprint would merge, and changes nothing. With `--yes` it waits for the checks, merges, verifies that the default branch has exactly the tested files, and brings it back into the next open sprint. Only leads can run it.
 
 Claim format: unchanged.
 
