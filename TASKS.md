@@ -48,9 +48,9 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [ ] A request that arrives between looking and submitting stays open, and an older ID does not answer a newer request.
   - [ ] `docs/BOOTSTRAP.md` and the message itself say what to type. Tests cover each point.
 
-- [ ] (chat-client) Say which chat client to use, and how to start it.
+- [x] (chat-client) Say which chat client to use, and how to start it.
   Why: the settings say whether an agent may chat, but not with what, so they mean little to an agent that cannot talk IRC. The maintainer wants [irc-stdio](https://github.com/jmasseo/irc-stdio) named as our client. Not part of this: shipping it with workq or copying its code, and connecting from workq.
-  Done when:
+  Done when: <!-- workq:wq-21004c20 -->
   - [x] When chat is allowed for an IRC entry, `workq settings` also prints the irc-stdio command for it, with the server, port, TLS and channel filled in and quoted safely for a shell. It prints no password, and says which variable has it if `password_env` is set. When chat is not allowed, it prints no command.
   - [x] The Chat section of `CONTRIBUTING.md` and the settings part of `docs/quickstart/README.md` name irc-stdio as the client we use, and say how to get it at a fixed commit that you have read, and how to start it. They say that another client works too, and that chat stays optional.
   - [x] No document names our server's address, and none suggests `--insecure`.
