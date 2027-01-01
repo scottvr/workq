@@ -409,7 +409,7 @@ thing = 1
 enabled = true
 server = "irc.example.invalid"
 channel = "#workq"
-[worker]
+[budget]
 max_tokens = 5000
 daily_token_limit = 9
 token_limit = 10
@@ -417,10 +417,10 @@ token_limit = 10
         self.operator_settings("[chat.main]\nenabled = true\n")
         code, data, err = self.data()
         self.assertEqual(code, 0)
-        self.assertIn("unknown section [worker]", err)
+        self.assertIn("unknown section [budget]", err)
         self.assertEqual(data["errors"], [])
         self.assertTrue(data["chat"]["main"]["allowed"])
-        self.assertIn("unknown section [worker]", "\n".join(data["warnings"]))
+        self.assertIn("unknown section [budget]", "\n".join(data["warnings"]))
 
     def test_secret_words_are_still_refused(self):
         self.operator_settings("[chat.main]\nenabled = true\n")

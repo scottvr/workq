@@ -57,6 +57,7 @@ def run(args):
         print(json.dumps({**result.to_data(), "lead": lead}, indent=2, ensure_ascii=False))
     else:
         _render(result)
+        _render_worker(result)
         if lead is not None:
             _render_lead(lead)
     for warning in result.warnings:
@@ -112,6 +113,24 @@ def _render(result):
             _render_command(chat)
 
 
+def _render_worker(result):
+    print()
+    worker = result.worker
+    if worker is None:
+        print(f"workq may run an agent for you: no (there is no [worker] in {result.operator_path})")
+        return
+    for key, value in worker.values.items():
+        source = worker.operator_file if worker.sources[key] == "operator" else "default"
+        print(f"worker.{key} = {_value(value)}  (from {source})")
+    if worker.allowed:
+        answer = "yes"
+    elif worker.errors:
+        answer = f"no (error in {worker.operator_file})"
+    else:
+        answer = f"no (missing: command (set it in {worker.operator_file}))"
+    print(f"workq may run an agent for you: {answer}")
+
+
 def _render_command(chat):
     if unprintable := chat.unprintable():
         print(f"  no command to show: {' and '.join(unprintable)} must not hold line breaks or "
@@ -152,6 +171,6 @@ def _answer(chat, files):
 def _value(value):
     if type(value) is bool:
         return "true" if value else "false"
-    if isinstance(value, str):
+    if isinstance(value, (str, tuple)):
         return json.dumps(value, ensure_ascii=False)
     return str(value)
