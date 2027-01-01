@@ -5,7 +5,6 @@ import sys
 from workq.claims import Queue
 from workq.commands import reporting_errors
 from workq.commands.status import length
-from workq.commands.who import DONE
 from workq.github import PullRequests
 from workq.overview import read_overview
 from workq.table import cut_text, display_width
@@ -15,6 +14,13 @@ from workq.visibility import say, to_json, visible
 WIDTH = 80
 # How many lines of items each part gets, so that the whole fits in 24 lines.
 _WAITING, _WORKING, _EVENTS = 6, 5, 4
+# Like `workq who`, but with the number of a pull request first, so that a cut does not take it.
+_DONE = {"claimed": "claimed {task}", "submitted": "submitted PR {pr}: {task}",
+         "answered": "answered the changes requested to PR {pr}: {task}",
+         "paused": "paused {task}", "released": "released {task}",
+         "changes-requested": "requested changes to PR {pr}: {task}",
+         "handed-over": "handed over PR {pr}: {task}", "rejected": "rejected PR {pr}: {task}",
+         "changed": "changed {task}"}
 _COUNTS = ("finished", "claimed", "awaiting review", "available", "waiting", "paused", "blocked")
 
 
@@ -73,6 +79,7 @@ def format_overview(found, width=WIDTH):
         state = f"changes requested to PR {item.pr}" if item.state != "working" else item.state
         time = "" if item.since is None else f" for {length(found.checked_at - item.since)}"
         late = ", claim expired" if item.expired else ""
+        late += ", on offer" if item.on_offer_since else ""
         lines.append(f"  {item.worker}: {state}{time}{late}: {shorten(item.text)}")
     if rest:
         lines.append(_more(rest, "workq who"))
@@ -125,10 +132,13 @@ def _more(rest, command):
 
 
 def _event(event):
+    name = shorten(event.text) if event.text else event.task
     if event.event == "merged":
+        if event.text:
+            return f"PR {event.pr} was merged: {name}"
         return f"PR {event.pr} was merged ({event.message})"
-    done = DONE.get(event.event, "{message}").format(task=event.task, pr=event.pr,
-                                                    message=event.message)
+    known = event.task and event.event in _DONE
+    done = _DONE[event.event].format(task=name, pr=event.pr) if known else event.message
     return f"{event.worker} {done}" if event.worker else done
 
 

@@ -2,6 +2,7 @@
 import json
 import sys
 import unittest
+from datetime import datetime, timezone
 
 from tests import test_choosing
 from tests.repos import link_program
@@ -102,6 +103,31 @@ class OverviewTest(test_choosing.ChoosingTest):
         self.assertEqual(data["events"][-1]["worker"], "ann")
         self.assertEqual((data["missing"], data["github_error"]), ([], None))
         self.assertIn(three.task, out + json.dumps(data))
+
+    def test_lines_name_tasks_by_their_text_and_say_what_is_on_offer(self):
+        one = self.submitted("One.", "ann", 7)
+        two = self.submitted("Two.", "bob", 8)
+        self.queue.revise(8, "Shorten it.", now=datetime(2020, 1, 1, tzinfo=timezone.utc))
+        self.push("trunk", ".workq/settings.toml", "[takeover]\ntakeover_after = 24\n")
+        self.github((7, one.branch, "MERGED", []), (8, two.branch, "OPEN", []),
+                    (9, "ci/all-tests", "MERGED", []))
+        state = json.loads((self.bin / "gh.json").read_text())
+        for pull in state["pulls"]:
+            if pull["state"] == "MERGED":
+                pull["mergedAt"] = datetime.now(timezone.utc).isoformat()
+        (self.bin / "gh.json").write_text(json.dumps(state))
+        out = self.overview()
+        self.assertIn("bob: changes requested to PR 8", out)
+        self.assertRegex(out, r"for [^:]+, on offer: Two\.")
+        self.assertIn("PR 7 was merged: One.", out)
+        self.assertIn("PR 9 was merged (ci/all-tests)", out)
+        data = json.loads(self.overview("--json"))
+        self.assertEqual(data["working"][0]["on_offer_since"][:4], "2020")
+        claimed = [event for event in data["events"] if event["event"] == "claimed"]
+        self.assertEqual({(event["task"], event["text"]) for event in claimed},
+                         {(one.task, "One."), (two.task, "Two.")})
+        self.github()
+        self.assertIn("bob submitted PR 8: Two.", self.overview())
 
     def test_long_parts_are_cut_and_say_how_many_more(self):
         texts = [f"Task number {n}, with a description that goes on well past what one line "

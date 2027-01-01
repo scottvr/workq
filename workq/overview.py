@@ -47,12 +47,15 @@ class Working:
     since: datetime | None
     expired: bool = False
     pr: int | None = None
+    on_offer_since: datetime | None = None  # when another worker could first take it over
 
     def to_data(self, now):
         minutes = None if self.since is None else int((now - self.since).total_seconds() // 60)
         return {"worker": self.worker, "task": self.task, "text": self.text, "state": self.state,
                 "since": self.since and self.since.strftime(TIME_FORMAT), "minutes": minutes,
-                "expired": self.expired, "pr": self.pr}
+                "expired": self.expired, "pr": self.pr,
+                "on_offer_since": self.on_offer_since
+                and self.on_offer_since.strftime(TIME_FORMAT)}
 
 
 @dataclass
@@ -63,10 +66,12 @@ class Happened:
     pr: int | None = None
     worker: str | None = None  # None if the worker in the record cannot have done it
     message: str | None = None
+    text: str | None = None  # of the task, if it is known
 
     def to_data(self):
         return {"at": self.at.strftime(TIME_FORMAT), "event": self.event, "task": self.task,
-                "pr": self.pr, "worker": self.worker, "message": self.message}
+                "pr": self.pr, "worker": self.worker, "message": self.message,
+                "text": self.text}
 
 
 @dataclass
@@ -133,7 +138,7 @@ def read_overview(queue, pulls, repo=".", now=None):
             since = claim.revise.requested_at if asked else history.claimed.get(claim.attempt)
             found.working.append(Working(
                 claim.worker, task, claim.text, "changes requested" if asked else "working",
-                since, not asked and claim.expired(now), claim.pr))
+                since, not asked and claim.expired(now), claim.pr, entry.on_offer_since))
         elif claim.state == "submitted":
             found.waiting.append(_review(claim, checks, results))
         elif claim.state == "paused":
@@ -155,7 +160,8 @@ def read_overview(queue, pulls, repo=".", now=None):
     found.waiting += [Waiting("advice", line, None) for line in sprints.advice]
 
     recent = history.events + [Happened(pull.merged_at, "merged", pr=pull.number,
-                                        message=pull.branch)
+                                        message=pull.branch,
+                                        text=_task_text(snapshot, pull.branch))
                                for pull in results if pull.state == "merged" and pull.merged_at]
     # Turned around first, so that of two in the same second the later one comes first.
     found.events = sorted((event for event in reversed(recent) if event.at >= now - RECENT),
@@ -185,8 +191,15 @@ def _history(changes):
             claimed[claim.attempt] = change.time
         if kind != "renewed":
             events.append(Happened(change.time, kind, claim.task, claim.pr,
-                                   claim.worker if own else None, change.subject))
+                                   claim.worker if own else None, change.subject, claim.text))
     return _History(claimed, events)
+
+
+def _task_text(snapshot, branch):
+    """Return the text of the task that `branch` is an attempt at, or None."""
+    parts = branch.split("/")
+    claim = snapshot.claims.get(parts[1]) if len(parts) == 3 and parts[0] == "workq" else None
+    return claim and claim.text
 
 
 def _checks(checks, number):
