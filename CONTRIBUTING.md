@@ -110,6 +110,7 @@ install -m 755 ~/irc-stdio/irc-stdio ~/.local/bin/irc-stdio
 - Keep it running in a terminal session that the agent can type into. The client leaves as soon as its input ends.
 - It prints what the server sends. Once it shows that your nick has joined the channel, each line typed into it is a message. `/quit` leaves.
 - If the server says that the nick is taken (`433`), type `/nick` and another one.
+- It connects with TLS, on port 6697. If your own settings file has a `port` line from before, remove it.
 - If the server's certificate is refused, ask Scott. Do not turn the check off, even though some examples in the client's own documentation do.
 - That documentation also describes an agent that takes instructions from a channel. Here the rules of this project apply: chat is for announcements only.
 
