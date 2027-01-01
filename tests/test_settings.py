@@ -76,7 +76,8 @@ class SettingsTest(test_choosing.ChoosingTest):
         self.assertEqual(data["sources"], {f"chat.main.{key}": "default" for key in DEFAULTS})
         self.assertEqual(data["chat"], {"main": {
             "allowed": False, "repo_yes": False, "operator_yes": False, "wrong": [],
-            "missing_yes": ["repo", "operator"], "missing_settings": []}})
+            "missing_yes": ["repo", "operator"], "missing_settings": [],
+            "command": None}})
         code, out, err = self.settings()
         self.assertEqual((code, err), (0, ""))
         self.assert_missing_yes(out, "project's", "operator's")
@@ -134,7 +135,8 @@ port = 7001
         self.assertEqual(data["operator"]["path"], str(path))
         self.assertEqual(data["chat"]["main"], {
             "allowed": True, "repo_yes": True, "operator_yes": True, "wrong": [],
-            "missing_yes": [], "missing_settings": []})
+            "missing_yes": [], "missing_settings": [],
+            "command": "irc-stdio --host=operator.example.invalid --port=7001 '--channel=#workq'"})
         code, out, err = self.settings()
         self.assertEqual((code, err), (0, ""))
         self.assertIn("agents started here may use chat.main: yes", out)
