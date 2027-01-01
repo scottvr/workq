@@ -31,14 +31,14 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Checks
 
-- [ ] (windows-split) Run the tests on Windows in four jobs side by side.
+- [x] (windows-split) Run the tests on Windows in four jobs side by side.
   Why: the Windows job takes about 13 minutes and the Linux ones about 1, so every pull request waits for it. Measured on GitHub's runners on 2027-01-01: starting Git takes about 19 ms on Windows and 0.8 ms on Linux, and about 110 starts a second is the most one Windows runner does. More processes on one runner or another drive do not help, and real-time virus scanning is off already. More runners should.
   Not part of this: making single tests faster, and the Linux jobs. Pushing a change to a workflow needs a login with the `workflow` scope, which `gh auth status` shows.
-  Done when:
-  - [ ] `python3 -m tests.parallel` can run one of several parts of the tests, such as the second of four. Every test is in exactly one part, which part does not depend on the machine, and the parts take about equally long on Windows.
-  - [ ] Each part fails unless all its tests run and pass. Tests check that the parts together are all tests, with none twice, and that a part that does not exist is refused.
-  - [ ] Every pull request that ran the Windows job now runs the four, each with a name that starts with `Python 3.x on Windows`. One that fails does not cancel the others.
-  - [ ] The pull request's own checks are green, and its description says how long each of the four took. `AGENTS.md` says how to run one part.
+  Done when: <!-- workq:wq-f66a6225 -->
+  - [x] `python3 -m tests.parallel` can run one of several parts of the tests, such as the second of four. Every test is in exactly one part, which part does not depend on the machine, and the parts take about equally long on Windows.
+  - [x] Each part fails unless all its tests run and pass. Tests check that the parts together are all tests, with none twice, and that a part that does not exist is refused.
+  - [x] Every pull request that ran the Windows job now runs the four, each with a name that starts with `Python 3.x on Windows`. One that fails does not cancel the others.
+  - [x] The pull request's own checks are green, and its description says how long each of the four took. `AGENTS.md` says how to run one part.
 
 ## Watching
 
