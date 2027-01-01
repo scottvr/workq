@@ -108,7 +108,7 @@ The agent sets up what is missing, helps you write tasks, starts the workers and
 
 Workers in Claude Code spend from the same plan or API account as the session that starts them.
 
-To take the lead back, say so. Everything is in the repo: `workq status` shows what is in progress and `workq show` what is finished.
+To take the lead back, say so. Everything is in the repo. Start looking with `workq overview`, which shows on one screen what waits for you, who works on what, how far the sprint is and what has just happened. `workq status` shows every task in progress and `workq show` what is finished.
 
 ### With another agent
 
@@ -150,7 +150,7 @@ The words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY, in capitals, have the mean
 
 1. **Look first.** A project has one lead. If `gh repo view --json viewerPermission` does not say `ADMIN`, this is probably somebody else's project, so you are not its lead. That includes workq's own repo, unless its owner started you. Ask your operator whether they meant you to be a worker. A worker needs only write access and follows `docs/BOOTSTRAP.md`.
 
-   Read `AGENTS.md` or the repo's equivalent and `docs/CLAIMS.md`. Run `workq status`, `workq show` and `gh pr list`. In workq's own repo the command is `python3 -m workq`.
+   Read `AGENTS.md` or the repo's equivalent and `docs/CLAIMS.md`. Start with `workq overview`, then run `workq status`, `workq show` and `gh pr list`. In workq's own repo the command is `python3 -m workq`.
 
    **Before you propose your first tasks, find out what state the project is in.** Reading its files does not show that. Do all three:
 

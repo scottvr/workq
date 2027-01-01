@@ -47,7 +47,7 @@ def register(subparsers):
     parser.set_defaults(run=run)
     parser.workq_mutates = True
     parser.workq_glance = ["--status"]
-    parser.workq_overview = 3
+    parser.workq_overview = 4
 
 
 @reporting_errors

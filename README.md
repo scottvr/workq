@@ -60,6 +60,13 @@ by the `Model:` line of each pull request instead (workers name their model them
 checks it). `--sprint NAME` and `--since YYYY-MM-DD` narrow the summary, and `--table` or `--json`
 changes how it is shown. It does not include costs, because the queue does not record them yet.
 
+## How things stand
+
+Start with `workq overview`. It shows on one screen what waits for a lead, with the command for the
+next step, who works on what and for how long, how far the open sprint is, and what happened in the
+last 24 hours. A long part is cut and says which command lists the rest. `--json` prints the same
+facts, uncut. It changes nothing.
+
 ## Who is here
 
 `workq who` lists everyone who did something in the queue in the last 24 hours, the latest first, with
