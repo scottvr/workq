@@ -15,5 +15,11 @@
   "reason": null,
   "target": "sprint/toward-0.5.6",
   "worker_version": "0.5.5+ebc45f9",
-  "version_attempt": "at-a7775c66"
+  "version_attempt": "at-a7775c66",
+  "revise": {
+    "id": "rv-c334719c",
+    "reason": "Four cases of plain ideas need a change, each with a test: a first line longer than GitHub's 256 characters for a title; the hidden comment is not found when the text has \\r\\n line endings; 1000 or more closed issues stop every new idea; a leading # of a heading stays in the title. Details are in my comment on the PR.",
+    "requested_at": "2027-01-01T10:04:55Z",
+    "answered": false
+  }
 }
