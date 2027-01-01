@@ -1,10 +1,37 @@
 # Changelog
 
-workq follows [Semantic Versioning](https://semver.org). Until 1.0.0, a new middle number, such as 0.3.0, may change commands and file formats, and a new last number, such as 0.2.1, only fixes things. Every entry says whether the claim format changed, and starts with what you have to do after updating, if anything.
+workq follows [Semantic Versioning](https://semver.org). Until 1.0.0, any new version may add things and change commands and file formats. From 0.5.5 on, a new middle number, such as 0.6.0, marks a [milestone on the way to 1.0](workq-v0.md#the-way-to-10), and everything between two milestones gets a new last number. Every entry says whether the claim format changed, and starts with what you have to do after updating, if anything.
 
 ## Unreleased
 
 What is not released yet is in [changelog/](changelog/), one small file for each change. Read those files to see what the next version will bring, and what you will have to do.
+
+## 0.5.5
+
+Released on 2027-01-01. You can see more of what goes on: who is in the queue, which of your workers are up, and the queue on Discord or beside your conversation in Claude Code.
+
+**What you have to do:**
+
+- **If you contribute to workq itself:** run `git pull` in your clone and start a new agent session.
+- **If you use workq in your own repo:** update workq with `uv tool install --reinstall git+https://github.com/scottvr/workq`, or in its virtual environment with `pip install --force-reinstall git+https://github.com/scottvr/workq`.
+- **If you run `workq worker`:** stop it with Ctrl-C and start it again after you have updated. Update every copy of workq on your computer before you add `presence` or `[worker.commands]` to your settings, because earlier versions turn the worker off when they find them.
+
+**What is new:**
+
+- **`workq who` shows who is in the queue:** everyone who did something in the last 24 hours, the latest first, with the worker ID, the GitHub login if it is known, what they did last and when. For a worker that holds a task, it says which one, and whether it is being worked on, waits for review or has changes requested. `--hours N` looks further back.
+- **Which workers are up:** `workq worker --status` lists each worker that is up on your computer, also one that only waits, with its ID, repo and what it does. A worker that was started before you updated is not listed until you start it again. `workq worker --status --json` prints the same facts as JSON.
+- **A command for each worker ID:** `[worker.commands]` in your own settings file gives a worker ID its own agent command, so that you can run a large model and a smaller one side by side. Earlier versions of workq turn the worker off when they find it.
+- **Announcements on Discord:** `workq watch --chat` can announce the queue in a Discord channel through a webhook, for a chat with `protocol = "discord"`. `webhook_env` in your own settings file names the environment variable that holds the webhook's URL. A webhook URL in a settings file is an error. [The quick start](docs/quickstart/README.md#announce-on-discord) says how to set it up.
+- **Your worker in the chat:** with `presence = true` in `[worker]`, `workq worker` sits in the project's IRC channel under its worker ID, away while it waits, and says which task it takes. It is off by default, reads nothing there and costs no tokens. Earlier versions of workq turn the worker off when they find `presence`.
+- **A pane for Claude Code:** an optional plugin in `contrib/claude-code/` shows what workq prints beside the conversation. `/workq` opens it. It is off until you turn it on, as the README in that folder says, and it is not part of the installed package.
+- **Quick looks:** `workq commands --json` says for each command how to take a quick look at it without changing anything (`glance`), and which looks show how the queue stands, in order (`overview`), for programs that show what workq prints.
+- **A guide for your own fork:** [docs/FORK.md](docs/FORK.md) says how to build a larger part for workq in a fork with a queue, lead and bots of its own, and how to offer it to workq.
+- **Chat secrets and the agent:** `workq worker` leaves the variables that `password_env` and `webhook_env` name out of the agent's environment.
+- **Control characters:** `workq watch`, `submit`, `status`, `show`, `claim`, `start` and `review` write out control and invisible characters in text from the queue, such as `\x1b`, instead of sending them to the terminal, and so do other messages that print such text. `--json` output and the records are unchanged.
+- **`workq watch` drops old change requests:** one on a pull request that has been merged or closed is no longer reported. If GitHub cannot be asked, it is reported as before.
+- **Listing the ledger:** `workq ledger` no longer makes an empty ledger file where there is none.
+
+Claim format: unchanged.
 
 ## 0.5.0
 
