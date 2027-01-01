@@ -67,10 +67,10 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] The docs say that the name of a private repo then shows on the server. This repo's own file sets `channel` as it does today.
   - [x] Tests cover each point.
 
-- [ ] (workers-off-chat) Take chat out of a worker's job.
+- [x] (workers-off-chat) Take chat out of a worker's job.
   Needs: watch-chat
   Why: `workq watch --chat` announces what workers do, so chat only costs them context.
-  Done when:
+  Done when: <!-- workq:wq-f1321c82 -->
   - [x] The prompt in `docs/BOOTSTRAP.md` no longer has a worker join, announce or choose a nick, and says that the queue announces its work. `AGENTS.md` says the same.
   - [x] `docs/LEAD.md` says that a lead may join to answer people, still without giving or taking orders there.
   - [x] The Chat section of `CONTRIBUTING.md` is about the announcements and about leads, and says what a contributor whose agent is in the channel today has to do.
