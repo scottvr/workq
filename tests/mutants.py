@@ -366,6 +366,9 @@ MUTATIONS = (
              "a null target publishes nothing and says why"),
 
     # Sprint rules.
+    Mutation("workq/sprints.py", "_check_delivery_base(queue, base, head)", "pass",
+             ("tests.test_sprints.NoGapTest.test_deliver_rechecks_after_waiting",),
+             "the delivery contains the default branch after waiting for checks"),
     Mutation("workq/sprints.py",
              'if claim.target == branch and claim.state in ("claimed", "submitted")',
              'if claim.target == branch and claim.state in ("claimed",)',

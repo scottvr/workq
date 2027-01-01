@@ -256,6 +256,12 @@ class PullRequests:
             raise GitHubError(f"cannot read the output of gh pr view for files: {error!r}") from error
         return tuple(paths)
 
+    def merge_commit(self, number):
+        """Return the merge commit of PR number, if GitHub reports one."""
+        data = self._view(number, "mergeCommit")
+        commit = data.get("mergeCommit")
+        return commit.get("oid") if isinstance(commit, dict) else None
+
     def progress(self, number):
         """Return the state, base, head commit, mergeability and checks of PR `number`, from one
         `gh` call."""
