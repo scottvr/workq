@@ -5,7 +5,7 @@ Eligibility comes from `workq/choosing.py`, so this never disagrees with `workq 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from workq import floors, versioning
+from workq import floors, pins, versioning
 from workq.choosing import describe_lost, survey, without_box
 from workq.claims import TIME_FORMAT, Claim
 from workq.completed import TASKS
@@ -116,7 +116,8 @@ def read_status(queue, pulls, now=None, snapshot=None, *, every_push=False):
         for label in misplaced_needs(task, labels(found.tasks)):
             status.problems.append(f"line {task.line}: its box line has \"Needs: {label}\", which "
                                    "is ignored there; put \"Needs:\" on a line of its own")
-        status.problems += [f"line {line}: {message}" for line, message in floors.misplaced(task)]
+        status.problems += [f"line {line}: {message}" for line, message in floors.misplaced(task)
+                            + pins.unreadable(task) + pins.misplaced(task)]
     # The survey may have reported some of these already, and twin boxes share a record.
     status.problems = list(dict.fromkeys(status.problems))
     running = [entry for entry in status.tasks + status.elsewhere

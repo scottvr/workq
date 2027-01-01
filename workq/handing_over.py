@@ -86,13 +86,15 @@ def _comment(task, reason, worker):
             f"this pull request{held}. It stays open until the next one is open.")
 
 
-def offers(queue, claims, pulls, now):
+def offers(queue, claims, pulls, now, pinned=None):
     """Return the Offers among `claims`, by task ID.
 
     A task is on offer when a request for changes to its open pull request has not been answered for
     the hours in the repo's settings, counted from the request or from the latest commit on the
-    branch, whichever is later.
+    branch, whichever is later. `pinned` maps the ID of a task with a "Takeover:" line to the time
+    before which it is not offered, or to None if it is not offered at all.
     """
+    pinned = pinned or {}
     asked = [claim for claim in claims if claim.state == "submitted"
              and claim.revise is not None and not claim.revise.answered]
     hours = settings.read_takeover(queue) if asked else None
@@ -105,6 +107,10 @@ def offers(queue, claims, pulls, now):
         pushed = times.get(tips.get(claim.attempt))
         start = max(filter(None, [claim.revise.requested_at, pushed]))
         since = start + timedelta(hours=hours)
+        if claim.task in pinned:
+            if pinned[claim.task] is None:
+                continue
+            since = max(since, pinned[claim.task])
         if since <= now and any(number == claim.pr for number, _ in pulls.all_open(claim.task)):
             found[claim.task] = Offer(claim, since, hours)
     return found

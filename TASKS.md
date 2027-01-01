@@ -16,14 +16,14 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Why: since 0.5.5, control and invisible characters are written out in what it prints. The folder on standard output is there for scripts, which then cannot find a folder that has such a character in its name.
   Done when: `cd "$(workq start --worker ID)"` works for such a folder, which a test shows, and the messages on standard error are still written out safely. <!-- workq:wq-9ad3a094 -->
 
-- [ ] (overview) Show on one screen how the project stands, with `workq overview`.
+- [x] (overview) Show on one screen how the project stands, with `workq overview`.
   Why: workq knows what waits for a lead, who works on what, how far the sprint is and what has just happened, but whoever wants to know has to run `status`, `who`, `sprint`, `propose` and `watch --once` and put it together.
   Not part of this: the pane in `contrib/claude-code`, colors, and a view that refreshes itself. New facts that workq does not have yet.
-  Done when:
-  - [ ] `workq overview` prints four short parts, in this order: what waits for a lead, who works on what and for how long, how far the open sprint is, and the latest events, the newest first. What waits for a lead is at least: results to review, with whether their checks have passed, a delivery that waits to be merged, paused tasks, and open proposals. It gives the command for the next step where there is one.
-  - [ ] It fits on a screen of 80 columns and 24 lines when little is going on. A long part is cut, and says how many more there are and which command lists them. An empty part says so in one line.
-  - [ ] It changes nothing and works for anybody who can read the repo. If GitHub cannot be reached, it shows what the queue knows and says what is missing. It reads the queue and GitHub's lists once, and does not run the other commands one after another.
-  - [ ] `--json` prints the same facts, uncut. `workq commands --json` lists it first among the looks that show how the queue stands. The README and `docs/LEAD.md` name it as the place to start looking.
+  Done when: <!-- workq:wq-bc1c9460 -->
+  - [x] `workq overview` prints four short parts, in this order: what waits for a lead, who works on what and for how long, how far the open sprint is, and the latest events, the newest first. What waits for a lead is at least: results to review, with whether their checks have passed, a delivery that waits to be merged, paused tasks, and open proposals. It gives the command for the next step where there is one.
+  - [x] It fits on a screen of 80 columns and 24 lines when little is going on. A long part is cut, and says how many more there are and which command lists them. An empty part says so in one line.
+  - [x] It changes nothing and works for anybody who can read the repo. If GitHub cannot be reached, it shows what the queue knows and says what is missing. It reads the queue and GitHub's lists once, and does not run the other commands one after another.
+  - [x] `--json` prints the same facts, uncut. `workq commands --json` lists it first among the looks that show how the queue stands. The README and `docs/LEAD.md` name it as the place to start looking.
 
 
 ## Project
@@ -72,10 +72,10 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] `workq claim TASK` takes such a task over, as after `workq handover`. Without a name, `workq claim` and `workq worker` choose one only if the operator's own file has `take_over = true` in `[worker]`, which is off by default.
   - [x] `workq status` and `workq watch` say when a task is on offer, and since when. `docs/CLAIMS.md`, `docs/BOOTSTRAP.md` and the quick start describe it, and say that it is a convention and not a wall.
 
-- [ ] (takeover-pin) Let a task say until when nobody else is to take it over.
+- [x] (takeover-pin) Let a task say until when nobody else is to take it over.
   Needs: offer-idle
   Why: some work is best finished by whoever began it, but no such wish should hold up a project for ever.
-  Done when: a line such as `Takeover: not before 2027-01-20` in a task keeps it from being offered until the start of that day, in UTC. A date is required, so that every pin ends. A line that cannot be read is reported by `workq publish` and `workq status`, and keeps the task from being offered until it is repaired. A lead can still hand the task over. `docs/CLAIMS.md` describes the line.
+  Done when: a line such as `Takeover: not before 2027-01-20` in a task keeps it from being offered until the start of that day, in UTC. A date is required, so that every pin ends. A line that cannot be read is reported by `workq publish` and `workq status`, and keeps the task from being offered until it is repaired. A lead can still hand the task over. `docs/CLAIMS.md` describes the line. <!-- workq:wq-206d2901 -->
 
 ## Dashboard
 

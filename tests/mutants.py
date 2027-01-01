@@ -206,11 +206,14 @@ MUTATIONS = (
              ("tests.test_floors.MergeTest."
               "test_an_older_worker_gives_a_warning_and_the_merge_goes_through",),
              'an older worker gives a warning and does not stop a merge'),
-    Mutation("workq/publishing.py", 'in floors.unreadable(task) + floors.misplaced(task)]',
-             'in ()]',
+    Mutation("workq/publishing.py", 'in floors.unreadable(task) + floors.misplaced(task)\n',
+             'in []\n',
              ("tests.test_floors.PublishTest."
               "test_lines_that_do_not_work_are_named_and_a_good_one_is_published",),
              'a line that would not work is not published'),
+    Mutation("workq/handing_over.py", "since = max(since, pinned[claim.task])", "pass",
+             ("tests.test_takeover_pin.PinnedOfferTest.test_it_is_not_offered_before_the_date",),
+             "a pinned task is not offered before its date"),
     # Publishing rules.
     Mutation("workq/templates.py", "if number and (tasklib._NEEDS.match(line) or tasklib._FLOOR.match(line)):",
              "if False:",
