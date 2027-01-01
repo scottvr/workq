@@ -4,7 +4,7 @@ This optional pane shows beside your conversation how the project stands: what w
 
 ```
 [overview] status  who  worker  show  more ›
-up to date
+up to date  [designed] plain
 
 Sprint toward-0.5.7 sprint ›
 ████████████████████░░░░░░░░░░░░░░░░░░░░ 3 of 6 done
@@ -46,6 +46,7 @@ It runs `workq`, which has to be on your path. If you run workq in another way, 
 - `/workq` opens the overview.
 - `/workq LOOK`, such as `/workq prices`, opens that one.
 - Click a name at the top, or one with `›` behind it, to go to another look. `more ›` lists all commands, and those that can be looked at can be clicked.
+- Click `designed` and `plain` to switch the look on screen between its design and a plain table of the same facts. The main looks start designed, the others plain. Your choice is kept for each look, also for later sessions.
 
 Only the look on screen runs, at most once a minute, and only while the pane is on screen. Until new facts are there the last ones stay, and the line under the names says how old they are. After you update workq, type `/workq` again to read its list of commands again.
 
@@ -71,9 +72,10 @@ claude plugin marketplace remove workq-contrib
 - One line for each thing, cut to the width of the pane. Details are dim and on a second line.
 - Show a task by its name and first sentence, not by its ID.
 - Say when there is nothing to show.
+- Every field that a design reads is listed in `tests/fields.ts`. The dashboard's tests check that the list is complete, and `tests/test_dashboard.py`, which GitHub runs, checks that workq still gives each of them. If it fails for your change of a command, keep the field or change the design with it.
 - If a fact is missing, add it to the command's `--json` in workq first. Then everyone has it, not only those who use this dashboard.
 
-A look without a function is drawn as a plain table or list, and one without `data` as the text it prints, so a new command of workq appears without a change here.
+Plain is the same code for every look. A look without a function is always drawn that way, and one without `data` as the text it prints, so a new command of workq appears without a change here.
 
 The tests need Claude Code, so GitHub does not run them. They use neither a model nor your queue. Run them after a change, and look at the result in a narrow and in a wide pane:
 

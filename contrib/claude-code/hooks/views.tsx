@@ -1,5 +1,7 @@
 // How the facts of each look are drawn. A view gets plain data and changes nothing. A look without a
-// view of its own here is drawn by `anything`, so that a new command of workq needs no change.
+// design here is drawn by `anything`, so that a new command of workq needs no change, and so is each
+// other look when the person switches it to plain. Every field that a design reads is in
+// ../tests/fields.ts, and a test of workq fails if workq no longer gives it.
 
 export type Draw = {
   ui: any
@@ -16,6 +18,9 @@ const MARKS: Record<string, [string, string | undefined]> = {
   'awaiting review': ['◆', 'warning'], paused: ['‖', 'inactive'], blocked: ['✕', 'error'],
   finished: ['✔', 'success'],
 }
+
+/** The most rows that a long list shows. */
+const MOST = 40
 
 const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g
 
@@ -83,11 +88,10 @@ function part(draw: Draw, name: string, count: number | null, rows: any[], empty
 /** What happened, as in `submitted PR 7: (parser) Read dates`. */
 function happened(event: any) {
   const name = title(event.text ?? event.task)
-  if (event.event === 'changed' || !event.event || !name) {
-    return [line(event.event) === 'changed' ? '' : line(event.event).replace(/-/g, ' '),
-      event.pr && `PR ${event.pr}`, title(event.message)].filter(Boolean).join(' ')
-  }
-  return `${line(event.event).replace(/-/g, ' ')} ${event.pr ? `PR ${event.pr}: ` : ''}${name}`
+  const what = line(event.event).replace(/-/g, ' ')
+  if (!what || what === 'changed') return title(event.message)
+  return [what, event.pr && `PR ${event.pr}${name ? ':' : ''}`, name || (!event.pr && title(event.message))]
+    .filter(Boolean).join(' ')
 }
 
 /** A bar of `done` out of `all`, with the figure beside it, so that it is not told by color alone. */
@@ -108,7 +112,7 @@ function table(draw: Draw, heads: string[], rows: any[][], stretch = heads.lengt
   const cells = rows.map(row => row.map(cell => line(cell)))
   const widths = heads.map((head, at) => Math.max(head.length, ...cells.map(row => row[at]!.length)))
   const kept: number[] = []
-  let room = draw.columns - Math.min(widths[stretch] ?? 0, 16) - 1
+  let room = draw.columns - Math.min(widths[stretch] ?? 0, Math.max(16, Math.floor(draw.columns / 2))) - 1
   heads.forEach((_, at) => {
     if (at === stretch) return void kept.push(at)
     if (widths[at]! + 1 > room) return
@@ -229,14 +233,15 @@ const who: View = (facts, draw) => [
     ...list(one.holds).map(held => Line(draw, [fixed(draw, ' '),
       words(draw, `${line(held.state ?? 'holds').replace(/-/g, ' ')}: ${title(held.text ?? held.task)}`)])),
     !list(one.holds).length && Line(draw, [fixed(draw, ' '),
-      words(draw, happened(one.last ?? {}), { dimColor: true })]),
+      words(draw, happened({ event: one.last?.event, pr: one.last?.pr, message: one.last?.message,
+        task: one.last?.pr ? null : one.last?.task }), { dimColor: true })]),
   ]), 'nobody'),
 ]
 
 const sprint: View = (facts, draw) => {
   const short = (one: any) => line(one?.branch).replace(/^sprint\//, '')
   const past = (one: any) => Line(draw, [mark(draw, 'finished'), words(draw, short(one)),
-    fixed(draw, list(one.pull_requests).map(pull => `PR ${pull.number ?? pull.pr ?? ''} ${pull.state ?? ''}`).join(', '),
+    fixed(draw, list(one.pull_requests).map(pull => `PR ${pull.number} ${pull.state}`).join(', '),
       { dimColor: true }), fixed(draw, day(one.opened_at).slice(0, 10), { dimColor: true })])
   return [
     ...warnings(draw, [facts.github_error, ...list(facts.advice)]),
@@ -252,7 +257,7 @@ const sprint: View = (facts, draw) => {
 
 const show: View = (facts, draw) => {
   const tasks = [...list(facts.tasks)].sort((a, b) => line(b.merged_at).localeCompare(line(a.merged_at)))
-  const shown = tasks.slice(0, 40)
+  const shown = tasks.slice(0, MOST)
   return [
     ...warnings(draw, [facts.github_error]),
     part(draw, 'Finished tasks', tasks.length, [
@@ -305,9 +310,14 @@ const worker: View = (facts, draw) => {
   const may = facts.next_run ?? {}
   return [
     part(draw, 'Workers up on this computer', list(facts.workers).length,
-      list(facts.workers).flatMap(one => anything(one, draw)), 'none'),
+      list(facts.workers).map(one => Line(draw, [
+        mark(draw, one.state === 'runs-agent' ? 'claimed' : 'waiting'), fixed(draw, one.worker, { weight: 'bold' }),
+        words(draw, `${line(one.state).replace(/-/g, ' ')}${one.until ? ` until ${day(one.until)}` : ''}`),
+        fixed(draw, one.repo, { dimColor: true })])), 'none'),
     part(draw, 'Agents running', list(facts.running).length,
-      list(facts.running).flatMap(one => anything(one, draw)), 'none'),
+      list(facts.running).map(one => Line(draw, [mark(draw, 'claimed'),
+        fixed(draw, one.worker, { weight: 'bold' }), words(draw, one.task),
+        fixed(draw, `since ${day(one.started)}`, { dimColor: true })])), 'none'),
     part(draw, 'Today', null, [
       Line(draw, [bar(draw, list(facts.runs_today).length, facts.tasks_per_day ?? 0, 12, 'claude'),
         words(draw, `${list(facts.runs_today).length} of ${many(facts.tasks_per_day ?? 0, 'task')}`)]),
@@ -325,7 +335,7 @@ const yes = (draw: Draw, good: boolean, text: any) => Line(draw, [
 
 const settings: View = (facts, draw) => {
   const chats = Object.entries(facts.settings?.chat ?? {}) as [string, any][]
-  const wrong = [...list(facts.errors), ...list(facts.settings?.errors), ...list(facts.warnings)]
+  const wrong = [...list(facts.errors), ...list(facts.warnings)]
   return [
     ...warnings(draw, wrong),
     part(draw, 'Lead', null, facts.lead ? [yes(draw, !!facts.lead.you, facts.lead.you
@@ -334,7 +344,9 @@ const settings: View = (facts, draw) => {
     part(draw, 'Chat', chats.length, chats.map(([name, chat]) => yes(draw, !!facts.chat?.[name]?.allowed,
       `${name}: ${chat.protocol} ${chat.channel ?? ''} ${chat.use}, ${facts.chat?.[name]?.allowed
         ? 'allowed here' : 'not allowed here'}`)), 'none'),
-    part(draw, 'Worker', null, facts.worker ? anything(facts.worker, draw) : [], 'not set up on this computer'),
+    part(draw, 'Worker', null, facts.worker ? [yes(draw, !!facts.worker.allowed,
+      facts.worker.allowed ? `${many(facts.worker.settings?.tasks_per_day ?? 0, 'task')} a day, ${facts.worker.settings?.hours}`
+        : 'no command to run')] : [], 'not set up on this computer'),
     'takeover_after' in facts && part(draw, 'Takeover', null, facts.takeover_after
       ? [yes(draw, true, `on offer after ${facts.takeover_after} hours without an answer`)] : [], 'nothing is offered'),
     part(draw, 'Files', null, [yes(draw, !!facts.repo?.present, `${facts.repo?.path} on ${facts.repo?.branch}`),
@@ -346,9 +358,9 @@ const setup: View = (facts, draw) => {
   const names = Math.max(4, ...list(facts.checks).map(one => line(one.name).length))
   return [
   part(draw, facts.ok ? 'Everything is set up' : 'Something is missing', null, list(facts.checks).flatMap(one => {
-    const good = one.status === 'ok'
-    return [Line(draw, [fixed(draw, good ? '✔' : one.status === 'warning' ? '!' : '✕',
-      { color: good ? 'success' : one.status === 'warning' ? 'warning' : 'error' }),
+    const [glyph, color] = one.status === 'ok' ? ['✔', 'success']
+      : one.status === 'skipped' ? ['·', 'inactive'] : ['✕', 'error']
+    return [Line(draw, [fixed(draw, glyph, { color }),
     words(draw, one.name, { width: names, weight: 'bold' }), words(draw, one.detail, { dimColor: true })]), next(draw, one.fix)]
   })),
   ]
@@ -381,24 +393,54 @@ const commands: View = (facts, draw) => {
   }))]
 }
 
+const isPlain = (one: any) => one === null || typeof one !== 'object'
+const said = (one: any) => one == null || one === '' ? '-' : one === true ? 'yes' : one === false ? 'no'
+  : /^\d{4}-\d\d-\d\dT\d\d:/.test(one) ? day(one) : title(one)
+
+/** The plain values of a record. Those of a record in it, or of a list of one, come by their own names. */
+function flat(record: any, found: Record<string, any> = {}, prefix = ''): Record<string, any> {
+  for (const [key, value] of Object.entries(record ?? {})) {
+    const inner = Array.isArray(value) && value.length === 1 ? value[0] : value
+    const name = key in found ? `${prefix}${key}` : key
+    if (isPlain(inner)) found[name] = inner
+    else if (!Array.isArray(inner)) flat(inner, found, `${key} `)
+    else if (inner.length) found[name] = isPlain(inner[0]) ? inner.join(', ') : `${inner.length} of them`
+  }
+  return found
+}
+
+const isList = (one: any) => Array.isArray(one) && one.length > 1 && !isPlain(one[0])
+
 /** Draw any JSON: lists of records as tables, and the rest as names with values. */
 export function anything(facts: any, draw: Draw, depth = 0): any[] {
-  const plain = (one: any) => one === null || typeof one !== 'object'
-  const said = (one: any) => one === null ? '-' : one === true ? 'yes' : one === false ? 'no' : line(one)
-  if (plain(facts)) return [Line(draw, [words(draw, said(facts))])]
+  if (isPlain(facts)) return [Line(draw, [words(draw, said(facts))])]
   if (Array.isArray(facts)) {
     if (!facts.length) return [Line(draw, [words(draw, 'none', { dimColor: true })])]
-    if (facts.every(plain)) return facts.map(one => Line(draw, [fixed(draw, '·'), words(draw, said(one))]))
-    const heads = [...new Set(facts.flatMap(one => plain(one) ? [] : Object.keys(one).filter(key => plain(one[key]))))]
-    if (heads.length) return table(draw, heads, facts.map(one => heads.map(head => said(one?.[head] ?? null))))
-    return facts.flatMap(one => anything(one, draw, depth + 1))
+    if (facts.every(isPlain)) return facts.map(one => Line(draw, [fixed(draw, '·'), words(draw, said(one))]))
+    // Records that mostly have lists of their own get a part each. One odd record does not do that.
+    const nested = facts.filter(one => !isPlain(one) && Object.values(one).some(isList))
+    if (depth < 4 && nested.length * 2 > facts.length) {
+      return facts.flatMap(one => anything(one, draw, depth + 1))
+    }
+    const shown = facts.slice(0, MOST)
+    const rows = shown.map(one => isPlain(one) ? { value: one } : flat(one))
+    const names = [...new Set(rows.flatMap(row => Object.keys(row)))]
+      .filter(name => rows.some(row => row[name] != null && row[name] !== ''))
+    // The longest column takes the room that is left, at the end.
+    const longest = (name: string) => Math.max(...rows.map(row => said(row[name]).length))
+    const last = names.reduce((best, name) => longest(name) > longest(best) ? name : best, names[0]!)
+    const heads = [...names.filter(name => name !== last), last]
+    if (!names.length) return [Line(draw, [words(draw, many(facts.length, 'record'), { dimColor: true })])]
+    return [...table(draw, heads.map(head => head.replace(/_/g, ' ')), rows.map(row => heads.map(head => said(row[head])))),
+      facts.length > MOST && Line(draw, [words(draw, `and ${facts.length - MOST} more`, { dimColor: true })])]
   }
   const names = Object.keys(facts)
-  const width = Math.min(24, Math.max(1, ...names.filter(name => plain(facts[name])).map(name => name.length)))
-  return names.flatMap(name => plain(facts[name])
+  const width = Math.min(24, Math.max(1, ...names.filter(name => isPlain(facts[name])).map(name => name.length)))
+  return names.flatMap(name => isPlain(facts[name])
     ? [Line(draw, [words(draw, name.replace(/_/g, ' '), { width, dimColor: true }), words(draw, said(facts[name]))])]
-    : depth > 2 ? [Line(draw, [words(draw, `${name}: ${JSON.stringify(facts[name])}`, { dimColor: true })])]
-      : [part(draw, name.replace(/_/g, ' '), null, anything(facts[name], draw, depth + 1))])
+    : depth > 3 ? [Line(draw, [words(draw, `${name}: ${JSON.stringify(facts[name])}`, { dimColor: true })])]
+      : [part(draw, name.replace(/_/g, ' '), null, Array.isArray(facts[name]) && !facts[name].length ? []
+        : anything(facts[name], draw, depth + 1), 'none')])
 }
 
 const VIEWS: Record<string, View> = {
@@ -406,11 +448,20 @@ const VIEWS: Record<string, View> = {
   'check-setup': setup, prices, ledger, commands,
 }
 
-/** Draw the facts of a look with its own view. Facts that are not as expected are drawn plainly. */
-export function draw(name: string, facts: any, how: Draw): any[] {
-  try {
-    return (Object.hasOwn(VIEWS, name) ? VIEWS[name]! : anything)(facts, how).filter(Boolean)
-  } catch {
-    return anything(facts, how)
+export type Style = 'designed' | 'plain'
+
+/** Those that start designed. `commands` does because its names lead to the other looks. */
+const DESIGNED = ['overview', 'status', 'who', 'commands']
+
+export const hasDesign = (name: string) => Object.hasOwn(VIEWS, name)
+export const firstStyle = (name: string): Style => DESIGNED.includes(name) ? 'designed' : 'plain'
+
+/** Draw the facts of a look. Facts that its design cannot draw are drawn plainly. */
+export function draw(name: string, style: Style, facts: any, how: Draw): any[] {
+  if (style === 'designed' && hasDesign(name)) {
+    try {
+      return VIEWS[name]!(facts, how).filter(Boolean)
+    } catch { /* drawn plainly below */ }
   }
+  return anything(facts, how).filter(Boolean)
 }

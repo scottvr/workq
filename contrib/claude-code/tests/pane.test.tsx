@@ -1,7 +1,9 @@
 // Run with `claude plugin test contrib/claude-code`. It makes no model call and runs no workq.
 import { expect, mock, test } from 'claude-code/testing'
 
-import { FACTS } from './facts'
+import { fields } from './fields'
+import { draw } from '../hooks/views'
+import { FACTS, SPECIAL } from './facts'
 
 const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
 const pane = (bodyColumns = 80) => ({
@@ -22,9 +24,12 @@ const COMMANDS = [
 ]
 const ok = (stdout: string) => ({ exitCode: 0, stdout, stderr: '' })
 
+const DESIGNED = Object.fromEntries(Object.keys(FACTS).map(name => [name, 'designed']))
+
 /** Stand in for Claude Code and workq. `ran` is every command that the dashboard ran. */
-function world(on: any, { commands = COMMANDS, format = 1 }: any = {}) {
+function world(on: any, { commands = COMMANDS, format = 1, styles = DESIGNED }: any = {}) {
   const clock = mock.clock(on, { now: Date.parse('2027-01-01T12:00:00Z') })
+  mock.store(on, styles ? { styles } : {})
   const it = { clock, ran: [] as string[], isShown: false, commands,
                answer: (name: string): any => ok(FACTS[name] ? JSON.stringify(FACTS[name]) : `${name} says\r\n  this`) }
   on('command.register', () => ({ value: { command: 'workq' } }))
@@ -82,15 +87,15 @@ test('/workq opens on the overview and runs nothing else', async ($, on) => {
 const SAYS: Record<string, string[]> = {
   status: ['Awaiting review', '(parser) Read dates.', '1/3', 'ann · PR 7 · changes requested',
     'on offer since 2027-01-01 11:00', 'lease until 12:30 UTC', 'free for anyone', 'waits for (parser)', 'line 9 is odd'],
-  who: ['ann', '@ann-login', 'working: (parser) Read dates.', 'submitted PR 5: (lexer) Split words.'],
+  who: ['ann', '@ann-login', 'working: (parser) Read dates.', 'submitted PR 5'],
   sprint: ['spring', '2 of 4 done', 'Waiting to be merged', 'PR 3 open', 'winter', 'update from main'],
   show: ['Finished tasks', '(lexer) Split words.', 'bob', '#6', '01-01'],
   summary: ['Finished tasks by worker', 'ann', '4 without changes', '1 rejected', 'median 1h 5m'],
   propose: ['#8', 'Faster tests', 'no write access', 'workq propose --show 8'],
   hold: ['(docs) Write a guide.', 'for bob, until 2027-01-02 10:00 UTC'],
-  worker: ['1 of 3 tasks', 'outside the hours', 'next: 2027-01-02 08:00'],
-  settings: ['you are a lead, as @ann-login', 'main: irc #room', 'allowed here', 'on offer after 12 hours', 'a typo'],
-  'check-setup': ['Something is missing', 'gh-login', 'not logged in', 'gh auth login'],
+  worker: ['ann', 'waits for limit until 2027-01-02 08:00', 'bob', 'wq-2', '1 of 3 tasks', 'outside the hours', 'next: 2027-01-02 08:00'],
+  settings: ['you are a lead, as @ann-login', 'main: irc #room', 'allowed here', 'on offer after 12 hours', '3 tasks a day', 'a typo'],
+  'check-setup': ['Something is missing', 'gh-login', 'not logged in', 'gh auth login', 'write-access'],
   prices: ['acme', 'big-1', 'small-1', 'EXPIRED', 'USD per million tokens'],
   ledger: ['Reserved: $0.5', '0.5', 'acme'],
   commands: ['workq 9.9', 'help of status', 'help of danger'],
@@ -108,6 +113,88 @@ test('every look has a view that says what matters, on every surface and in any 
       for (const part of parts) expect(`${name}: ${all}`).toContain(part)
     }
     await shown($, it, name, 'terminal', 24)
+  }
+})
+
+test('every look has a plain view of the same facts, in any width', async ($, on) => {
+  const styles = Object.fromEntries(Object.keys(FACTS).map(name => [name, 'plain']))
+  const it = world(on, { styles })
+  await start($)
+  const SHOWN: Record<string, string[]> = {
+    summary: ['worker', 'finished', 'ann', '6'], show: ['(lexer) Split words.'], prices: ['big-1', 'odd-1', '2 of them', 'input', '2027-01-28'],
+    hold: ['(docs) Write a guide.', 'bob'], ledger: ['0.5', 'acme'], 'check-setup': ['gh-login', 'failed'],
+    sprint: ['sprint/spring', 'finished'], propose: ['Faster tests'], status: ['(parser) Read dates.', 'available'],
+  }
+  for (const name of Object.keys(FACTS)) {
+    const all = await shown($, it, name)
+    for (const part of SHOWN[name] ?? []) expect(`${name}: ${all}`).toContain(part)
+    expect(all).not.toContain('[object')
+    await shown($, it, name, 'mobile', 24)
+  }
+})
+
+test('without a choice, the main looks start designed and the rest plain', async ($, on) => {
+  const it = world(on, { styles: null })
+  await start($)
+  const style = async (name: string) => {
+    await workq($, name)
+    await it.clock.advance(1500)
+    const ui = await $.ui.mount({ ...pane(), surface: 'terminal' })
+    const text = (await ui.find({ key: 'style' }))?.text.trim()
+    await ui.unmount()
+    return text
+  }
+  for (const name of ['overview', 'status', 'who', 'commands']) expect(await style(name)).toBe('[designed] plain')
+  for (const name of ['summary', 'prices', 'sprint']) expect(await style(name)).toBe('designed [plain]')
+  expect(await style('future')).toBe(undefined)  // there is no design to switch to
+})
+
+test('a press switches one look between designed and plain, and the choice is kept', async ($, on) => {
+  const it = world(on, { styles: null })
+  await start($)
+  await workq($, 'summary')
+  await it.clock.advance(1500)
+  const ui = await $.ui.mount({ ...pane(), surface: 'terminal' })
+  expect(await texts(ui)).not.toContain('█')
+  const ran = it.ran.length
+  await ui.press({ key: 'style' })
+  expect(await texts(ui)).toContain('█')
+  expect(it.ran.length).toBe(ran)  // it draws the same facts again
+  await ui.unmount()
+  await workq($, 'summary')  // reads the choices from the store, as a new session does
+  const again = await $.ui.mount({ ...pane(), surface: 'terminal' })
+  expect((await again.find({ key: 'style' }))?.text.trim()).toBe('[designed] plain')
+  await again.unmount()
+})
+
+/** Wrap facts so that each field that is read from them is put into `read`, as in `tasks[].claim.pr`. */
+function watched(facts: any, read: Set<string>, path = ''): any {
+  if (facts === null || typeof facts !== 'object') return facts
+  return new Proxy(facts, {
+    get(target, key) {
+      const value = target[key]
+      if (typeof key !== 'string' || typeof value === 'function' || (Array.isArray(target) && key === 'length')) return value
+      const here = Array.isArray(target) ? `${path}[]` : path ? `${path}.${key}` : key
+      if (!Array.isArray(target)) read.add(here)
+      return watched(value, read, here)
+    },
+  })
+}
+
+// tests/test_dashboard.py checks that workq gives each of these fields.
+test('fields.ts lists every field that a design reads, and no other', async () => {
+  const found: Record<string, string[]> = {}
+  const ui = new Proxy({}, { get: (_, key) => String(key) })
+  for (const name of Object.keys(FACTS).filter(name => name !== 'future')) {
+    const read = new Set<string>()
+    const facts = name === 'commands' ? { version: '9.9', commands: COMMANDS } : FACTS[name]
+    for (const one of [facts, SPECIAL[name]].filter(Boolean)) {
+      draw(name, 'designed', watched(one, read), { ui, columns: 80, at: 0, go: () => () => {} })
+    }
+    found[name] = [...read].sort()
+  }
+  if (JSON.stringify(found) !== JSON.stringify(fields)) {
+    throw new Error(`fields.ts should be:\n${JSON.stringify(found, null, 2)}`)
   }
 })
 
