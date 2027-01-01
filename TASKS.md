@@ -41,6 +41,24 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Worker
 
+- [ ] (workers-up) Let `workq worker --status` say which workers are up, also while they wait.
+  Why: it shows the runs of agents, and a worker that waits has none. So `running now: nothing` means either that a worker waits for a task or that none was started. After a crash or a restart of the machine, an operator cannot tell which, and finds out when a task stays unclaimed.
+  Not part of this: workers on other machines, and writing anything about a waiting worker to `work-queue`.
+  Done when:
+  - [ ] `workq worker --status` lists each worker that is up on this machine, for all repos of this user, with its ID and repo, and says whether it runs an agent, waits for a task, or waits for a limit and until when.
+  - [ ] A worker that has ended is not listed, also after a crash, and nobody has to clean up for that.
+  - [ ] `--json` prints the same facts, as it does for `workq status`. Both still change nothing.
+  - [ ] Tests cover each point without waiting in real time.
+
+- [ ] (worker-commands) Let an operator give a worker ID its own agent command.
+  Why: `[worker]` holds one `command`, so all workers of one operator on a machine run the same agent and model. I want to run a large model and a smaller one side by side, so that not every task costs what the large one does. With `workq claim TASK --worker ID`, I could then also keep a hard task for the large one. Today that means editing the file between starts. A second settings file through `XDG_CONFIG_HOME` is no way out, because `gh` looks for its login there too.
+  Not part of this: starting several workers with one command, choosing an agent by task, and limits of its own for each worker. `tasks_per_day` and `hours` stay one limit for everything on the machine.
+  Done when:
+  - [ ] The operator's settings file can name a command for a worker ID. `workq worker --worker ID` runs that one, and a worker ID without one runs `command` as it does today. Files written for 0.5.0 work unchanged.
+  - [ ] A mistake in such an entry is an error that turns the worker off, as elsewhere in `[worker]`. In the repository's file it is refused, as `[worker]` is today.
+  - [ ] `workq settings` shows which worker IDs have a command of their own, and `docs/quickstart` has an example with two models.
+  - [ ] Tests cover each point, and that two workers with different commands still count towards the same `tasks_per_day`.
+
 ## Checks
 
 - [x] (windows-split) Run the tests on Windows in four jobs side by side.
