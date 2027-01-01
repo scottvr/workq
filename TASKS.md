@@ -16,6 +16,15 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Why: since 0.5.5, control and invisible characters are written out in what it prints. The folder on standard output is there for scripts, which then cannot find a folder that has such a character in its name.
   Done when: `cd "$(workq start --worker ID)"` works for such a folder, which a test shows, and the messages on standard error are still written out safely. <!-- workq:wq-9ad3a094 -->
 
+- [ ] (overview) Show on one screen how the project stands, with `workq overview`.
+  Why: workq knows what waits for a lead, who works on what, how far the sprint is and what has just happened, but whoever wants to know has to run `status`, `who`, `sprint`, `propose` and `watch --once` and put it together.
+  Not part of this: the pane in `contrib/claude-code`, colors, and a view that refreshes itself. New facts that workq does not have yet.
+  Done when:
+  - [ ] `workq overview` prints four short parts, in this order: what waits for a lead, who works on what and for how long, how far the open sprint is, and the latest events, the newest first. What waits for a lead is at least: results to review, with whether their checks have passed, a delivery that waits to be merged, paused tasks, and open proposals. It gives the command for the next step where there is one.
+  - [ ] It fits on a screen of 80 columns and 24 lines when little is going on. A long part is cut, and says how many more there are and which command lists them. An empty part says so in one line.
+  - [ ] It changes nothing and works for anybody who can read the repo. If GitHub cannot be reached, it shows what the queue knows and says what is missing. It reads the queue and GitHub's lists once, and does not run the other commands one after another.
+  - [ ] `--json` prints the same facts, uncut. `workq commands --json` lists it first among the looks that show how the queue stands. The README and `docs/LEAD.md` name it as the place to start looking.
+
 
 ## Project
 
