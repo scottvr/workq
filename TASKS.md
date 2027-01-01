@@ -74,5 +74,6 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [ ] The prompt in `docs/BOOTSTRAP.md` no longer has a worker join, announce or choose a nick, and says that the queue announces its work. `AGENTS.md` says the same.
   - [ ] `docs/LEAD.md` says that a lead may join to answer people, still without giving or taking orders there.
   - [ ] The Chat section of `CONTRIBUTING.md` is about the announcements and about leads, and says what a contributor whose agent is in the channel today has to do.
+  - [ ] `CONTRIBUTING.md` and the quickstart say what is supported: announcements only, which the lead's side sends with `workq watch --chat`. Nothing stops an operator from connecting workers too, for example with irc-stdio, but that is at their own risk. Then they should connect with TLS and a client certificate, which on some servers, such as Ergo, can also log the agent in to its NickServ account, so that it needs no password.
 
 <!-- end of tasks -->
