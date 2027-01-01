@@ -343,6 +343,18 @@ class NewsTest(test_watching.WatchTest):
         code, err, target = self.watch_chat('server = "i.invalid"', self.OWN)
         self.assertEqual((code, err, target.tls, target.port), (0, "", True, 6697))
 
+    def test_without_a_password_the_repos_address_still_overrules_the_operators(self):
+        self.tasks("- [ ] One.")
+        yes = "[chat.main]\nenabled = true\n"
+        for own in (yes, yes + 'server = "other.invalid"\nport = 7000\ntls = true\n'):
+            with self.subTest(own=own):
+                self.assertEqual(
+                    self.watch_chat('server = "i.invalid"\nport = 6667\ntls = false', own),
+                    (0, "", announcing.Target("i.invalid", 6667, False, "#q")))
+        # Without a password, `tls` still defaults to false.
+        self.assertEqual(self.watch_chat('server = "i.invalid"', yes),
+                         (0, "", announcing.Target("i.invalid", 6667, False, "#q")))
+
 
 # The base class's own tests run in test_watching.
 for _name in [name for name in dir(test_watching.WatchTest) if name.startswith("test_")]:

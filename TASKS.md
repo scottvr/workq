@@ -84,7 +84,7 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] A chat with `password_env` can be used only if the operator's own file also gives its `server`, and the chat's server, port and TLS are what that file says. A `port` or `tls` that the operator leaves out counts as the port for TLS and as `tls = true`.
   - [x] Otherwise the chat is off, for `workq watch --chat` and for the command that `workq settings` shows. Both name the setting that is missing or differs, and the operator's file.
   - [x] A password goes out without TLS only if the operator's own file says `tls = false`, and `workq watch --chat` still warns then.
-  - [ ] A chat without `password_env` behaves as before.
+  - [x] A chat without `password_env` behaves as before.
   - [ ] Tests cover each point, among them a repo file that changes after the operator has said yes. The quickstart describes the rule, and the changelog says under "What you have to do" what to add to one's own file.
 
 <!-- end of tasks -->
