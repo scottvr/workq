@@ -76,16 +76,16 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] The Chat section of `CONTRIBUTING.md` is about the announcements and about leads, and says what a contributor whose agent is in the channel today has to do.
   - [x] `CONTRIBUTING.md` and the quickstart say what is supported: announcements only, which the lead's side sends with `workq watch --chat`. Nothing stops an operator from connecting workers too, for example with irc-stdio, but that is at their own risk. Then they should connect with TLS and a client certificate, which on some servers, such as Ergo, can also log the agent in to its NickServ account, so that it needs no password.
 
-- [ ] (chat-password-server) Send a chat password only to a server that the operator named.
+- [x] (chat-password-server) Send a chat password only to a server that the operator named.
   Needs: watch-chat
   Why: `server`, `port` and `tls` in the repo's settings overrule the operator's. Whoever can change that file could point `workq watch --chat` at a server of their own, and it would send the password of whoever runs it there, or send it without TLS.
   Not part of this: logging in with a certificate, and chats without a password.
-  Done when:
-  - [ ] A chat with `password_env` can be used only if the operator's own file also gives its `server`, and the chat's server, port and TLS are what that file says. A `port` or `tls` that the operator leaves out counts as the port for TLS and as `tls = true`.
-  - [ ] Otherwise the chat is off, for `workq watch --chat` and for the command that `workq settings` shows. Both name the setting that is missing or differs, and the operator's file.
-  - [ ] A password goes out without TLS only if the operator's own file says `tls = false`, and `workq watch --chat` still warns then.
-  - [ ] A chat without `password_env` behaves as before.
-  - [ ] Tests cover each point, among them a repo file that changes after the operator has said yes. The quickstart describes the rule, and the changelog says under "What you have to do" what to add to one's own file.
+  Done when: <!-- workq:wq-46555658 -->
+  - [x] A chat with `password_env` can be used only if the operator's own file also gives its `server`, and the chat's server, port and TLS are what that file says. A `port` or `tls` that the operator leaves out counts as the port for TLS and as `tls = true`.
+  - [x] Otherwise the chat is off, for `workq watch --chat` and for the command that `workq settings` shows. Both name the setting that is missing or differs, and the operator's file.
+  - [x] A password goes out without TLS only if the operator's own file says `tls = false`, and `workq watch --chat` still warns then.
+  - [x] A chat without `password_env` behaves as before.
+  - [x] Tests cover each point, among them a repo file that changes after the operator has said yes. The quickstart describes the rule, and the changelog says under "What you have to do" what to add to one's own file.
 
 ## Worker
 

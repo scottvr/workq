@@ -232,6 +232,31 @@ MUTATIONS = (
              ("tests.test_leads.LeadTest."
               "test_a_lead_is_let_through_whatever_the_case",),
              "logins are compared without regard to case"),
+    Mutation("workq/settings.py", 'server, files = self.operator_values.get("server", ""), [self.operator_file]',
+             'server, files = self.values["server"], [self.operator_file]',
+             ("tests.test_settings.SettingsTest."
+              "test_a_chat_with_a_password_must_be_where_the_operators_file_says",),
+             "a chat with a password needs the server in the operator's file"),
+    Mutation("workq/settings.py", 'and self.values[key] != own[key]]',
+             'and False]',
+             ("tests.test_announcing.NewsTest."
+              "test_a_repo_file_that_changes_after_the_yes_does_not_get_the_password",),
+             "a changed repo file does not get the password"),
+    Mutation("workq/settings.py", 'own = {**_PASSWORD_DEFAULTS, **self.operator_values}',
+             'own = {**self.values, **self.operator_values}',
+             ("tests.test_settings.SettingsTest."
+              "test_a_chat_with_a_password_must_be_where_the_operators_file_says",),
+             "a port or tls that the operator leaves out counts as TLS on its port"),
+    Mutation("workq/settings.py", 'if not self.values["password_env"] or self.missing_yes():',
+             'if self.missing_yes():',
+             ("tests.test_announcing.NewsTest."
+              "test_without_a_password_the_repos_address_still_overrules_the_operators",),
+             "a chat without a password is not checked against the operator's address"),
+    Mutation("workq/commands/watch.py", 'if target.password and not target.tls:',
+             'if False:',
+             ("tests.test_announcing.NewsTest."
+              "test_a_password_goes_out_without_tls_only_if_the_operator_says_so_and_with_a_warning",),
+             "a password without TLS gives a warning"),
     Mutation("workq/settings.py", "if len(channel) <= CHANNEL_LIMIT:", "if True:",
              ("tests.test_settings.SettingsTest."
               "test_a_name_of_more_than_64_characters_is_an_error_and_is_not_cut",),

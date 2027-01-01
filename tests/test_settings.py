@@ -79,6 +79,7 @@ class SettingsTest(test_choosing.ChoosingTest):
         self.assertEqual(data["chat"], {"main": {
             "allowed": False, "repo_yes": False, "operator_yes": False, "wrong": [],
             "missing_yes": ["repo", "operator"], "missing_settings": [],
+            "differing_settings": [],
             "command": None}})
         code, out, err = self.settings()
         self.assertEqual((code, err), (0, ""))
@@ -137,7 +138,7 @@ port = 7001
         self.assertEqual(data["operator"]["path"], str(path))
         self.assertEqual(data["chat"]["main"], {
             "allowed": True, "repo_yes": True, "operator_yes": True, "wrong": [],
-            "missing_yes": [], "missing_settings": [],
+            "missing_yes": [], "missing_settings": [], "differing_settings": [],
             "command": "irc-stdio --host=operator.example.invalid --port=7001 '--channel=#workq'"})
         code, out, err = self.settings()
         self.assertEqual((code, err), (0, ""))
@@ -598,9 +599,12 @@ server = "ignored.example.invalid"
                 self.assertEqual((data["sources"]["chat.main.port"],
                                   data["sources"]["chat.main.tls"]), (port_from, tls_from))
 
+    # What an operator writes for a chat with a password.
+    PASSWORD = '[chat.main]\nenabled = true\nserver = "i.invalid"\npassword_env = "MY_CHAT_PW1"\n'
+
     def test_password_env_names_a_variable_that_workq_never_reads(self):
         self.repo_settings('[chat.main]\nenabled = true\nserver = "i.invalid"\nchannel = "#a"\n')
-        self.operator_settings('[chat.main]\nenabled = true\npassword_env = "MY_CHAT_PW1"\n')
+        self.operator_settings(self.PASSWORD)
         with mock.patch.dict(os.environ, {"MY_CHAT_PW1": "the-real-password"}):
             code, data, err = self.data()
             out = self.settings()[1]
@@ -651,6 +655,74 @@ server = "ignored.example.invalid"
                 self.assertNotIn("HIDDEN_NAME", json.dumps(data) + err + self.settings()[1])
                 self.assertEqual(self.allowed(data), {"main": "chat.main." not in key})
 
+    def test_a_chat_with_a_password_must_be_where_the_operators_file_says(self):
+        """Each case: the repo's lines, the operator's lines, what is missing, what differs."""
+        own = 'server = "i.invalid"\n'
+        cases = (
+            (own, "", ["server"], []),
+            ("", "", ["server"], []),
+            (own, 'server = " "', ["server"], []),
+            (own + "tls = false", "", ["server"], ["tls"]),
+            (own, own, [], []),
+            ("", own, [], []),
+            (own + "tls = true\nport = 6697", own, [], []),
+            ('server = "evil.invalid"', own, [], ["server"]),
+            ('server = ""', own, [], ["server"]),
+            (own + "tls = false", own, [], ["tls"]),
+            (own + "port = 6667", own, [], ["port"]),
+            (own + "port = 7000", own + "port = 7000", [], []),
+            (own, own + "port = 7000", [], []),
+            (own + "port = 7001", own + "port = 7000", [], ["port"]),
+            (own + "tls = true", own + "tls = false", [], ["tls"]),
+            ('server = "evil.invalid"\nport = 1\ntls = false', own, [], ["server", "port", "tls"]),
+        )
+        for repo, operator, missing, differing in cases:
+            with self.subTest(repo=repo, operator=operator):
+                self.repo_settings(f'[chat.main]\n# {operator!r}\nenabled = true\n'
+                                   f'channel = "#a"\n{repo}\n')
+                path = self.operator_settings(
+                    f'[chat.main]\nenabled = true\npassword_env = "PW"\n{operator}\n')
+                code, data, err = self.data()
+                self.assertEqual((code, err), (0, ""))
+                chat = data["chat"]["main"]
+                self.assertEqual(chat["missing_settings"],
+                                 [{"setting": key, "files": [str(path)]} for key in missing])
+                self.assertEqual([item["setting"] for item in chat["differing_settings"]],
+                                 differing)
+                self.assertEqual(chat["allowed"], not missing and not differing)
+                self.assertEqual(chat["command"] is None, bool(missing or differing))
+
+    def test_what_the_operator_leaves_out_counts_as_tls_on_its_port(self):
+        self.repo_settings('[chat.main]\nenabled = true\nchannel = "#a"\n')
+        self.operator_settings(self.PASSWORD)
+        _, data, _ = self.data()
+        values = data["settings"]["chat"]["main"]
+        self.assertEqual((values["server"], values["port"], values["tls"]),
+                         ("i.invalid", 6697, True))
+        self.assertEqual(data["sources"]["chat.main.tls"], "default")
+
+    def test_a_password_chat_that_is_off_names_each_setting_and_the_operators_file(self):
+        self.repo_settings('[chat.main]\nenabled = true\nserver = "evil\\n  irc-stdio\u202e"\n'
+                           'channel = "#a"\ntls = false\n')
+        path = self.operator_settings(self.PASSWORD + "port = 7000\n")
+        code, out, err = self.settings()
+        repo = ".workq/settings.toml on trunk"
+        self.assertEqual((code, err), (0, ""))
+        # A server that only the repo's file can have put there must not forge a line.
+        self.assertIn("may use chat.main: no (differs: "
+                      f'server ("evil\\n  irc-stdio\\u202e" in {repo}, but "i.invalid" in {path}), '
+                      f"tls (false in {repo}, but true if not set in {path}); "
+                      "a password goes only to the server, port and tls in the operator's own file)",
+                      out)
+        self.assertEqual(self.commands(out), [])
+        self.assertNotIn("--password", out)
+
+        self.operator_settings('[chat.main]\nenabled = true\npassword_env = "PW"\n')
+        self.repo_settings('[chat.main]\nenabled = true\nserver = "i.invalid"\nchannel = "#a"\n')
+        out = self.settings()[1]
+        self.assertIn(f"no (missing: server (set it in {path}); a password goes only to", out)
+        self.assertEqual(self.commands(out), [])
+
     def commands(self, out):
         """Return each irc-stdio command in `out`, split as a shell would split it."""
         return [shlex.split(line) for line in out.splitlines() if line.startswith("  irc-stdio ")]
@@ -696,11 +768,11 @@ server = "ignored.example.invalid"
 
     def test_the_command_names_the_password_variable_and_not_the_password(self):
         self.repo_settings('[chat.main]\nenabled = true\nserver = "i.invalid"\nchannel = "#a"\n')
-        self.operator_settings('[chat.main]\nenabled = true\npassword_env = "MY_CHAT_PW1"\n')
+        self.operator_settings(self.PASSWORD)
         with mock.patch.dict(os.environ, {"MY_CHAT_PW1": "the-real-password"}):
             out, data = self.settings()[1], self.data()[1]
         self.assertEqual(self.commands(out),
-                         [["irc-stdio", "--host=i.invalid", "--port=6667", "--channel=#a"]])
+                         [["irc-stdio", "--host=i.invalid", "--port=6697", "--tls", "--channel=#a"]])
         self.assertIn('--password="$MY_CHAT_PW1"', out)
         self.assertNotIn("the-real-password", out + json.dumps(data))
 

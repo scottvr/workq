@@ -28,6 +28,9 @@ DEFAULTS = {
 }
 _REPO_KEYS = tuple(key for key in DEFAULTS if key != "password_env")
 _OPERATOR_KEYS = ("enabled", "server", "port", "tls", "password_env")
+# Where a password may go is up to the operator alone, so a chat with one is checked against the
+# operator's own file. These count as said there if it leaves them out.
+_PASSWORD_DEFAULTS = {"port": TLS_PORT, "tls": True}
 # GitHub logins, including those of bots and of accounts that a company manages.
 _LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*(?:\[bot\])?")
 # A name that TOML allows without quotes, so that messages and `chat.NAME.key` stay unambiguous.
@@ -61,10 +64,13 @@ class Entry:
     wrong: list
     repo_file: str
     operator_file: str
+    # What the operator's table says, whether or not the repo's overrules it.
+    operator_values: dict = field(default_factory=dict)
 
     @property
     def allowed(self):
-        return not self.wrong and not self.missing_yes() and not self.missing_settings()
+        return not (self.wrong or self.missing_yes() or self.missing_settings()
+                    or self.differing_settings())
 
     def speaks_irc(self):
         return self.values["protocol"].casefold() == "irc"
@@ -101,16 +107,53 @@ class Entry:
         if self.missing_yes():
             return []
         missing = []
-        if not self.values["server"].strip():
-            missing.append({"setting": "server", "files": [self.repo_file, self.operator_file]})
+        if self.values["password_env"]:
+            server, files = self.operator_values.get("server", ""), [self.operator_file]
+        else:
+            server, files = self.values["server"], [self.repo_file, self.operator_file]
+        if not server.strip():
+            missing.append({"setting": "server", "files": files})
         if not self.values["channel"].strip():
             missing.append({"setting": "channel", "files": [self.repo_file]})
         return missing
+
+    def differing_settings(self):
+        """Return where a chat with a password is not at the address in the operator's own file.
+
+        Otherwise whoever can change the repo's file could have the password sent to them.
+        """
+        if not self.values["password_env"] or self.missing_yes():
+            return []
+        own = {**_PASSWORD_DEFAULTS, **self.operator_values}
+        # A server that the operator did not name is missing, which missing_settings() says.
+        return [{"setting": key, "value": self.values[key], "operator_value": own[key],
+                 "file": self.operator_file}
+                for key in ("server", "port", "tls")
+                if str(own.get(key, "")).strip() and self.values[key] != own[key]]
+
+    def setting_problems(self):
+        """Return in words which settings are missing or differ, and in which files."""
+        problems = []
+        if missing := [f"{item['setting']} (set it in {' or '.join(item['files'])})"
+                       for item in self.missing_settings()]:
+            problems.append(f"missing: {', '.join(missing)}")
+        # json.dumps escapes whatever could forge a line of output.
+        if differing := [
+                f"{item['setting']} ({json.dumps(item['value'])} in {self.repo_file}, but "
+                f"{json.dumps(item['operator_value'])} "
+                f"{'in' if item['setting'] in self.operator_values else 'if not set in'} "
+                f"{item['file']})" for item in self.differing_settings()]:
+            problems.append(f"differs: {', '.join(differing)}")
+        if problems and self.values["password_env"]:
+            problems.append("a password goes only to the server, port and tls in the operator's "
+                            "own file")
+        return problems
 
     def to_data(self):
         return {"allowed": self.allowed, "repo_yes": self.repo_yes,
                 "operator_yes": self.operator_yes, "wrong": list(self.wrong),
                 "missing_yes": self.missing_yes(), "missing_settings": self.missing_settings(),
+                "differing_settings": self.differing_settings(),
                 "command": self.command()}
 
 
@@ -250,7 +293,8 @@ def _resolve(name, repo, operator, repo_label, op_label):
     repo_values = repo.chats.get(name, {})
     op_values = operator.chats.get(name, {})
     values, sources = {}, {}
-    for key, default in DEFAULTS.items():
+    defaults = {**DEFAULTS, **_PASSWORD_DEFAULTS} if "password_env" in op_values else DEFAULTS
+    for key, default in defaults.items():
         if key in repo_values:
             values[key], sources[key] = repo_values[key], "repo"
         elif key in op_values and key != "enabled":
@@ -269,6 +313,7 @@ def _resolve(name, repo, operator, repo_label, op_label):
                if file.is_wrong(name)],
         repo_file=repo_label,
         operator_file=op_label,
+        operator_values=op_values,
     )
 
 
