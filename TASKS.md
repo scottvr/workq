@@ -39,7 +39,7 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] A line of its own in the task, such as `Workq: 0.5.0 or later`, sets the minimum. Without it, every version may take the task, as today.
   - [x] `workq claim` and `workq start` pass over such a task if they are older, and refuse it with the needed version and how to update if it was named. Versions are compared as numbers, so that 0.10.0 is later than 0.9.0, and the part after `+` does not count. A worker can still resume and finish a task that it holds.
   - [x] `workq status` and `workq show` name the minimum. They, `workq review` and `workq merge` warn if the claim's `worker_version` is older or missing, and the merge still goes through.
-  - [ ] `workq publish` and `workq propose` refuse a line that cannot be read, or one on the box line, and name the line. In a task that is already published, a line that cannot be read stops claims of that task only, and `workq status` says why.
+  - [x] `workq publish` and `workq propose` refuse a line that cannot be read, or one on the box line, and name the line. In a task that is already published, a line that cannot be read stops claims of that task only, and `workq status` says why.
   - [ ] Tests cover each point. `docs/CLAIMS.md`, `docs/LEAD.md` and the quickstart describe the line, and say that older versions ignore it.
 
 

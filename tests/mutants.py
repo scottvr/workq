@@ -157,7 +157,8 @@ MUTATIONS = (
              ("tests.test_choosing.ClaimCommandTest.test_an_expired_claim_is_retaken_under_the_same_id",),
              "the caller may take an expired claim after checking for an open PR"),
     # Publishing rules.
-    Mutation("workq/templates.py", "if number and tasklib._NEEDS.match(line):", "if False:",
+    Mutation("workq/templates.py", "if number and (tasklib._NEEDS.match(line) or tasklib._FLOOR.match(line)):",
+             "if False:",
              ("tests.test_templates.TemplatePublishTest."
               "test_a_needs_line_is_not_what_follows_a_label",),
              "a Needs line does not fill in the label above it"),
