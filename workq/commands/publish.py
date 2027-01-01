@@ -3,7 +3,8 @@ import sys
 
 from workq import leads, publishing
 from workq.claims import Queue
-from workq.commands import reporting_errors, text
+from workq.commands import add_wait_arguments, reporting_errors, text, wait_minutes
+from workq.visibility import say
 
 
 def register(subparsers):
@@ -16,7 +17,9 @@ def register(subparsers):
                     "with its line. If the default branch has .workq/templates/task.md, every box must "
                     "fill in the labelled lines it requires, and --form prints an empty task to "
                     "fill in. --dry-run prints the change and stops. --merge also merges the "
-                    "pull request if GitHub allows it. Running it again carries on with an existing "
+                    "pull request if GitHub allows it. --wait merges it too, once every check "
+                    "is done, and says what is waited for; it stops at once if a check fails, "
+                    "the head changes or the branch conflicts. Running it again carries on with an existing "
                     "pull request and never publishes a task twice.")
     parser.add_argument("file", nargs="?", metavar="FILE",
                         help="a Markdown file of tasks, or - for stdin")
@@ -28,6 +31,7 @@ def register(subparsers):
                         help="print the change and stop without publishing anything")
     parser.add_argument("--merge", action="store_true",
                         help="also merge the pull request if GitHub allows it")
+    add_wait_arguments(parser, "wait until the checks are done, then merge the pull request")
     parser.set_defaults(run=run, usage_error=parser.error)
     parser.workq_mutates = True
     parser.workq_glance = None  # --form needs a template in the repo
@@ -36,17 +40,20 @@ def register(subparsers):
 @reporting_errors
 def run(args):
     if args.form:
-        if args.file is not None or args.section is not None or args.dry_run or args.merge:
+        if (args.file is not None or args.section is not None or args.dry_run or args.merge
+                or args.wait or args.timeout):
             args.usage_error("--form takes no FILE or other options")
         sys.stdout.write(publishing.form("."))
         return 0
     if args.file is None:
         args.usage_error("give FILE, or --form")
+    minutes = wait_minutes(args)
     if not args.dry_run:
         leads.require(Queue("."), "workq publish",
                       "A worker suggests new tasks with `workq propose FILE`")
     result = publishing.publish(".", args.file, section=args.section, dry_run=args.dry_run,
-                                merge=args.merge)
+                                merge=args.merge, wait=minutes,
+                                note=lambda message: say(f"workq: {message}", file=sys.stderr))
     if args.dry_run:
         sys.stdout.write(result.diff or "")
         return 0

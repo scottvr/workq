@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from workq import tasks as tasklib
-from workq import floors, pins, templates
+from workq import check_wait, floors, pins, templates
 from workq.claims import ClaimsError, Queue
 from workq.completed import COMPLETED, TASKS
 from workq.github import PullRequests
@@ -48,8 +48,13 @@ class Published:
     diff: str | None = None
 
 
-def publish(repo, source, *, section=None, dry_run=False, merge=False):
-    """Publish the boxes in `source` and return what happened. `source` may be `-` for stdin."""
+def publish(repo, source, *, section=None, dry_run=False, merge=False, wait=None,
+            note=lambda message: None):
+    """Publish the boxes in `source` and return what happened. `source` may be `-` for stdin.
+
+    With `wait`, a number of minutes, the pull request is merged once its checks are done, which is
+    waited for that long at most.
+    """
     queue = Queue(repo)
     snapshot = queue.load()
     config = queue.config(snapshot)
@@ -111,6 +116,7 @@ def publish(repo, source, *, section=None, dry_run=False, merge=False):
             fromfile=f"a/{TASKS}", tofile=f"b/{TASKS}"))
         return Published(branch, count=len(incoming), diff=diff)
 
+    commit = None
     if not open_pull:
         if exists:
             commit = queue.fetch_branch(branch)
@@ -127,7 +133,16 @@ def publish(repo, source, *, section=None, dry_run=False, merge=False):
         number = open_pull.number
 
     merged = False
-    if merge:
+    if wait is not None:
+        commit = commit or queue.fetch_branch(branch)
+        try:
+            check_wait.wait(pulls, number, commit, wait, note)
+        except check_wait.Stopped as error:
+            raise PublishError(f"{error}\nPR {number} was left as it is; running this again carries "
+                               "on with it") from error
+        pulls.merge(number, commit)
+        merged = True
+    elif merge:
         pulls.merge(number)
         merged = True
     return Published(branch, number, merged=merged, already=bool(open_pull) and not merged,

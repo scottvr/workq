@@ -4,15 +4,13 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from workq import floors, reviewing
+from workq import check_wait, floors, reviewing
 from workq import tasks as tasklib
 from workq.claims import ClaimsError
 from workq.github import GitHubError
 from workq.tasks import matching, shorten
-from workq.watching import _PENDING
 
 TASKS = "TASKS.md"
-_PASSED = {"SUCCESS", "SKIPPED", "NEUTRAL"}
 
 
 class CannotMerge(ClaimsError):
@@ -20,39 +18,29 @@ class CannotMerge(ClaimsError):
 
 
 def merge(queue, pulls, number, commit, *, test_command=None, merge_commit=False,
-          note=lambda message: None):
+          wait=None, note=lambda message: None):
     """Merge pull request `number` at `commit`, checking the queue, checks and review.
 
     It is squashed, or with `merge_commit` merged with a merge commit, after the same checks.
 
+    With `wait`, a number of minutes, first wait that long at most for the checks to be done.
+
     `test_command` is run on the merged result when given, and is required when the target moved
     since the checks ran. Return the target branch. Nothing is merged if any check refuses.
     """
-    snapshot = queue.load()
-    claims = [claim for claim in snapshot.claims.values() if claim.pr == number]
-    if not claims:
-        raise CannotMerge(f"no claim record names PR {number}")
-    if len(claims) > 1:
-        tasks = ", ".join(sorted(claim.task for claim in claims))
-        raise CannotMerge(f"more than one claim record names PR {number}: {tasks}")
-    claim = claims[0]
+    if wait is not None:
+        # What waiting cannot change is refused first. Everything is checked again afterwards.
+        _claim_and_pull(queue, pulls, number)
+        _check_merge_commits(pulls, number, merge_commit)
+        check_wait.wait(pulls, number, commit, wait, note)
 
-    pull = pulls.get(number)
-    if pull.state == "merged":
-        raise CannotMerge(f"PR {number} is already merged")
-    if pull.state != "open":
-        raise CannotMerge(f"PR {number} is {pull.state}, not open")
-    _check_claim_pull(claim, pull, queue)
+    claim, pull = _claim_and_pull(queue, pulls, number)
 
     checks = list(pulls.checks(number))
     _check_checks(checks, number)
     if not checks:
         note(f"PR {number} has no checks reported")
-    if merge_commit and not pulls.allows_merge_commits():
-        raise CannotMerge(f"this repo does not allow merge commits, so PR {number} was not merged; "
-                          "allow them in the repo's settings on GitHub, or leave out "
-                          "--merge-commit to squash")
-
+    _check_merge_commits(pulls, number, merge_commit)
     repo = os.fspath(queue.repo)
     code, remote, err = reviewing._git(repo, "remote", "get-url", "origin")
     if code != 0:
@@ -136,6 +124,33 @@ def merge(queue, pulls, number, commit, *, test_command=None, merge_commit=False
     return pull.base
 
 
+def _claim_and_pull(queue, pulls, number):
+    """Return the claim that names pull request `number`, and its details, if it can be merged."""
+    snapshot = queue.load()
+    claims = [claim for claim in snapshot.claims.values() if claim.pr == number]
+    if not claims:
+        raise CannotMerge(f"no claim record names PR {number}")
+    if len(claims) > 1:
+        tasks = ", ".join(sorted(claim.task for claim in claims))
+        raise CannotMerge(f"more than one claim record names PR {number}: {tasks}")
+    claim = claims[0]
+
+    pull = pulls.get(number)
+    if pull.state == "merged":
+        raise CannotMerge(f"PR {number} is already merged")
+    if pull.state != "open":
+        raise CannotMerge(f"PR {number} is {pull.state}, not open")
+    _check_claim_pull(claim, pull, queue)
+    return claim, pull
+
+
+def _check_merge_commits(pulls, number, merge_commit):
+    if merge_commit and not pulls.allows_merge_commits():
+        raise CannotMerge(f"this repo does not allow merge commits, so PR {number} was not merged; "
+                          "allow them in the repo's settings on GitHub, or leave out "
+                          "--merge-commit to squash")
+
+
 def _check_claim_pull(claim, pull, queue):
     if pull.fork:
         raise CannotMerge(f"PR {pull.number} is from a fork, not the claim's branch "
@@ -150,13 +165,7 @@ def _check_claim_pull(claim, pull, queue):
 
 
 def _check_checks(checks, number):
-    pending, failed = [], []
-    for check in checks:
-        result = (check.result or "").strip().upper()
-        if result in _PENDING:
-            pending.append(f"{check.name} is {result or 'pending'}")
-        elif result not in _PASSED:
-            failed.append(f"{check.name} is {result or 'not reported'}")
+    pending, failed = check_wait.judge(checks)
     if pending and failed:
         raise CannotMerge(f"PR {number} has pending and failed checks: "
                           f"{'; '.join(pending + failed)}")

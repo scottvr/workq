@@ -5,7 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from tests import test_submitting
+from tests import test_check_wait, test_submitting
 from tests.repos import commit_file, git, link_program
 
 PASSING_CHECK = {
@@ -182,6 +182,54 @@ class MergeTest(test_submitting.SubmittingTest):
     def test_a_pending_check_is_refused(self):
         self.ready(checks=[{**PASSING_CHECK, "status": "IN_PROGRESS", "conclusion": None}])
         self.assert_refused(1, self.on_github()[0]["headRefOid"], "pending check")
+
+    def waiting(self, then):
+        """A pull request with a running check. `then` changes it while `merge --wait` sleeps."""
+        pull = self.ready(checks=[{**PASSING_CHECK, "status": "IN_PROGRESS", "conclusion": None}])
+        pull["mergeable"] = "MERGEABLE"
+        self.save_pulls([pull])
+
+        def change():
+            if self.on_github()[0]["state"] == "OPEN":
+                self.save_pulls([{**pull, **then}])
+        return pull, test_check_wait.Clock(change)
+
+    def test_wait_merges_once_the_checks_are_done(self):
+        pull, clock = self.waiting({"statusCheckRollup": [PASSING_CHECK]})
+        with clock.running():
+            code, out, err = self.merge(1, pull["headRefOid"], "--wait")
+        self.assertEqual(code, 0, err)
+        self.assertIn("waiting for PR 1: tests is IN_PROGRESS", err)
+        self.assertIn("Merged PR 1 into trunk", out)
+        self.assertEqual(self.on_github()[0]["state"], "MERGED")
+
+    def test_wait_stops_at_a_failed_check(self):
+        pull, clock = self.waiting(
+            {"statusCheckRollup": [{**PASSING_CHECK, "conclusion": "FAILURE"}]})
+        with clock.running():
+            code, out, err = self.merge(1, pull["headRefOid"], "--wait")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("failed check", err)
+        self.assertEqual(self.on_github()[0]["state"], "OPEN")
+
+    def test_wait_ends_after_the_timeout(self):
+        pull, clock = self.waiting({})
+        with clock.running():
+            code, _, err = self.merge(1, pull["headRefOid"], "--wait", "--timeout", "2")
+        self.assertEqual(code, 1)
+        self.assertIn("after 2 minute(s)", err)
+        self.assertEqual(clock.now, 120)
+        self.assertEqual(self.on_github()[0]["state"], "OPEN")
+
+    def test_wait_does_not_wait_for_a_pull_request_without_a_claim(self):
+        self.ready()
+        with test_check_wait.Clock().running():
+            self.assert_refused(99, self.on_github()[0]["headRefOid"], "no claim record", "--wait")
+
+    def test_a_timeout_needs_wait(self):
+        self.ready()
+        self.assert_refused(1, self.on_github()[0]["headRefOid"], "--timeout needs --wait",
+                            "--timeout", "2")
 
     def test_skipped_checks_count_as_passed(self):
         self.ready(checks=[{**PASSING_CHECK, "conclusion": "SKIPPED"}])
