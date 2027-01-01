@@ -119,7 +119,7 @@ class DashboardTest(unittest.TestCase):
                 self.assertEqual(
                     sorted(set(wanted) - paths(LOOKS[name]())), [],
                     f"the dashboard reads these fields of `workq {name} --json`. Keep them, or "
-                    "change workq/dashboard/hooks/views.tsx and its tests/fields.ts with them")
+                    "change workq/dashboard/hooks/looks.ts (views.tsx for the overview) and its tests/fields.ts with them")
 
 
 if __name__ == "__main__":

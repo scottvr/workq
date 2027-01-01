@@ -16,7 +16,7 @@ declare module 'claude-code' {
       looks: Shaped<{ looks: Look[]; error: string }>
       found: Shaped<Record<string, Found>>
       current: Shaped<string>
-      styles: Shaped<Record<string, 'designed' | 'plain'>>
+      styles: Shaped<Record<string, string>>
       now: Shaped<number>
     }
   }

@@ -47,7 +47,7 @@ claude --plugin-dir PATH/TO/workq/workq/dashboard
 - `/workq` opens the overview.
 - `/workq LOOK`, such as `/workq prices`, opens that one.
 - Click a name at the top, or one with `›` behind it, to go to another look. `more ›` lists all commands, and those that can be looked at can be clicked.
-- Click `designed` and `plain` to switch the look on screen between its design and a plain table of the same facts. The main looks start designed, the others plain. Your choice is kept for each look, also for later sessions.
+- Click the names under the looks, such as `[board] cards  bars  checklist  table  plain`, to see the same facts in the next of these ways. The first is how the look was designed, and `plain` shows every fact. Only those that fit the look are there, and the overview has one design. The main looks start as designed, the others plain. Your choice is kept for each look, also for later sessions.
 
 Only the look on screen runs, at most once a minute, and only while the pane is on screen. Until new facts are there the last ones stay, and the line under the names says how old they are. After you update workq, type `/workq` again to read its list of commands again.
 
@@ -63,7 +63,19 @@ workq dashboard remove
 
 ## Change it
 
-`hooks/register.tsx` asks `workq commands --json` which looks there are, runs the one on screen with the arguments in `data`, and keeps what it found. `hooks/views.tsx` draws the facts, with one function for each look. Keep to these rules, so that it stays one dashboard:
+`hooks/register.tsx` asks `workq commands --json` which looks there are, runs the one on screen with the arguments in `data`, and keeps what it found. `hooks/looks.ts` describes what each look shows, and `hooks/views.tsx` draws it. Only `overview` is a function of its own.
+
+A description names an archetype and says which field is the title, the state, the value and the details. The top of `hooks/looks.ts` explains how to write one. To try another look for a view, change the word in `as`:
+
+| archetype | shows | fits if the look has |
+|---|---|---|
+| `board` | things grouped by state | a list whose records differ in state |
+| `cards` | a title with a line of details | details |
+| `bars` | one value compared | a value |
+| `checklist` | a mark, a name and a detail | a state or details |
+| `table` | a column for each | details |
+
+If a look has several parts, those that an archetype does not fit stay as they are. Keep to these rules, so that it stays one dashboard:
 
 - A view MUST NOT change anything. Show the command for the next step, and let the person run it.
 - What needs the person comes first, then what is going on, then the past.
@@ -72,10 +84,10 @@ workq dashboard remove
 - One line for each thing, cut to the width of the pane. Details are dim and on a second line.
 - Show a task by its name and first sentence, not by its ID.
 - Say when there is nothing to show.
-- Every field that a design reads is listed in `tests/fields.ts`. The dashboard's tests check that the list is complete, and `tests/test_dashboard.py`, which GitHub runs, checks that workq still gives each of them. If it fails for your change of a command, keep the field or change the design with it.
+- Every field that a design reads is listed in `tests/fields.ts`. Do not write it yourself: if it does not match the descriptions, the dashboard's tests print what it should be. `tests/test_dashboard.py`, which GitHub runs, checks that workq still gives each of them. If it fails for your change of a command, keep the field or change the design with it.
 - If a fact is missing, add it to the command's `--json` in workq first. Then everyone has it, not only those who use this dashboard.
 
-Plain is the same code for every look. A look without a function is always drawn that way, and one without `data` as the text it prints, so a new command of workq appears without a change here.
+Plain is the same code for every look. A look without a description is always drawn that way, and one without `data` as the text it prints, so a new command of workq appears without a change here.
 
 The tests need Claude Code, so GitHub does not run them. They use neither a model nor your queue. Run them after a change, and look at the result in a narrow and in a wide pane:
 

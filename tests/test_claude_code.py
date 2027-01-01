@@ -313,6 +313,7 @@ class PackageTest(unittest.TestCase):
         names = {path.relative_to(claude_code.FOLDER).as_posix() for path in needed}
         self.assertLessEqual({".claude-plugin/plugin.json", ".claude-plugin/marketplace.json",
                               "hooks/hooks.json", "hooks/register.tsx", "hooks/views.tsx",
+                              "hooks/looks.ts", "hooks/describe.ts",
                               "types/index.d.ts"}, names)
 
     def test_the_names_in_the_files_are_those_that_workq_uses(self):

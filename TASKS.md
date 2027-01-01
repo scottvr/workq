@@ -58,10 +58,10 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Why: the designs in the dashboard's `hooks/views.tsx` are about 300 lines of code for five kinds of layout. A description is less to maintain, and trying another look for a view then takes one word.
   Not part of this: settings with which users change the layout, and `overview`, which stays a design of its own.
   Done when:
-  - [ ] There are five archetypes: board (things grouped by state), cards (a title with a line of details), bars (one value compared), checklist (a mark, a name, a detail) and table.
-  - [ ] Each look except `overview` is a short description: its archetype, and which field is the title, the state, the value and the details. The designs look as good as before, or the pull request says what was given up.
-  - [ ] The switch in the pane goes through the archetypes that fit the look, besides plain.
-  - [ ] `tests/fields.ts` is made from the descriptions where that is possible.
+  - [x] There are five archetypes: board (things grouped by state), cards (a title with a line of details), bars (one value compared), checklist (a mark, a name, a detail) and table.
+  - [x] Each look except `overview` is a short description: its archetype, and which field is the title, the state, the value and the details. The designs look as good as before, or the pull request says what was given up.
+  - [x] The switch in the pane goes through the archetypes that fit the look, besides plain.
+  - [x] `tests/fields.ts` is made from the descriptions where that is possible.
 
 ## Releases
 
