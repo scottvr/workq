@@ -121,7 +121,7 @@ For each IRC chat that an agent may use, `workq settings` shows the command that
 
 ### Say how workq may run an agent for you
 
-A table `[worker]` in the operator's file, `~/.config/workq/settings.toml`, names the agent that workq may run for you and how much it may do. `workq worker --once`, run in your clone, does one task with it: it claims the task, runs your command in the task's checkout, saves the work while it runs, and pauses the claim if nothing was submitted. Without `--once`, it goes on to the next task and looks again every 5 minutes while there is none. A change request on one of its pull requests comes first. Ctrl-C once finishes the task at hand and then stops; twice stops the agent too. Three runs in a row without a submission stop it. The agent has your rights on your machine. It starts no more than `tasks_per_day` runs on one local day, counted for all your workers and repos on this machine, and none outside `hours`. A run that has begun may go on until `minutes_per_task`. `workq worker --status` shows today's runs, the limits, what runs now, and each worker that is up on your computer, for all your repos: whether it runs an agent, waits for a task, or waits for a limit and until when. A worker that has ended is not listed, however it ended. Add `--json` for the same facts as JSON.
+A table `[worker]` in the operator's file, `~/.config/workq/settings.toml`, names the agent that workq may run for you and how much it may do. `workq worker --once`, run in your clone, does one task with it: it claims the task, runs your command in the task's checkout, saves the work while it runs, and pauses the claim if nothing was submitted. Without `--once`, it goes on to the next task and looks again every `look_every` minutes, 5 unless you change it, while there is none. A change request on one of its pull requests comes first. Ctrl-C once finishes the task at hand and then stops; twice stops the agent too. Three runs in a row without a submission stop it. The agent has your rights on your machine. It starts no more than `tasks_per_day` runs on one local day, counted for all your workers and repos on this machine, and none outside `hours`. A run that has begun may go on until `minutes_per_task`. `workq worker --status` shows today's runs, the limits, what runs now, and each worker that is up on your computer, for all your repos: whether it runs an agent, waits for a task, or waits for a limit and until when. A worker that has ended is not listed, however it ended. Add `--json` for the same facts as JSON.
 
 ```toml
 [worker]
@@ -130,12 +130,14 @@ tasks_per_day = 3           # default 3
 minutes_per_task = 120      # default 120
 hours = "22:00-07:00"       # default "00:00-24:00", the whole day
 save_every = 15             # in minutes, default 15
+look_every = 5              # minutes between two looks for work, default 5
 presence = false            # default false; true shows the worker in the chat
 ```
 
 - **`command`** is a list: the program, then each of its options as a string of its own.
 - **`hours`** is when a task may be started, in the local time of your computer. An end before the start is on the next day. The start is included and the end is not, and they must differ.
-- The other limits are whole numbers of at least 1.
+- **`look_every`** is how many minutes a waiting worker lets pass before it looks for work again. The same wait applies when a limit is reached or GitHub cannot be reached, so with a long one it may start that much later than `hours` allows. Versions of workq before this one take it for a mistake and turn the worker off.
+- `look_every` and the other limits are whole numbers of at least 1.
 - **`presence`** is `true` or `false`; see [Show your worker in the chat](#show-your-worker-in-the-chat).
 
 **A worker ID may have a command of its own**, for example to run a large model and a smaller one side by side. A worker ID with a line in `[worker.commands]` runs that command, and every other ID runs `command`:

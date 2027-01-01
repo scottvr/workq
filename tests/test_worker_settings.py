@@ -15,8 +15,7 @@ COMMAND = 'command = ["claude", "-p"]\n'
 CHAT = '[chat.main]\nenabled = true\n'
 REPO_CHAT = CHAT + 'server = "irc.example.invalid"\nchannel = "#workq"\n'
 DEFAULTS = {"command": [], "tasks_per_day": 3, "minutes_per_task": 120, "hours": "00:00-24:00",
-            "save_every": 15, "commands": {},
-            "presence": False}
+            "save_every": 15, "look_every": 5, "commands": {}, "presence": False}
 OWN = COMMAND + '[worker.commands]\nbig = ["claude", "--model", "opus"]\n'
 
 
@@ -27,12 +26,13 @@ def parse(text):
 class ParsingTest(unittest.TestCase):
     def test_every_setting_is_read(self):
         result = parse('[worker]\n' + COMMAND + 'tasks_per_day = 1\nminutes_per_task = 45\n'
-                       'hours = "22:00-07:00"\nsave_every = 5\n')
+                       'hours = "22:00-07:00"\nsave_every = 5\nlook_every = 2\n')
         self.assertEqual((result.errors, result.warnings), ([], []))
         self.assertTrue(result.worker.allowed)
         self.assertEqual(result.worker.values, {
             "command": ("claude", "-p"), "tasks_per_day": 1, "minutes_per_task": 45,
-            "hours": "22:00-07:00", "save_every": 5, "commands": {}, "presence": False})
+            "hours": "22:00-07:00", "save_every": 5, "look_every": 2, "commands": {},
+            "presence": False})
         # There is no [worker.commands] here, and presence is left out.
         self.assertEqual(result.worker.sources.pop("commands"), "default")
         self.assertEqual(result.worker.sources.pop("presence"), "default")
@@ -41,7 +41,8 @@ class ParsingTest(unittest.TestCase):
     def test_a_wrong_value_is_an_error_and_leaves_no_command(self):
         wrong = [("command", value) for value in
                  ('"claude -p"', "[]", '[""]', '[" "]', '["claude", 1]', '["a\\u0000b"]', "true")]
-        wrong += [(key, value) for key in ("tasks_per_day", "minutes_per_task", "save_every")
+        wrong += [(key, value) for key in ("tasks_per_day", "minutes_per_task", "save_every",
+                                   "look_every")
                   for value in ("0", "-1", "1.5", "true", '"3"', "[3]")]
         wrong += [("presence", value) for value in ("1", '"true"', "[true]")]
         wrong += [("hours", value) for value in
@@ -70,7 +71,7 @@ class ParsingTest(unittest.TestCase):
         result = parse("[worker]\n" + COMMAND + "task_per_day = 1\n")
         self.assertEqual(result.errors, [
             f"{FILE}: unknown key worker.task_per_day. The keys are command, tasks_per_day, "
-            "minutes_per_task, hours, save_every, commands, presence"])
+            "minutes_per_task, hours, save_every, look_every, commands, presence"])
         self.assertEqual(result.warnings, [])
         self.assertFalse(result.worker.allowed)
 
@@ -180,7 +181,8 @@ class WorkerSettingsTest(test_choosing.ChoosingTest):
             "settings": {**DEFAULTS, "command": ["claude", "-p"], "tasks_per_day": 1},
             "sources": {"command": "operator", "tasks_per_day": "operator",
                         "minutes_per_task": "default", "hours": "default",
-                        "save_every": "default", "commands": "default", "presence": "default"}})
+                        "save_every": "default", "look_every": "default",
+                        "commands": "default", "presence": "default"}})
         code, out, err = self.workq("settings")
         self.assertEqual((code, err), (0, ""))
         self.assertIn(f'worker.command = ["claude", "-p"]  (from {self.own})\n'
@@ -188,6 +190,7 @@ class WorkerSettingsTest(test_choosing.ChoosingTest):
                       "worker.minutes_per_task = 120  (from default)\n"
                       'worker.hours = "00:00-24:00"  (from default)\n'
                       "worker.save_every = 15  (from default)\n"
+                      "worker.look_every = 5  (from default)\n"
                       "worker.presence = false  (from default)\n"
                       "workq may run an agent for you: yes\n", out)
 

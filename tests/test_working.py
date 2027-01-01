@@ -340,8 +340,8 @@ class LoopTest(AgentRepo):
         self.waits.append(seconds)
         raise KeyboardInterrupt
 
-    def loop(self, mode):
-        self.agent(mode)
+    def loop(self, mode, **settings):
+        self.agent(mode, **settings)
         return self.workq("worker", "--worker", "w1")
 
     def states(self):
@@ -363,7 +363,12 @@ class LoopTest(AgentRepo):
         self.assertEqual(code, 130, err)
         self.assertEqual(self.states(), ["submitted", "submitted"])
         self.assertEqual(len(out.splitlines()), 2)
-        self.assertEqual(self.waits, [looping.LOOK_EVERY])
+        self.assertEqual(self.waits, [300.0])
+
+    def test_look_every_says_how_long_it_waits_between_looks(self):
+        code, _, err = self.loop("finish", look_every=2)
+        self.assertEqual(code, 130, err)
+        self.assertEqual(self.waits, [120.0])
 
     def up(self):
         """Return what `--status --json` says of the workers that are up."""
@@ -489,7 +494,7 @@ class LoopTest(AgentRepo):
         self.assertEqual(code, 130, err)
         self.assertIn("tasks_per_day: 1 runs were started today", err)
         self.assertEqual(self.states(), ["submitted"])
-        self.assertEqual(self.waits, [looping.LOOK_EVERY])
+        self.assertEqual(self.waits, [300.0])
 
     def test_looking_and_finding_nothing_is_not_counted(self):
         self.hold("One.", worker="bob")

@@ -46,8 +46,8 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Why: it looks every 5 minutes, and that cannot be changed. On 2027-01-01 a worker claimed a task about 5 minutes after the one it needed was merged, which is about as long as many tasks take. From proposal #229.
   Not part of this: webhooks or other ways to wake a worker, and how often a worker looks at its claim while the agent runs.
   Done when:
-  - [ ] `look_every` in `[worker]` of the operator's own settings file says how many minutes lie between two looks for work, as a whole number from 1. It is 5 if it is not set, and nothing changes for anyone who does not set it. Any other value is an error that names the key, as for the other keys.
-  - [ ] `workq worker --help`, `workq settings` and the quick start say so. The changelog entry says that earlier versions turn the worker off when they find the key.
+  - [x] `look_every` in `[worker]` of the operator's own settings file says how many minutes lie between two looks for work, as a whole number from 1. It is 5 if it is not set, and nothing changes for anyone who does not set it. Any other value is an error that names the key, as for the other keys.
+  - [x] `workq worker --help`, `workq settings` and the quick start say so. The changelog entry says that earlier versions turn the worker off when they find the key.
 
 - [ ] (up-for-sure) Do not list a worker that has crashed as up.
   Why: when several `workq worker --status` run at the same moment, one can hold the lock of a crashed worker for an instant while it checks it, and another then takes that worker for one that is up. It was seen in 101 of 1800 looks that ran without a pause, never in single ones.
