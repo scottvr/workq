@@ -18,7 +18,10 @@ def register(subparsers):
                     "changes nothing on GitHub, in the queue or in the current checkout, and does "
                     f"not merge. {WARNING} It warns when the pull request changes .github/, "
                     "AGENTS.md, CLAUDE.md, or boxes in TASKS.md other than its own. --diff adds "
-                    "the whole diff; --json gives the same facts. It exits with 1 if a component "
+                    "the whole diff; --json gives the same facts. With --test, one line says whether "
+                    "COMMAND passed, its exit status and how long it took, followed by the last "
+                    "5 lines of its output, or 40 if it failed. The whole output is kept in a "
+                    "file outside the checkout, which the report names, and is in --json. It exits with 1 if a component "
                     "cannot be read, or if --test was given and its command failed or could not "
                     "run because of a conflict.")
     parser.add_argument("pull", metavar="PR",

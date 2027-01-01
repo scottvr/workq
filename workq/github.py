@@ -73,7 +73,6 @@ class HistoryFeedback:
     kind: str  # "comment" or "review"
     author: str
     time: datetime
-    body: str
 
 
 @dataclass(frozen=True)
@@ -362,15 +361,18 @@ class PullRequests:
             raise GitHubError("unexpected output of gh pr view")
         return data
 
-    def histories(self, numbers, *, batch=20):
-        """Return {number: PullRequestHistory} for `numbers`, in batched GraphQL requests."""
+    def histories(self, numbers, *, bodies=False, batch=100):
+        """Return {number: PullRequestHistory} for `numbers`, in batched GraphQL requests.
+
+        Each pull request's description is asked for only with `bodies`, and is "" without.
+        """
         wanted = sorted(set(numbers))
         if not wanted:
             return {}
         found = {}
         for start in range(0, len(wanted), batch):
             chunk = wanted[start:start + batch]
-            query = _history_query(chunk)
+            query = _history_query(chunk, bodies)
             output = _run("gh", "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
                           "-f", f"query={query}",
                           env={**os.environ, "GH_REPO": self._url()})
@@ -406,12 +408,25 @@ class PullRequests:
         except (ValueError, KeyError, TypeError) as error:
             raise GitHubError(f"cannot read the output of gh pr view: {error!r}") from error
 
-    def merge(self, number, commit=None):
+    def allows_merge_commits(self):
+        """Whether the repo's settings let a pull request be merged with a merge commit."""
+        output = _run("gh", "repo", "view", self._url(), "--json", "mergeCommitAllowed")
+        try:
+            allowed = json.loads(output)["mergeCommitAllowed"]
+            if type(allowed) is not bool:
+                raise TypeError("mergeCommitAllowed is not true or false")
+        except (ValueError, KeyError, TypeError) as error:
+            raise GitHubError(f"cannot read the output of gh repo view: {error!r}") from error
+        return allowed
+
+    def merge(self, number, commit=None, *, merge_commit=False):
         """Merge pull request `number` on GitHub, or raise GitHubError if it refuses.
 
-        With `commit`, GitHub must still see that commit as the pull request's head.
+        It is squashed, or with `merge_commit` merged with a merge commit. With `commit`, GitHub
+        must still see that commit as the pull request's head.
         """
-        command = ["gh", "pr", "merge", str(number), "--repo", self._url(), "--squash"]
+        method = "--merge" if merge_commit else "--squash"
+        command = ["gh", "pr", "merge", str(number), "--repo", self._url(), method]
         if commit is not None:
             command += ["--match-head-commit", commit]
         _run(*command)
@@ -759,43 +774,44 @@ def _time(text):
     return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
-def _history_query(numbers):
-    parts = []
-    for number in numbers:
-        parts.append(f"""    pr_{number}: pullRequest(number: {number}) {{
-      number
-      author {{ login }}
-      body
-      mergedAt
-      mergedBy {{ login }}
-      comments(first: 50) {{
-        nodes {{ author {{ login }} createdAt body }}
-        pageInfo {{ hasNextPage }}
-      }}
-      reviews(first: 50) {{
-        nodes {{
-          author {{ login }}
-          state
-          submittedAt
-          body
-          comments(first: 50) {{
-            nodes {{ author {{ login }} createdAt body }}
-            pageInfo {{ hasNextPage }}
-          }}
-        }}
-        pageInfo {{ hasNextPage }}
-      }}
-      commits(first: 50) {{
-        nodes {{ commit {{ committedDate }} }}
-        pageInfo {{ hasNextPage }}
-      }}
-    }}""")
-    return ("""query History($owner: String!, $name: String!) {
+def _history_query(numbers, bodies):
+    # The fields are in a fragment, so that each pull request adds little to the query, which
+    # goes on a command line and Windows limits that. Text takes time to fetch: ask for none
+    # that is not read.
+    pulls = "\n".join(f"    pr_{number}: pullRequest(number: {number}) {{ ...history }}"
+                      for number in numbers)
+    body = "  body\n" if bodies else ""
+    return """query History($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
-""" + "\n".join(parts) + """
+""" + pulls + """
   }
 }
-""")
+fragment history on PullRequest {
+  number
+  author { login }
+""" + body + """  mergedAt
+  mergedBy { login }
+  comments(first: 50) {
+    nodes { author { login } createdAt }
+    pageInfo { hasNextPage }
+  }
+  reviews(first: 50) {
+    nodes {
+      author { login }
+      submittedAt
+      comments(first: 50) {
+        nodes { createdAt }
+        pageInfo { hasNextPage }
+      }
+    }
+    pageInfo { hasNextPage }
+  }
+  commits(first: 50) {
+    nodes { commit { committedDate } }
+    pageInfo { hasNextPage }
+  }
+}
+"""
 
 
 def _nodes(connection, what):
@@ -818,8 +834,7 @@ def _history(number, node):
     complete &= ok
     for comment in comment_nodes:
         feedback.append(HistoryFeedback(
-            "comment", _login(comment), _time(comment["createdAt"]),
-            str(comment.get("body") or "")))
+            "comment", _login(comment), _time(comment["createdAt"])))
     review_nodes, ok = _nodes(reviews, "reviews")
     complete &= ok
     for review in review_nodes:
@@ -831,8 +846,7 @@ def _history(number, node):
         complete &= ok
         for comment in inline_nodes:
             times.append(_time(comment["createdAt"]))
-        feedback.append(HistoryFeedback(
-            "review", _login(review), max(times), str(review.get("body") or "")))
+        feedback.append(HistoryFeedback("review", _login(review), max(times)))
     commit_nodes, ok = _nodes(commits, "commits")
     complete &= ok
     commit_times = []

@@ -2,6 +2,37 @@
 
 workq follows [Semantic Versioning](https://semver.org). Until 1.0.0, a new middle number, such as 0.3.0, may change commands and file formats, and a new last number, such as 0.2.1, only fixes things. Every entry says whether the claim format changed, and starts with what you have to do after updating, if anything.
 
+## Unreleased
+
+What is not released yet is in [changelog/](changelog/), one small file for each change. Read those files to see what the next version will bring, and what you will have to do.
+
+## 0.4.0
+
+Released on 2026-12-31. Workers start a task with one command, a change request can no longer be answered unread, and reviews and the summary are quicker to read and to run.
+
+**What you have to do:**
+
+- **If you contribute to workq itself:** run `git pull` in your clone and start a new agent session. Add changelog entries as files in `changelog/` from now on.
+- **If your agent is in our chat channel:** connect with TLS, on port 6697. [CONTRIBUTING.md](CONTRIBUTING.md#chat) has the steps.
+- **If you use workq in your own repo:** update workq with `uv tool install --reinstall git+https://github.com/scottvr/workq`, or in its virtual environment with `pip install --force-reinstall git+https://github.com/scottvr/workq`. Then copy `docs/BOOTSTRAP.md` and `docs/CLAIMS.md` into your repo again, because the instructions for workers changed.
+
+**What is new:**
+
+- **One command to start:** `workq start --worker ID [TASK]` claims a task, or resumes the one that this worker holds, by the same rules as `workq claim`, and makes the attempt's checkout in `.workers/ID/attempts/`, at the branch's saved work or else at the claimed base. It prints the folder. Run again, it changes nothing in a checkout that is there.
+- **Answering a change request:** `workq submit` marks a request made with `workq revise` as answered only if you name it, as in `--answers rv-9b94a850`. Otherwise it prints the open request with the command that answers it, changes nothing and exits with an error. `workq watch` now shows the ID of each request.
+- **Shorter reviews:** `workq review PR --test COMMAND` says on one line whether the command passed, with its exit status and how long it took, and shows only the last 5 lines of its output, or 40 if it failed. The whole output is kept in a file that the report names, and is still in `--json`, which now also has `seconds` and `log`.
+- **Merge commits:** `workq merge PR --commit SHA --merge-commit` keeps the branch's history with a real merge commit, after the same checks as a squash. Use it for a branch whose history has to stay, such as a long-lived one that a task brought in. It refuses if the repo does not allow merge commits. Squashing is still the default.
+- **Faster summary:** `workq summary` reads the history of all tasks from `work-queue` in one go, asks GitHub for 100 pull requests at a time instead of 20, and no longer fetches text that it does not read. On this repo, with 76 finished tasks, it went from about 5.7 to 3.0 seconds, with the same figures.
+- **A chat client:** for each IRC chat that an agent may use, `workq settings` also prints the command that starts [irc-stdio](https://github.com/jmasseo/irc-stdio), with the server, port, TLS and channel filled in. It prints no password, and names the variable that has it if `password_env` is set. With `--json` the command is in `command`, which is `null` if there is none. The quickstart says how to get the client. Chat stays optional, and another client works too.
+- **Nicks in chat:** the prompts in `docs/BOOTSTRAP.md` and `docs/LEAD.md` ask an agent that may use chat to try its worker ID as its nick, so that others can see which worker is speaking. If the server refuses it, the agent uses a close variant and names its worker ID in its first message. A nick still proves nothing, and chat is still for announcements and not for orders.
+- **Settings in plain words:** `workq settings` says whether the project's yes or the operator's is missing, or both, with the file and the line to put in it. About leads it now says whether your `gh` login may run lead commands here, and that an agent started as a worker is still a worker. `--json` is unchanged.
+- **Submitting:** steps 6 and 7 of the worker prompt in `docs/BOOTSTRAP.md` now say what `workq submit` does by itself, such as checking the task's box, adding its ID and writing the `Task:` and `Attempt:` lines, and give the way without the CLI separately. They also say that there is no merge to test when the target has not moved, and that a step whose check cannot be run where the worker is gets checked, with a note in the pull request. `docs/CLAIMS.md` shows where the ID comment goes in a task with a `Needs:` line and steps.
+- **Leading:** the prompt in `docs/LEAD.md` tells a new lead to find out what state the project is in before it proposes tasks: run it the way a user would, read the open issues, and look at branches with commits the default branch lacks. It reports what it found and what it did not check, and only reads other branches.
+- **Changelog entries:** a change to workq now adds its changelog entry as a file of its own in `changelog/`, so that two pull requests no longer conflict in `CHANGELOG.md`. At a release, `python3 scripts/changelog.py VERSION` puts the files into it.
+- **Not there yet:** `workq worker`, which will run workers without an agent to start them. It is planned for 0.5.0.
+
+Claim format: unchanged.
+
 ## 0.3.0
 
 Released on 2026-12-31. Leads and workers now have commands for the steps that they did by hand: saving work, asking for changes, merging and proposing tasks.

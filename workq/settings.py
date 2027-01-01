@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shlex
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -61,6 +62,29 @@ class Entry:
     def allowed(self):
         return not self.wrong and not self.missing_yes() and not self.missing_settings()
 
+    def speaks_irc(self):
+        return self.values["protocol"].casefold() == "irc"
+
+    def unprintable(self):
+        """Return the settings that could forge lines of output or hide text in a command."""
+        return [key for key in ("server", "channel") if not self.values[key].isprintable()]
+
+    def command(self):
+        """Return the irc-stdio command for this chat, or None if there is none to give.
+
+        It is quoted for a POSIX shell. irc-stdio takes a password only as an option, so the
+        command leaves it out.
+        """
+        if not self.allowed or not self.speaks_irc() or self.unprintable():
+            return None
+        # `--name=value` also holds for a value that starts with a dash. The port is always there
+        # because irc-stdio would otherwise take it from the environment variable IRC_PORT.
+        words = ["irc-stdio", f"--host={self.values['server']}", f"--port={self.values['port']}"]
+        if self.values["tls"]:
+            words.append("--tls")
+        words.append(f"--channel={self.values['channel']}")
+        return shlex.join(words)
+
     def missing_yes(self):
         missing = []
         if not self.repo_yes:
@@ -82,7 +106,8 @@ class Entry:
     def to_data(self):
         return {"allowed": self.allowed, "repo_yes": self.repo_yes,
                 "operator_yes": self.operator_yes, "wrong": list(self.wrong),
-                "missing_yes": self.missing_yes(), "missing_settings": self.missing_settings()}
+                "missing_yes": self.missing_yes(), "missing_settings": self.missing_settings(),
+                "command": self.command()}
 
 
 @dataclass(frozen=True)

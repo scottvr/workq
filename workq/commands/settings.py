@@ -20,12 +20,15 @@ def register(subparsers):
                     "the server, port and tls when the repo leaves them out, and password_env, "
                     "the name of an environment variable that holds the password. workq never "
                     "reads that variable. The command says for each chat whether an agent started "
-                    "here may use it, or what is missing. Unknown sections and keys are warnings. "
+                    "here may use it, or what is missing. For an IRC chat that it may use, it also "
+                    "prints the command that starts the client irc-stdio, without the password. "
+                    "Unknown sections and keys are warnings. "
                     "A wrong value, or a key that looks like a password or token, is an error "
                     "that turns off only the chat it is in, while a file that is not valid TOML "
                     "turns off all. The exit status is 1 if there is any error, even if another "
                     "chat is allowed. If the repo's file has a [lead] table, it also shows the leads "
-                    "and whether the login of gh is one. It changes nothing and sends nothing to chat.")
+                    "and whether the login of gh may run their commands. It changes nothing "
+                    "and sends nothing to chat.")
     parser.add_argument("--json", action="store_true", help="print the same facts as JSON")
     parser.set_defaults(run=run)
     parser.workq_mutates = False
@@ -69,10 +72,11 @@ def _render_lead(lead):
     print()
     print(f"leads: {', '.join(lead['logins']) or 'unknown'}")
     if lead["you"] is None:
-        print(f"you are a lead: unknown ({lead['problem']})")
+        print(f"whether your gh login may run lead commands here: unknown ({lead['problem']})")
     else:
-        answer = "yes" if lead["you"] else "no"
-        print(f"you are a lead: {answer} (gh is logged in as {lead['login']})")
+        may = "may" if lead["you"] else "may not"
+        print(f"the gh login {lead['login']} {may} run lead commands here")
+    print("an agent started as a worker is still a worker, whatever its login may run")
 
 
 def _render(result):
@@ -89,18 +93,45 @@ def _render(result):
         for key, value in chat.values.items():
             print(f"chat.{chat.name}.{key} = {_value(value)}  (from {files[chat.sources[key]]})")
         print(f"agents started here may use chat.{chat.name}: {_answer(chat, files)}")
+        if chat.allowed and chat.speaks_irc():
+            _render_command(chat)
+
+
+def _render_command(chat):
+    if unprintable := chat.unprintable():
+        print(f"  no command to show: {' and '.join(unprintable)} must not hold line breaks or "
+              "other characters that cannot be printed")
+        return
+    print("  to start the client irc-stdio, add --nick and your worker ID to this command, which "
+          "is quoted for sh or bash:")
+    print(f"  {chat.command()}")
+    if variable := chat.values["password_env"]:
+        print(f'  the server wants a password, which is in the variable {variable}: also add '
+              f'--password="${variable}"')
+        print("  while the client runs, other users of this computer may be able to see it")
+
+
+# Whose each yes is, and who writes it. It names them so that an agent does not give either one itself.
+_YES = {"repo": ("project's", "its owner"), "operator": ("operator's", "whoever runs the agent")}
 
 
 def _answer(chat, files):
     if chat.allowed:
         return "yes"
     reasons = [f"error in {files[side]}" for side in chat.wrong]
-    missing = [f"{side} yes" for side in chat.missing_yes() if side not in chat.wrong]
+    yeses = []
+    for side in chat.missing_yes():
+        if side not in chat.wrong:
+            whose, writer = _YES[side]
+            yeses.append(f"\n  the {whose} yes is missing: {writer} puts `enabled = true` under "
+                         f"[chat.{chat.name}] in {files[side]}")
+    missing = []
     for item in chat.missing_settings():
         missing.append(f"{item['setting']} (set it in {' or '.join(item['files'])})")
     if missing:
         reasons.append(f"missing: {', '.join(missing)}")
-    return f"no ({'; '.join(reasons)})"
+    answer = f"no ({'; '.join(reasons)})" if reasons else "no"
+    return answer + "".join(yeses)
 
 
 def _value(value):

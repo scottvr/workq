@@ -119,7 +119,9 @@ class LeadTest(test_choosing.ChoosingTest):
 
     def test_settings_shows_the_leads_and_whether_you_are_one(self):
         self.settings()
-        for name, answer in (("grace", "yes"), ("mallory", "no"), (None, "unknown")):
+        for name, answer in (("grace", "the gh login grace may run lead commands here"),
+                             ("mallory", "the gh login mallory may not run lead commands here"),
+                             (None, "may run lead commands here: unknown")):
             with self.subTest(name=name):
                 (self.bin / "login").unlink(missing_ok=True)
                 if name:
@@ -127,7 +129,8 @@ class LeadTest(test_choosing.ChoosingTest):
                 code, out, err = self.workq("settings")
                 self.assertEqual(code, 0, err)
                 self.assertIn("leads: Ada, grace", out)
-                self.assertIn(f"you are a lead: {answer}", out)
+                self.assertIn(answer, out)
+                self.assertIn("started as a worker is still a worker", out)
         self.log_in("grace")
         _, out, _ = self.workq("settings", "--json")
         self.assertEqual(json.loads(out)["lead"], {

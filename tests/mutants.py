@@ -24,6 +24,14 @@ class Mutation:
 
 
 MUTATIONS = (
+    Mutation("workq/merging.py", "if merge_commit and not pulls.allows_merge_commits():",
+             "if False:",
+             ("tests.test_merge.MergeCommitTest.test_a_repo_without_merge_commits_is_refused",),
+             "a merge commit is refused where the repo does not allow one"),
+    Mutation("workq/github.py", 'method = "--merge" if merge_commit else "--squash"',
+             'method = "--squash"',
+             ("tests.test_merge.MergeCommitTest.test_merges_the_exact_commit_after_passing_checks",),
+             "asking for a merge commit must never squash"),
     Mutation("workq/claims.py", 'if held.state in ("submitted", "paused"):',
              'if held.state in ("submitted", "paused", "released"):',
              ("tests.test_claims.ClaimRulesTest.test_who_may_take_a_task_in_each_state",),
@@ -104,6 +112,19 @@ MUTATIONS = (
     Mutation("workq/submitting.py", "if pull and pull.base != target:", "if pull and pull.base == target:",
              ("tests.test_submitting.RefusalTest.test_a_pull_request_into_another_branch",),
              "an existing PR must target the claimed branch"),
+    Mutation("workq/submitting.py", "if answers != revision.id:", "if answers is None:",
+             ("tests.test_revising.RevisingTest."
+              "test_an_older_id_does_not_answer_a_newer_request",),
+             "an older ID must not answer a newer change request"),
+    Mutation("workq/submitting.py", "if answers != revision.id:",
+             "if answers not in (None, revision.id):",
+             ("tests.test_revising.RevisingTest."
+              "test_submit_shows_an_open_request_and_changes_nothing_unless_it_is_named",),
+             "a submit that names no change request must not answer one"),
+    Mutation("workq/claims.py", "if revision_id is not None and claim.revise.id != revision_id:",
+             "if False:",
+             ("tests.test_revising.RevisingTest.test_a_new_request_during_submit_is_left_pending",),
+             "a change request that arrives during a submit stays open"),
     Mutation("workq/submitting.py", 'if pull and pull.state == "merged":',
              'if pull and pull.state == "closed":',
              ("tests.test_submitting.RunAgainTest.test_a_pull_request_merged_before_it_was_recorded",),

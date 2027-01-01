@@ -1,4 +1,4 @@
-"""`workq merge`: squash-merge a worker's pull request after checking it."""
+"""`workq merge`: merge a worker's pull request after checking it."""
 import argparse
 import re
 import sys
@@ -16,7 +16,10 @@ def register(subparsers):
     parser = subparsers.add_parser(
         "merge", help="merge a worker's pull request after checking it",
         description="Squash-merge pull request PR into its target, only if its head is still "
-                    "the commit SHA. Refuse, with the reason, if a check failed or is pending, "
+                    "the commit SHA. With --merge-commit, make a merge commit instead, which "
+                    "keeps the branch's history, such as that of a long-lived branch brought in; "
+                    "refuse if the repo does not allow merge commits. "
+                    "Refuse, with the reason, if a check failed or is pending, "
                     "the branch conflicts with its target, no claim record names the pull "
                     "request, or TASKS.md changes anything but the task's own box, steps and "
                     "ID. Also refuse if the target has moved since the checks ran, unless "
@@ -29,6 +32,9 @@ def register(subparsers):
     parser.add_argument("--test", metavar="COMMAND",
                         help="run COMMAND on the merged result; this runs the pull request's "
                              "code on this machine")
+    parser.add_argument("--merge-commit", action="store_true",
+                        help="keep the branch's history with a merge commit, instead of "
+                             "squashing; the checks are the same")
     parser.set_defaults(run=run)
     parser.workq_mutates = True
 
@@ -50,6 +56,7 @@ def run(args):
     leads.require(Queue("."), "workq merge")
     target = merging.merge(
         Queue("."), PullRequests("."), args.pull, args.commit, test_command=args.test,
+        merge_commit=args.merge_commit,
         note=lambda message: print(f"workq: {message}", file=sys.stderr))
     print(f"Merged PR {args.pull} into {target} at {args.commit}")
     return 0

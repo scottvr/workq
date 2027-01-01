@@ -1,0 +1,53 @@
+"""`workq start`: claim a task, or resume the one held, and give it a checkout."""
+import sys
+
+from workq import starting
+from workq.claims import ClaimsError, Queue
+from workq.commands import claim, reporting_errors
+
+
+def register(subparsers):
+    parser = subparsers.add_parser(
+        "start", help="claim or resume a task and make its checkout",
+        description="Claim a task, or resume the one you hold, by the same rules as `workq claim`, "
+                    "and make its checkout in .workers/ID/attempts/ATTEMPT, on the attempt's "
+                    "branch, at the work saved there or else at the claimed base. Print that "
+                    "folder, and nothing else, on standard output; the claim record and the repo's "
+                    "standing orders go to standard error. Run it in your clone of the repo. Run "
+                    "again, it finds the same checkout and changes nothing in it. If the checkout "
+                    "cannot be made, the claim stays: fix the cause and run it again. It exits as "
+                    "`workq claim` does when nothing can be claimed.")
+    claim.add_arguments(parser)
+    parser.set_defaults(run=run)
+    parser.workq_mutates = True
+
+
+@reporting_errors
+def run(args):
+    # Refuse what would stop the checkout before a task is taken.
+    Queue(".").check_clone()
+    root = starting.project_root(".")
+    starting.check_place(root, args.worker)
+
+    def show(record):
+        print(record.to_json(), end="", file=sys.stderr, flush=True)
+
+    def check_out(queue, record):
+        stays = f"the claim on {record.task} stays; run the same command again to carry on"
+        try:
+            claim.show_orders(queue)
+            folder = starting.make_checkout(queue, root, record, note=_note)
+        except (ClaimsError, OSError) as error:
+            _note(f"workq: {error}\nworkq: {stays}")
+            return 1
+        except KeyboardInterrupt:
+            _note(f"stopped: {stays}")
+            return claim.INTERRUPTED
+        print(folder, flush=True)
+        return 0
+
+    return claim.take(args, show, check_out)
+
+
+def _note(message):
+    print(message, file=sys.stderr)

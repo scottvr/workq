@@ -659,7 +659,7 @@ def _body(kind, data):
                 "GitHub does not run checks on it until the conflict is solved")
     if kind == "revise":
         return (f"changes requested: {_label(data)} ({data['attempt']}, {data['worker']}, "
-                f"PR {data['pr']}): {data['reason']}")
+                f"PR {data['pr']}, request {data['id']}): {data['reason']}")
     if kind == "checks-finished":
         checks = ", ".join(f"{check['name']} {check['result']}" for check in data["checks"])
         task = f" for {data['task']}" if data.get("task") else ""
