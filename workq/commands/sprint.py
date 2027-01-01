@@ -57,7 +57,7 @@ def register(subparsers):
     delivery = actions.add_parser(
         "deliver", help="preview or merge a closed sprint and sync the next one",
         description="Show the delivery and where it goes. With --yes, wait for checks, merge "
-                    "with a merge commit and verify the files on the default branch. If the "
+                    "with a merge commit and verify its files against the delivery head. If the "
                     "next sprint is open, bring the default branch into it the same way. "
                     "Allow up to an hour per pull request. Run again after a failure.")
     delivery.add_argument("--yes", action="store_true", help="carry out the delivery")

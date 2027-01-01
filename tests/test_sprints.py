@@ -728,8 +728,11 @@ class NoGapTest(SprintTest):
             commit = git(self.repo, "commit-tree", f"{head}^{{tree}}", "-p",
                          self.branch("trunk"), "-m", "Squashed")
         else:
-            commit = git(self.repo, "commit-tree", f"{head}^{{tree}}", "-p",
-                         self.branch("trunk"), "-p", head, "-m", "Merged")
+            git(self.repo, "fetch", "--quiet", "origin")
+            git(self.repo, "checkout", "--quiet", "--detach", "origin/trunk")
+            git(self.repo, "merge", "--quiet", "--no-ff", "-m", "Merged", head)
+            commit = git(self.repo, "rev-parse", "HEAD")
+        self.delivery_commit = commit
         git(self.repo, "push", "--quiet", "origin", f"{commit}:refs/heads/trunk")
         self.set_state(number, "MERGED")
 
@@ -756,6 +759,8 @@ class NoGapTest(SprintTest):
                 self.merge_sync()
 
         with (mock.patch.object(PullRequests, "progress", progress),
+              mock.patch.object(PullRequests, "merge_commit",
+                                lambda pulls, number: self.delivery_commit),
               mock.patch.object(PullRequests, "get", get),
               mock.patch.object(PullRequests, "merge", merge),
               mock.patch.object(PullRequests, "allows_merge_commits", return_value=True),
@@ -792,9 +797,31 @@ class NoGapTest(SprintTest):
         self.assertEqual(code, 0, err)
         self.assertEqual([pr["state"] for pr in self.sync_pulls()], ["MERGED"])
 
-    def test_deliver_refuses_different_files_on_retry(self):
+    def test_deliver_refuses_late_fix_before_merge(self):
+        self.merge("trunk", "late", "more")
+        self.assert_refused(self.deliver(), "sprint close")
+        self.assert_refused(self.deliver("--yes"), "sprint close")
+        self.assertEqual(self.delivery()["state"], "OPEN")
+        self.assertFalse(self.sync_pulls())
+
+    def test_deliver_rechecks_after_waiting(self):
+        with mock.patch("workq.check_wait.wait",
+                        side_effect=lambda *args: self.merge("trunk", "late", "more")):
+            self.assert_refused(self.deliver("--yes"), "sprint close")
+        self.assertEqual(self.delivery()["state"], "OPEN")
+
+    def test_deliver_syncs_late_fix_on_retry(self):
         self.merge_delivery()
         self.merge("trunk", "late", "more")
+        for _ in range(2):
+            code, _, err = self.deliver("--yes")
+            self.assertEqual(code, 0, err)
+        self.assertEqual(self.file("sprint/second", "late"), "more")
+        self.assertEqual([pr["state"] for pr in self.sync_pulls()], ["MERGED"])
+
+    def test_deliver_refuses_different_files_on_retry(self):
+        self.merge("trunk", "late", "more")
+        self.merge_delivery()
         self.assert_refused(self.deliver("--yes"), "tested files")
         self.assertFalse(self.sync_pulls())
 

@@ -282,10 +282,12 @@ def deliver_sprint(queue, pulls, yes, show, note):
             raise SprintError(f"PR {pull.number} does not match {side}")
         if not _contains(queue.repo, head, queue.fetch_branch(branch)):
             raise SprintError(f"{branch} changed since testing; check PR {pull.number}")
+        if not yes:
+            _check_delivery_base(queue, default, head)
         show(f"Merge PR {pull.number} from {side} into {default} at {head}")
     else:
         show(f"PR {pull.number} from {side} was merged into {default} at head {head}")
-    show(f"Verify the files on {default} against {head}")
+    show(f"Verify the delivery merge commit on {default} against {head}")
     if not yes:
         if after:
             existing = _open_sync(pulls, target)
@@ -297,13 +299,17 @@ def deliver_sprint(queue, pulls, yes, show, note):
         show("Run with --yes to proceed")
         return
     if state == "open":
-        _deliver_merge(pulls, pull.number, side, default, head, note)
+        _deliver_merge(queue, pulls, pull.number, side, default, head, note)
+    commit = pulls.merge_commit(pull.number)
     main = queue.fetch_branch(default, fresh=True)
-    if not _contains(queue.repo, main, head) or not queue.same_files(main, head):
-        raise SprintError(f"PR {pull.number} delivered {head}, but {default} at {main} must "
-                          "contain that commit and have exactly its tested files; check the merge "
-                          "before syncing")
-    show(f"Verified the tested files on {default} at {main}")
+    if not isinstance(commit, str) or not _COMMIT.fullmatch(commit):
+        raise SprintError(f"PR {pull.number} has no merge commit yet; check it and run again")
+    if not _contains(queue.repo, main, commit) or not _contains(queue.repo, commit, head):
+        raise SprintError(f"Check that the merge of PR {pull.number} on {default} contains {head}")
+    if not queue.same_files(commit, head):
+        raise SprintError(f"PR {pull.number} merged at {commit} without exactly the tested files; "
+                          "check the merge before syncing")
+    show(f"Verified the tested files at {commit} on {default}")
     current = queue.config(queue.load()) or {}
     if current.get("target") != target or _after(current) != after:
         raise SprintError("the sprint changed during delivery; run this again")
@@ -322,20 +328,31 @@ def deliver_sprint(queue, pulls, yes, show, note):
     if source != main:
         raise SprintError(f"PR {number} must point at {main}; check the sync before merging")
     show(f"Merge PR {number} from {sync.branch} into {target} at {source}")
-    _deliver_merge(pulls, number, sync.branch, target, source, note, queue=queue, default=default)
+    _deliver_merge(queue, pulls, number, sync.branch, target, source, note, default=default)
     if not _contains(queue.repo, queue.fetch_branch(target, fresh=True), source):
         raise SprintError(f"{target} does not yet contain PR {number}; check it and run again")
     show(f"Synced {default} into {target}")
 
 
-def _deliver_merge(pulls, number, branch, base, head, note, *, queue=None, default=None):
+def _check_delivery_base(queue, default, head):
+    main = queue.fetch_branch(default, fresh=True)
+    if not _contains(queue.repo, head, main):
+        raise SprintError(f"{default} advanced to {main} after testing; close the delivery PR "
+                          "without merging it. If the next sprint is open, it will deliver the "
+                          "work when it closes. Otherwise run `workq sprint close` again to test "
+                          "the updated delivery")
+
+
+def _deliver_merge(queue, pulls, number, branch, base, head, note, *, default=None):
     if not pulls.allows_merge_commits():
         raise SprintError("enable merge commits on GitHub before delivering a sprint")
     check_wait.wait(pulls, number, head, check_wait.MINUTES, note)
     pull = pulls.get(number)
     if pull.fork or pull.branch != branch or pull.base != base or pull.state != "open":
         raise SprintError(f"PR {number} changed while waiting; check it and run this again")
-    if default and queue.fetch_branch(default, fresh=True) != head:
+    if default is None:
+        _check_delivery_base(queue, base, head)
+    elif queue.fetch_branch(default, fresh=True) != head:
         raise SprintError(f"{default} changed while waiting; check PR {number}")
     pulls.merge(number, head, merge_commit=True)
     if pulls.get(number).state != "merged":
