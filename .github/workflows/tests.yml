@@ -125,3 +125,26 @@ jobs:
           tests.test_openai
           tests.test_price_catalogs
           tests.test_prices
+
+  # The one check to require for a branch, because which of the others run depends on the change.
+  all_tests:
+    name: All tests
+    needs: [changes, tests_311, tests_latest, tests_windows, docs]
+    # GitHub counts a skipped job as passed, so this one has to run whatever happened before.
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check that everything that had to run has passed
+        shell: bash
+        env:
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          CODE: ${{ needs.tests_311.result }} ${{ needs.tests_latest.result }} ${{ needs.tests_windows.result }}
+          DOCS: ${{ needs.docs.result }}
+        run: |
+          echo "documents only: ${DOCS_ONLY:-unknown}; code tests: $CODE; documentation tests: $DOCS"
+          if [ "$DOCS_ONLY" = "true" ]; then
+            [ "$DOCS" = "success" ]
+          else
+            [ "$CODE" = "success success success" ]
+          fi

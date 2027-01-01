@@ -20,6 +20,7 @@ The words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY, in capitals, have the mean
   `.github/workflows/tests.yml`. On Windows, four jobs run one part each. A pull request that changes only Markdown files gets only the tests
   that read Markdown files, on Linux. If you add a test module that reads a Markdown file of this
   repo, add it to the `docs` job in the workflow; nothing else will run it for those pull requests.
+  The job "All tests" passes only if every job that had to run has passed. If you add a job, add it there too.
   If a test fails only there, fix the cause and do not skip the test.
 - On Windows, type `python` for `python3`. A shell command in a test MUST mean the same to `sh` and
   `cmd.exe`, and a file that Git compares is written with `newline="\n"`.
