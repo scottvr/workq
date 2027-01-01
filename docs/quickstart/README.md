@@ -138,7 +138,7 @@ save_every = 15             # in minutes, default 15
 
 **It belongs only in your own file**, because it is your computer and your account. In a repo's `.workq/settings.toml`, `[worker]` is an error, and nothing in it is used.
 
-`workq settings` shows the table with its defaults, and says whether workq may run an agent for you. A wrong value, or a key that looks like a password or token, turns off the worker and nothing else. An unknown key only gives a warning and limits nothing, so look there for a misspelled one. `workq settings` prints `command` as it is, so never put a password or token in it.
+`workq settings` shows the table with its defaults, and says whether workq may run an agent for you. A wrong value, a key that workq does not know, or one that looks like a password or token, turns off the worker and nothing else. So a misspelled limit cannot go unnoticed. `workq settings` prints `command` as it is, so never put a password or token in it.
 
 ### Announce the queue
 

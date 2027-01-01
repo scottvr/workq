@@ -44,8 +44,8 @@ def register(subparsers):
                     f"{_WORKER['minutes_per_task']}); hours, in local time and also across "
                     "midnight, such as 22:00-07:00 (default "
                     f"{_WORKER['hours']}, the whole day); and save_every, in minutes (default "
-                    f"{_WORKER['save_every']}). An error in it turns off only the worker. In the "
-                    "repository file, [worker] is an error and is not used. The command changes nothing "
+                    f"{_WORKER['save_every']}). An error in it, such as an unknown key, "
+                    "turns off only the worker. In the repository file, [worker] is an error and is not used. The command changes nothing "
                     "and sends nothing to chat.")
     parser.add_argument("--json", action="store_true", help="print the same facts as JSON")
     parser.set_defaults(run=run)
