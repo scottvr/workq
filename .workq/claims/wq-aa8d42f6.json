@@ -15,5 +15,11 @@
   "reason": null,
   "target": "sprint/toward-0.6.0",
   "worker_version": "0.5.0+abea844",
-  "version_attempt": "at-9db990d1"
+  "version_attempt": "at-9db990d1",
+  "revise": {
+    "id": "rv-85b8f581",
+    "reason": "Send to /api/v10/webhooks/: without a version, Discord gives Retry-After in milliseconds, so the announcer would wait 33 minutes in place of 2 seconds. Test the path. Measurements are in my comment on the PR.",
+    "requested_at": "2027-01-01T07:57:06Z",
+    "answered": false
+  }
 }
