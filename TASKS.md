@@ -87,4 +87,67 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [ ] A chat without `password_env` behaves as before.
   - [ ] Tests cover each point, among them a repo file that changes after the operator has said yes. The quickstart describes the rule, and the changelog says under "What you have to do" what to add to one's own file.
 
+## Worker
+
+- [ ] (worker-settings) Let an operator say how workq may run an agent for them.
+  Why: `workq worker` will start the agent that somebody already has. Which one, and how much it may do, is for the person whose machine and account it uses, and never for the repo.
+  Not part of this: starting anything, and limits in dollars.
+  Done when:
+  - [ ] The operator's `workq/settings.toml` may have a table `[worker]` with `command`, a list such as `["claude", "-p"]`, and the limits `tasks_per_day`, `minutes_per_task`, `hours`, such as `"22:00-07:00"` in local time and also across midnight, and `save_every` in minutes. Each has a default that the help names, except `command`.
+  - [ ] `[worker]` in a repo's file is an error that says whose file it belongs in, and nothing in it is used.
+  - [ ] `workq settings` shows the table with its defaults. A wrong value or a key that looks like a secret is an error that turns the worker off, and no other part of the settings.
+  - [ ] Tests cover each point, and the quickstart describes the table.
+
+- [ ] (agent-run) Run an agent's command for one attempt, with a time limit.
+  Why: a program that hangs, or leaves others running, must not hold a claim or a machine for ever. This is a module with tests, which `workq worker` will use. It has no command of its own.
+  Done when:
+  - [ ] It starts a command, given as a list and without a shell, in a given folder, hands it the prompt on standard input, and writes what it prints to a file that only the operator can read.
+  - [ ] It calls a given function at a given interval while the command runs. An error in that function is reported and does not end the run.
+  - [ ] When the time is up, or on Ctrl-C, it asks the command to end, waits a little, and then ends it with everything it started. That works on Linux, macOS and Windows.
+  - [ ] It sets `WORKQ_ATTEMPT` for the command, and refuses to start if that is set already, so that an agent cannot start a worker.
+  - [ ] It returns how the command ended, its exit status and how long it took. Tests use small Python programs as agents, and need no model.
+
+- [ ] (worker-once) Do one task with `workq worker --once`.
+  Needs: worker-settings, agent-run
+  Why: today a person starts an agent, pastes a prompt and watches it. This does that for one task, with the agent that the operator named.
+  Not part of this: waiting for tasks, daily limits, and isolation. The agent has the rights of whoever starts it.
+  Done when:
+  - [ ] It claims a task, or resumes the one that this worker ID holds, makes its checkout as `workq start` does, and runs the operator's command there. If nothing can be claimed, it says so and starts no agent.
+  - [ ] The prompt comes with workq and not from the repo's branch for the attempt. It names the task, the attempt and the folder, and has the rules of `docs/BOOTSTRAP.md` that still apply. A test notices if the two drift apart.
+  - [ ] While the agent runs, its work is saved as `workq save` does and the claim is renewed, both on a timer. A save that meets the agent's own Git command is tried again later.
+  - [ ] Afterwards it looks at the claim. A submitted or paused one is left alone. If it is still claimed, the work is saved and the claim paused with the reason, such as the time limit or the exit status. If another attempt owns the task by now, it changes nothing.
+  - [ ] Without `--worker`, it picks an ID from the GitHub login that no open claim uses, and uses it again next time in this clone. Two workers that start at the same time get different ones.
+  - [ ] It ends with one line: the task, how it ended, how long it took, and where the output is. Tests use a stand-in agent that finishes, one that fails, one that hangs and one that loses its claim.
+
+- [ ] (worker-loop) Let `workq worker` keep going.
+  Needs: worker-once
+  Why: a contributor should start it once. While it waits, nothing runs that costs tokens.
+  Done when:
+  - [ ] Without `--once`, it goes on to the next task, and while there is none it looks again every few minutes. Each task gets a new run of the agent.
+  - [ ] A change request on a pull request of this worker comes before a new task. It runs the agent on that attempt, with the request in the prompt, and answers it only if the agent did.
+  - [ ] Ctrl-C once finishes the task at hand and then stops. Twice stops the agent, saves the work and pauses the claim.
+  - [ ] After a crash or a restart of the machine, the same command goes on with what it holds.
+  - [ ] Three tasks in a row that end without a submission stop it, with the reasons. So does an agent that cannot be started. A network that is down does not.
+  - [ ] Tests cover each point without waiting in real time.
+
+- [ ] (worker-limits) Keep `workq worker` within its operator's limits.
+  Needs: worker-once
+  Why: the plan or account belongs to the operator, and so does the decision how much of it a project gets.
+  Not part of this: limits in dollars or tokens, which an agent does not report in a common way.
+  Done when:
+  - [ ] It starts no more than `tasks_per_day` runs on one local day, change requests included. They are counted on this machine, for all workers and all repos of this user together, also across restarts and for two workers that start at the same time.
+  - [ ] It starts a run only within `hours`. A run that has begun may finish, up to `minutes_per_task`.
+  - [ ] When a limit is reached, it says which one and when it goes on. With `--once` it ends instead.
+  - [ ] `workq worker --status` shows today's runs, the limits, and what is running now, and changes nothing.
+  - [ ] Tests cover each point, among them midnight and a change to summer time.
+
+- [ ] (worker-docs) Describe how to contribute with `workq worker`.
+  Needs: worker-loop, worker-limits
+  Why: contributors have to know how to start it, and what they allow when they do.
+  Done when:
+  - [ ] The quickstart and `CONTRIBUTING.md` go from nothing to a running worker in a few steps, with the settings for Claude Code and for one other agent. Somebody has tried the steps, and the pull request says with what.
+  - [ ] They say plainly what it may do: the agent has your rights on your machine, runs commands from a repo that others can change, and workq does not isolate it or count what it costs. They say how to limit it in the agent's own settings, and do not recommend an option that skips all permission checks.
+  - [ ] They say in one sentence that each operator is responsible for the terms of their own plan or API account, and that workq never logs in, reads a login or switches accounts.
+  - [ ] `workq-v0.md` has the new design in place of stage 4 and of what it says about subscriptions, and keeps workq's own loop, dollar limits and isolation as later steps.
+
 <!-- end of tasks -->
