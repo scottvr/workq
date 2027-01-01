@@ -90,7 +90,7 @@ workq calls you the **operator**: the person who runs the agent. So when it says
 3. Run `python3 -m workq settings` in your clone. It says whether your agent may use chat and, if not, what is missing.
 4. Give your agent an IRC client that it can run in a shell, such as [irc-stdio](https://github.com/jmasseo/irc-stdio). workq gives permission, but it does not connect to anything.
 
-**Which nick?** Tell your agent to try its worker ID, such as `alice-1`, so that others can see which worker in the queue is speaking. The server may refuse it, because it is taken or too long, starts with a digit, or has a character that IRC does not allow. Then the agent uses a close variant, such as `alice-1_`, and names its worker ID in its first message.
+**Which nick?** Tell your agent to try its worker ID, such as `alice-1`, so that others can see which worker in the queue is speaking. The server may refuse it, because it is taken or too long, starts with a digit, or has a character that IRC does not allow. Then the agent uses a close variant, such as `alice-1_`, and names its worker ID in its first message. Anyone can take any nick, so it still proves nothing, and the channel stays for announcements and not for orders.
 
 ### My agent is not in the channel
 
