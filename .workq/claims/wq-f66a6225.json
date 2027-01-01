@@ -1,0 +1,19 @@
+{
+  "task": "wq-f66a6225",
+  "state": "claimed",
+  "heading": [
+    "Checks"
+  ],
+  "text": "(windows-split) Run the tests on Windows in four jobs side by side. Why: the Windows job takes about 13 minutes and the Linux ones about 1, so every pull request waits for it. Measured on GitHub's runners on 2027-01-01: starting Git takes about 19 ms on Windows and 0.8 ms on Linux, and about 110 starts a second is the most one Windows runner does. More processes on one runner or another drive do not help, and real-time virus scanning is off already. More runners should. Not part of this: making single tests faster, and the Linux jobs. Pushing a change to a workflow needs a login with the `workflow` scope, which `gh auth status` shows. Done when: - [ ] `python3 -m tests.parallel` can run one of several parts of the tests, such as the second of four. Every test is in exactly one part, which part does not depend on the machine, and the parts take about equally long on Windows. - [ ] Each part fails unless all its tests run and pass. Tests check that the parts together are all tests, with none twice, and that a part that does not exist is refused. - [ ] Every pull request that ran the Windows job now runs the four, each with a name that starts with `Python 3.x on Windows`. One that fails does not cancel the others. - [ ] The pull request's own checks are green, and its description says how long each of the four took. `AGENTS.md` says how to run one part.",
+  "base": "414bae6710a0f5477c0c0d24b73a87d210e69d46",
+  "worker": "pg-opus",
+  "attempt": "at-aff0732e",
+  "branch": "workq/wq-f66a6225/at-aff0732e",
+  "expires_at": "2027-01-01T07:47:49Z",
+  "deadline": "2027-01-01T10:47:49Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.6.0",
+  "worker_version": "0.5.0+abea844",
+  "version_attempt": "at-aff0732e"
+}
