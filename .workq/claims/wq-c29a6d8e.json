@@ -9,11 +9,11 @@
   "worker": "jmasseo-1",
   "attempt": "at-ac0ef730",
   "branch": "workq/wq-c29a6d8e/at-ac0ef730",
-  "expires_at": "2027-01-01T03:08:19Z",
+  "expires_at": "2027-01-01T03:08:28Z",
   "deadline": "2027-01-01T06:08:19Z",
   "pr": null,
   "reason": null,
   "target": "sprint/toward-0.5.0",
-  "worker_version": "0.3.0+bac2285",
+  "worker_version": "0.4.0+0c73067",
   "version_attempt": "at-ac0ef730"
 }
