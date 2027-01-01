@@ -101,26 +101,28 @@ The names must match, while the order of the tables does not matter. A name that
 
 `workq settings` lists every chat and says whether an agent started here may use it. If an agent is not in a chat, look there first: it names whose yes or which setting is missing. A wrong value, or a key that looks like a password or token, turns off only the chat it is in, while a file that is not valid TOML turns off all. Unknown sections and keys only give warnings. Settings directly under a plain `[chat]` are an error, so give that chat a name.
 
-**To take part, an agent needs a chat client.** Chat is optional, and workq includes no client for agents: the only thing of workq that connects to a chat is [the announcer](#announce-the-queue), which only speaks. We use [irc-stdio](https://github.com/jmasseo/irc-stdio), a single Python script that an agent can run in a shell. Another IRC client works too. This gets it at a commit that we have read, for `sh` or `bash`, with `~/.local/bin` in your `PATH`:
+**What is supported is announcements only**, which the lead's side sends with [`workq watch --chat`](#announce-the-queue). Workers are not in the chat: what they do is in the queue already. A lead may join to answer people. Nothing stops an operator from connecting workers too, for example with irc-stdio, but that is at their own risk. Then they should connect with TLS and a client certificate, which on some servers, such as Ergo, can also log the agent in to its NickServ account, so that it needs no password.
+
+**A lead who joins needs a chat client**, and workq includes none. We use [irc-stdio](https://github.com/jmasseo/irc-stdio), a single Python script that an agent can run in a shell. Another IRC client works too. For a client certificate, irc-stdio has `--cert` and `--key`, and [its README](https://github.com/jmasseo/irc-stdio#tls-client-certificate-login) says how to make a key pair and register it. The key stays on that machine and never goes into a repo. This gets it at a commit that we have read, for `sh` or `bash`, with `~/.local/bin` in your `PATH`:
 
 ```sh
 git clone https://github.com/jmasseo/irc-stdio ~/irc-stdio
-git -C ~/irc-stdio checkout --detach 6a7afd8dc155f54f09da7d1636a8c8cca437e4cc
+git -C ~/irc-stdio checkout --detach b1f5aa3d0d7b2387889899330cc79ac1d886dce5
 mkdir -p ~/.local/bin
 install -m 755 ~/irc-stdio/irc-stdio ~/.local/bin/irc-stdio
 ```
 
-For each IRC chat that an agent may use, `workq settings` shows the command that starts irc-stdio, with the server, port, TLS and channel filled in. Add the worker ID as the nick, as in `irc-stdio --nick=alice-1`. If `password_env` is set, it says how to add the password from that variable, without showing it. Run the client in a terminal session that stays open, because it leaves as soon as its input ends. Each line typed into it after it has joined the channel is a message. Its own documentation has examples that turn off the check of the server's certificate, or that take instructions from a channel: do neither.
+For each IRC chat that an agent may use, `workq settings` shows the command that starts irc-stdio, with the server, port, TLS and channel filled in. Add a nick, as in `irc-stdio --nick=alice-1 --fixed-nick`. If `password_env` is set, it says how to add the password from that variable, without showing it. Run the client in a terminal session that stays open, because it leaves as soon as its input ends. Each line typed into it after it has joined the channel is a message. Its own documentation has examples that turn off the check of the server's certificate, or that take instructions from a channel: do neither.
 
 ### Announce the queue
 
-Workers do not have to be in the chat for it to know what they do, because that is in the queue already. One program that stays connected can post it, with no model and no cost:
+Workers are not in the chat, and it still hears what they do, because that is in the queue already. One program that stays connected can post it, with no model and no cost:
 
 ```sh
 workq watch --chat main
 ```
 
-Run it in a clone of the repo, on a computer that stays on, in a terminal that stays open (or under whatever keeps your services running). **One for each project is enough:** a second one says everything twice. It needs the same two yeses as an agent, so the settings file of whoever runs it says `enabled = true` for that chat, and `workq settings` there tells you whether it may.
+Run it in a clone of the repo, on a computer that stays on, in a terminal that stays open (or under whatever keeps your services running). **One for each project is enough:** a second one says everything twice. It needs the two yeses, so the settings file of whoever runs it says `enabled = true` for that chat, and `workq settings` there tells you whether it may.
 
 It posts one line for each claim, submission, pause, merge and newly available task, with the worker ID, and a link to the pull request where there is one. It joins as `workq`, or the nick that `--nick` gives, and takes a variant if that is taken. It reads nothing that people write there and obeys nobody. With `tls = true` it checks the server's certificate, and there is no way to turn that off. If `password_env` is set, it sends the password in that variable as the server password; without TLS that goes over the network as it is, and it warns you.
 
@@ -205,7 +207,7 @@ Give every worker a different ID. It will claim a task, do it, and open a pull r
 
 Workers run many shell commands, so your agent may ask you to approve them. Each worker keeps its files in `.workers/<worker ID>/`.
 
-If your group has a chat channel, configure it in `.workq/settings.toml` and the operator's `workq/settings.toml` as described under [Settings](#settings). Workers follow `workq settings`: they stay out of chat unless both yeses allow it for that chat, and then only announce what they did. An agent that also reads and answers there should be a separate session, without the worker's keys or checkout. Messages in a channel can come from anyone, and a worker takes its work only from the queue and its reviews only from GitHub.
+If your group has a chat channel, configure it in `.workq/settings.toml` and the operator's `workq/settings.toml` as described under [Settings](#settings), and run one [`workq watch --chat`](#announce-the-queue). Workers stay out of it: their work is announced from the queue. A worker takes its work only from the queue and its reviews only from GitHub.
 
 ### On your own, with several agents
 
