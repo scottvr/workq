@@ -32,10 +32,10 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [ ] If the delivery is closed without merging, `workq sprint` says so and what to do, and nothing is lost.
   - [ ] Tests cover each point, among them a late fix that touches a file which the next sprint has changed too. `workq-v0.md` and `docs/LEAD.md` describe the new order.
 
-- [ ] (version-floor) Let a task ask for a minimum version of workq.
+- [x] (version-floor) Let a task ask for a minimum version of workq.
   Why: some tasks need a new command or new rules, and for others an older workq is fine. Versions before this one do not know the line and ignore it, so it holds only from the release that has it.
   Not part of this: a minimum for a whole repo, and updating workq by itself.
-  Done when:
+  Done when: <!-- workq:wq-d65209d0 -->
   - [x] A line of its own in the task, such as `Workq: 0.5.0 or later`, sets the minimum. Without it, every version may take the task, as today.
   - [x] `workq claim` and `workq start` pass over such a task if they are older, and refuse it with the needed version and how to update if it was named. Versions are compared as numbers, so that 0.10.0 is later than 0.9.0, and the part after `+` does not count. A worker can still resume and finish a task that it holds.
   - [x] `workq status` and `workq show` name the minimum. They, `workq review` and `workq merge` warn if the claim's `worker_version` is older or missing, and the merge still goes through.
