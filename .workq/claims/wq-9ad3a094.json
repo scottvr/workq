@@ -1,0 +1,19 @@
+{
+  "task": "wq-9ad3a094",
+  "state": "claimed",
+  "heading": [
+    "Commands"
+  ],
+  "text": "(raw-folder) Print the folder of `workq start` exactly as it is. Why: since 0.5.5, control and invisible characters are written out in what it prints. The folder on standard output is there for scripts, which then cannot find a folder that has such a character in its name. Done when: `cd \"$(workq start --worker ID)\"` works for such a folder, which a test shows, and the messages on standard error are still written out safely.",
+  "base": "b922fcae631fe51eee70e7a420051d39f9616066",
+  "worker": "jmasseo-1",
+  "attempt": "at-3201668e",
+  "branch": "workq/wq-9ad3a094/at-3201668e",
+  "expires_at": "2027-01-01T17:21:15Z",
+  "deadline": "2027-01-01T20:21:15Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.5.7",
+  "worker_version": "0.5.5+ebc45f9",
+  "version_attempt": "at-3201668e"
+}
