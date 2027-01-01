@@ -12,6 +12,8 @@ from workq.github import pushed_repo
 
 REPO_PATH = ".workq/settings.toml"
 TLS_PORT = 6697
+# The most characters in a channel name that workq makes, with its #.
+CHANNEL_LIMIT = 64
 # With `tls` on, the default port is TLS_PORT. The default channel of an IRC chat is named after the
 # GitHub repo, as `_repo_channel` does it.
 DEFAULTS = {
@@ -231,7 +233,7 @@ def build_settings(queue, *, env=None):
         for name in orphans]
     chats = [_resolve(name, repo, operator, repo_label, op_label)
              for name in [*repo.chats, *orphans]]
-    _name_channels(chats, queue)
+    channel_errors = _name_channels(chats, queue)
     return Settings(
         default_branch=branch,
         repo_present=repo_present,
@@ -240,7 +242,7 @@ def build_settings(queue, *, env=None):
         operator_path=op_label,
         chats=chats,
         warnings=repo.warnings + operator.warnings + unmatched,
-        errors=repo.errors + operator.errors,
+        errors=repo.errors + operator.errors + channel_errors,
     )
 
 
@@ -271,12 +273,27 @@ def _resolve(name, repo, operator, repo_label, op_label):
 
 
 def _name_channels(chats, queue):
-    """Give each IRC chat without a channel the one named after the GitHub repo, if there is one."""
+    """Give each IRC chat without a channel the one named after the GitHub repo, if there is one.
+
+    Return the errors. A name that is too long is not cut, because two repos could then share one.
+    """
     unnamed = [chat for chat in chats
                if chat.sources["channel"] == "default" and chat.speaks_irc()]
     channel = _repo_channel(queue) if unnamed else ""
+    if len(channel) <= CHANNEL_LIMIT:
+        for chat in unnamed:
+            chat.values["channel"] = channel
+        return []
+    errors = []
     for chat in unnamed:
-        chat.values["channel"] = channel
+        # Without the project's yes the chat is off anyway. That is also how a table looks here
+        # that has an error, and it may well set a channel.
+        if chat.repo_yes:
+            chat.wrong.append("repo")
+            errors.append(f"{chat.repo_file}: chat.{chat.name}.channel is not set, and the name "
+                          f"made from the GitHub repo, {channel}, has {len(channel)} characters. "
+                          f"The most is {CHANNEL_LIMIT}, so set `channel` there")
+    return errors
 
 
 def _repo_channel(queue):
