@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from workq.claims import (DEFAULT_DEADLINE, DEFAULT_LEASE, TIME_FORMAT, ClaimsError,
                           DeadlinePassed, LostRace, NotAvailable, NotOwner, Queue)
-from workq import holds
+from workq import floors, holds
 from workq.completed import COMPLETED
 from workq.github import GitHubError, PullRequests
 from workq.needs import check_needs
@@ -32,6 +32,7 @@ class Survey:
     closing: str | None = None  # the closed sprint, when target is null because of one
     holds: dict = field(default_factory=dict)  # by line of the box, the hold that covers it
     active_holds: list = field(default_factory=list)  # every hold that has not expired
+    too_old: set[int] = field(default_factory=set)  # lines of the boxes that need a newer workq
 
 
 def survey(queue, snapshot, pulls, now=None):
@@ -73,7 +74,8 @@ def survey(queue, snapshot, pulls, now=None):
         if not problem and claim and claim.state != "released":
             reason = _held(claim, pulls, now)
         if not reason:  # what a task needs does not matter while somebody has it
-            problem = problem or unmet.get(task.line)
+            unread = [f"line {line}: {message}" for line, message in floors.unreadable(task)]
+            problem = problem or "; ".join(filter(None, [unmet.get(task.line), *unread]))
         if problem:
             reason = problem
             result.unclear.add(task.line)
@@ -126,6 +128,9 @@ def claim_task(repo, worker, *, task=None, lease=DEFAULT_LEASE, deadline=DEFAULT
     Returns the last survey and the claim, or None for the claim if nothing is eligible. After a
     lost race it looks again, and stays with the same task if that is still free.
 
+    A task that asks for a later version than `worker_version`, by default this copy's, is not
+    eligible. The survey's `too_old` has its line.
+
     If the worker already holds a task, it gets that claim back, renewed if the claim's deadline
     allows. `on_held` is then called with the claim and whether it was renewed, and the survey is
     None, because neither the target nor GitHub was consulted. A named claim by a worker that
@@ -154,6 +159,7 @@ def claim_task(repo, worker, *, task=None, lease=DEFAULT_LEASE, deadline=DEFAULT
             on_held(resumed, renewed)
             return None, resumed
         found = survey(queue, snapshot, PullRequests(repo), now)
+        _apply_floors(found, worker_version)
         _apply_holds(found, worker)
         if task is None:
             _skip_failed(found, queue, snapshot, worker)
@@ -175,7 +181,7 @@ def claim_task(repo, worker, *, task=None, lease=DEFAULT_LEASE, deadline=DEFAULT
             return found, None
         if chosen is None:
             if task is not None:
-                matches = _named(found, task)
+                matches = named(found, task)
                 if not matches:
                     on_refused(f"no unchecked task matches {task!r}")
                     return found, None
@@ -210,6 +216,21 @@ def claim_task(repo, worker, *, task=None, lease=DEFAULT_LEASE, deadline=DEFAULT
             error.task = chosen.text
             error.task_id = chosen_id
             lost = error
+
+
+def _apply_floors(found, worker_version):
+    """Remove tasks that ask for a later workq from `found.eligible`, and say how to update."""
+    eligible = []
+    for task in found.eligible:
+        reason = floors.refusal(floors.minimum(task), worker_version)
+        if reason is None:
+            eligible.append(task)
+        else:
+            found.refused.append((task, reason))
+            found.too_old.add(task.line)
+    if found.too_old:
+        found.eligible = eligible
+        found.refused.sort(key=lambda refusal: refusal[0].line)
 
 
 def _apply_holds(found, worker):
@@ -348,7 +369,7 @@ def _exact_on_target(queue, snapshot, query):
     return exact
 
 
-def _named(found, query):
+def named(found, query):
     """Return every unchecked task in `found` that `query` can name."""
     return _named_over(found.tasks, found.records, query)
 
@@ -391,7 +412,7 @@ def _refusal(found, chosen, query):
     for item, reason in found.refused:
         if chosen is not None and _identity(item) == _identity(chosen):
             return f"line {item.line}, {shorten(item.text)!r}: {reason}"
-    matches = _named(found, query)
+    matches = named(found, query)
     if len(matches) == 1:
         item = matches[0]
         for refused, reason in found.refused:
