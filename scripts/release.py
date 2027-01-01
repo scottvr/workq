@@ -21,7 +21,7 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from workq import leads  # noqa: E402
+from workq import leads, sprints  # noqa: E402
 from workq.claims import ClaimsError, Queue  # noqa: E402
 from workq.github import GitHubError, PullRequests, Repo, _api, _run  # noqa: E402
 
@@ -159,8 +159,14 @@ class Release:
     def prepared_on(self, default, config):
         """Return the sprint that has the version but has not delivered it, or None."""
         after = config.get("after")
-        for branch in (config.get("target"), config.get("closing"),
-                       after.get("sprint") if isinstance(after, dict) else None):
+        before = after.get("sprint") if isinstance(after, dict) else None
+        # The open sprint started at the delivery of the one before, so it has that version too.
+        # The one before comes first, unless its delivery was closed and the open sprint has to.
+        if isinstance(before, str) and not any(
+                pull.state in ("open", "merged")
+                for pull in self.pulls.from_branch(sprints._side(before))):
+            before = None
+        for branch in (before, config.get("closing"), config.get("target")):
             if (isinstance(branch, str) and branch != default and branch.startswith(_SPRINT)
                     and self.queue.has_branch(branch)
                     and self.version_at(self.queue.fetch_branch(branch)) == self.version):

@@ -89,6 +89,8 @@ class ReleaseScriptTest(unittest.TestCase):
         self.addCleanup(patched.stop)
         self.remote = self.root / "remote.git"
         init_bare(self.remote, "--initial-branch=main")
+        git(self.remote, "config", "user.name", "remote")  # merge_release commits in it
+        git(self.remote, "config", "user.email", "remote@example.invalid")
         for path, text in (("workq/__init__.py", '__version__ = "0.3.0"\n'),
                            ("CHANGELOG.md", CHANGELOG), ("docs/page.md", "Page.\n"),
                            ("changelog/README.md", "Not an entry.\n"),
@@ -239,6 +241,23 @@ class ReleaseScriptTest(unittest.TestCase):
         self.assertNotIn("sprint close", out)
         self.assertIn("workq sprint deliver", out)
         self.assertIn("does not have 0.4.0", self.run_script("0.4.0", "--publish", code=1))
+        # The next sprint starts at the delivery's head, so it has the version too.
+        head = git(self.remote, "rev-parse", "sprint/next")
+        git(self.remote, "branch", "sprint/after", head)
+        commit_file(self.remote, "work-queue", ".workq/config.json", json.dumps(
+            {"target": "sprint/after", "after": {"sprint": "sprint/next", "head": head}}) + "\n")
+        delivery = {"number": 2, "state": "OPEN", "head": "sprint-close/next",
+                    "baseRefName": "main", "body": ""}
+        self.change(pulls=[*self.state()["pulls"], delivery])
+        out = self.run_script("0.4.0")
+        self.assertIn("sprint/next, which has not reached main", out)
+        self.assertIn("workq sprint deliver", out)
+        self.assertNotIn("sprint close", out)
+        # A delivery that was closed unmerged ships when the next sprint closes.
+        self.change(pulls=[{**delivery, "state": "CLOSED"}])
+        out = self.run_script("0.4.0")
+        self.assertIn("sprint/after, which has not reached main", out)
+        self.assertIn("workq sprint close", out)
 
 
 if __name__ == "__main__":

@@ -119,7 +119,7 @@ python3 scripts/release.py VERSION
 
    This opens a pull request into the sprint, or into `main` if none is open, that moves the entries of `changelog/` into `CHANGELOG.md` and sets the version. `--summary` is what the release brings, in a sentence or two. `--date` sets another day than today.
 2. **Read the new section** of `CHANGELOG.md` on the pull request's branch, `release/VERSION`. It becomes the text of the release, so join what the entries say twice and put what readers have to do first. Then merge the pull request. A task merged after this is not in the section, so merge the release last.
-3. **Deliver the sprint**, if there is one. Close it, then look at what delivering would do and run that:
+3. **Deliver the sprint**, if there is one. Close it, then look at what delivering would do and run that. Once `sprint close` has opened the delivery pull request, the next sprint can be opened right away with `python3 -m workq sprint open NAME`, so nobody has to wait for the delivery:
 
    ```sh
    python3 -m workq sprint close --test "python3 -m tests.parallel -j 2"
