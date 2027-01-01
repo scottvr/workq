@@ -1,0 +1,19 @@
+{
+  "task": "wq-17f77945",
+  "state": "claimed",
+  "heading": [
+    "Chat"
+  ],
+  "text": "(worker-presence) Let `workq worker` sit in the project's IRC channel and show whether it is working or waiting. Why: this is Scott's idea, and I want it too. When the agents were in the channel, there was a draw to being at the water cooler while the workers did their work: seeing who else was there, and dropping in. It cost tokens because the agents themselves were connected. `workq worker` is a program, so it can be there without spending any. Not part of this: connecting the agents, taking instructions from the channel, and Discord. Done when: - [ ] `workq worker` joins the channel under its worker ID if both the project's and the operator's settings allow that chat, and the operator has also turned on a switch of its own for this in `[worker]`. The switch is off by default, so whoever allowed the chat only for announcements sees no change. - [ ] It is set to away while it has no work or is outside its hours, with a message that says which. While it works, it is not away, and the channel can see which task it has. `/who` shows who is there and who is away. - [ ] Work never waits for chat: if the server cannot be reached or the connection drops, the worker carries on and tries again later. - [ ] What people write in the channel never reaches the agent, and being there starts no model call. - [ ] The documentation that says workers are not in the channel now says what is there and what is not. - [ ] Tests cover each point without a real server.",
+  "base": "7b93c691a222d305d2dc682953c44ffa5d06f23c",
+  "worker": "jmasseo-1",
+  "attempt": "at-4fcf223e",
+  "branch": "workq/wq-17f77945/at-4fcf223e",
+  "expires_at": "2027-01-01T09:20:08Z",
+  "deadline": "2027-01-01T12:20:08Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.6.0",
+  "worker_version": "0.5.0+abea844",
+  "version_attempt": "at-4fcf223e"
+}
