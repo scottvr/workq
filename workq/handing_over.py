@@ -25,6 +25,9 @@ def hand_over(queue, pulls, number, reason, *, by, worker=None, note=lambda mess
     snapshot = queue.load()
     done = next((claim for claim in snapshot.claims.values()
                  if claim.continues is not None and claim.continues.pr == number), None)
+    if done is not None and done.continues.taken_over:
+        raise CannotHandOver(f"{done.continues.by} took over PR {number}, so there is nothing to "
+                             f"hand over; {done.task} is {done.state}. Nothing was changed")
     if done is not None:
         note(f"PR {number} was already handed over, by {done.continues.by}; nothing was changed")
         return done

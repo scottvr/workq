@@ -260,6 +260,7 @@ class Settings:
     chats: list = field(default_factory=list)
     lead: Lead | None = None  # None if the repo's file has no [lead] table
     worker: Worker | None = None  # None if the operator's file has no [worker] table
+    takeover_after: int | None = None  # hours; None if nothing is offered
     warnings: list = field(default_factory=list)
     errors: list = field(default_factory=list)
     # The names of the variables that the operator's file gives a chat's password or webhook in.
@@ -275,6 +276,7 @@ class Settings:
                         for chat in self.chats for key, source in chat.sources.items()},
             "chat": {chat.name: chat.to_data() for chat in self.chats},
             "worker": self.worker.to_data() if self.worker else None,
+            "takeover_after": self.takeover_after,
             "warnings": list(self.warnings),
             "errors": list(self.errors),
         }
@@ -392,6 +394,7 @@ def build_settings(queue, *, env=None):
         repo_present=repo_present,
         lead=repo.lead,
         worker=operator.worker,
+        takeover_after=repo.takeover_after,
         chat_secrets=operator.chat_secrets,
         operator_present=op_present,
         operator_path=op_label,

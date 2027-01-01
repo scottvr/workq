@@ -75,6 +75,7 @@ def run(args):
     else:
         _render(result)
         _render_worker(result)
+        _render_takeover(result)
         if lead is not None:
             _render_lead(lead)
     for warning in result.warnings:
@@ -157,6 +158,16 @@ def _render_worker(result):
     else:
         answer = f"no (missing: command (set it in {worker.operator_file}))"
     print(f"workq may run an agent for you: {answer}")
+
+
+def _render_takeover(result):
+    print()
+    source = f"{settings.REPO_PATH} on {result.default_branch}"
+    if result.takeover_after is None:
+        print(f"tasks on offer: none, because {source} sets no takeover_after")
+    else:
+        print(f"tasks on offer: after {result.takeover_after} hours without an answer to a "
+              f"request for changes  (from {source})")
 
 
 def _render_webhook(chat):

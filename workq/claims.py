@@ -911,15 +911,16 @@ class Queue:
                              extra)
 
     def withdraw_handover(self, task, attempt, pr, reason, *, pause=False):
-        """Turn down work that was handed over and that nobody has claimed since.
+        """Turn down the work of PR `pr`, which a released task is still to continue.
 
-        Raises NotOwner if somebody has, so after LostRace it can be called again.
+        `attempt` is the task's last. Raises NotOwner if the task has moved on, so after LostRace it
+        can be called again.
         """
         snapshot = self.load()
         claim = snapshot.claims.get(task)
-        if claim is None or not claim.handed_over or (claim.attempt, claim.continues.pr) != (
-                attempt, pr):
-            raise NotOwner(f"{task} is no longer handed over from PR {pr}; its record was not "
+        if (claim is None or claim.continues is None
+                or (claim.attempt, claim.state, claim.continues.pr) != (attempt, "released", pr)):
+            raise NotOwner(f"{task} no longer waits to continue PR {pr}; its record was not "
                            "changed")
         claim = stopped_record(replace(claim, continues=None),
                                "paused" if pause else "released", reason)

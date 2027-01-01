@@ -4,7 +4,7 @@ import time
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
-from workq import handing_over
+from workq.choosing import survey
 from workq.claims import TIME_FORMAT, ClaimsError, Queue
 from workq.github import CheckResult, GitHubError, PullRequests
 from workq.holds import parse_holds
@@ -300,11 +300,16 @@ class Watcher:
     def _offer_events(self, snapshot, pulls, now):
         """Report each task that another worker can now take over."""
         events = []
-        claims = [claim for claim in snapshot.claims.values() if self._concerns(claim)]
+        if not any(claim.revise is not None and not claim.revise.answered
+                   and claim.state == "submitted" and self._concerns(claim)
+                   for claim in snapshot.claims.values()):
+            return events  # nothing can be on offer, so the target need not be read
         try:
-            offers = handing_over.offers(self.queue, claims, pulls, now)
+            # The same look as `workq status`, so that only what can be claimed is offered.
+            found = survey(self.queue, snapshot, pulls, now).offered.values()
         except (ClaimsError, GitHubError):
             return events  # the next look tries again
+        offers = {offer.claim.task: offer for offer in found if self._concerns(offer.claim)}
         for task_id, offer in sorted(offers.items()):
             if not self.once:
                 if (task_id, offer.since) in self.offers_seen:

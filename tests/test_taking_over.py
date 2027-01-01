@@ -7,6 +7,7 @@ from unittest import mock
 
 from tests import test_handing_over
 from tests.repos import git
+from workq import summary
 from workq.claims import TIME_FORMAT, LostRace, NotAvailable, Revision
 
 LONG_AGO = datetime(2020, 1, 1, tzinfo=timezone.utc)
@@ -112,6 +113,49 @@ class TakingOverTest(test_handing_over.HandingOver):
         self.offered()
         self.queue.answer_revision(self.old.task, self.old.attempt, 7)
         self.assertEqual(self.survey().offered, {})
+
+    def test_settings_show_when_a_task_is_offered(self):
+        self.offered(hours=None)
+        self.assertIn("tasks on offer: none", self.workq("settings")[1])
+        self.assertIsNone(json.loads(self.workq("settings", "--json")[1])["takeover_after"])
+        self.push("trunk", ".workq/settings.toml", "[takeover]\ntakeover_after = 24\n")
+        self.assertIn("tasks on offer: after 24 hours", self.workq("settings")[1])
+        self.assertEqual(
+            json.loads(self.workq("settings", "--json")[1])["takeover_after"], 24)
+
+    def test_watch_offers_nothing_that_cannot_be_claimed(self):
+        self.offered()
+        self.write(self.record(), target="sprint/earlier")
+        self.assertNotIn("on offer", self.workq("watch", "--once")[1])
+        self.assertNotIn("on offer", self.workq("status")[1])
+
+    def test_a_task_that_was_taken_over_is_not_handed_over(self):
+        self.offered()
+        self.assertEqual(self.claim(self.old.task)[0], 0)
+        before = self.tip(), self.on_github()
+        code, out, err = self.workq("handover", "7", "--reason", "Away.", "--for", "carla")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("alice took over PR 7", err)
+        self.assertEqual((self.tip(), self.on_github()), before)
+
+    def test_work_that_was_taken_over_and_given_up_can_be_dropped(self):
+        self.offered()
+        self.assertEqual(self.claim(self.old.task)[0], 0)
+        record = self.record()
+        self.queue.release(record.task, record.attempt, "Too hard.")
+        code, _, err = self.workq("reject", "7", "--reason", "No good.")
+        self.assertEqual(code, 0, err)
+        record = self.record()
+        self.assertEqual((record.state, record.reason, record.continues),
+                         ("released", "No good.", None))
+        self.assertEqual(self.on_github()[7]["state"], "CLOSED")
+
+    def test_summary_counts_the_first_attempt_as_released(self):
+        self.offered()
+        self.assertEqual(self.claim(self.old.task)[0], 0)
+        history = self.queue.history(self.queue.load(), self.old.task)
+        [first, _] = summary._attempts(history, datetime.now(timezone.utc))
+        self.assertEqual((first.worker, first.released, first.rejected), ("bob", True, False))
 
     def test_status_and_watch_say_since_when(self):
         self.offered()
