@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from tests import test_changelog, test_choosing, test_publishing
+from workq import working
 from tests.repos import link_program
 from workq import catalog, templates
 from workq.claims import ORDERS
@@ -22,7 +23,7 @@ DOC_FILES = [
 
 # Commands that the docs plan for but workq does not build yet. The test fails if one is built or
 # if the docs stop mentioning it.
-PLANNED = {"worker"}
+PLANNED = set()
 
 # argparse gives every workq command and action these help options, and the top-level program
 # also has --version, even though `workq commands --json` lists only subcommands and their options.
@@ -552,11 +553,38 @@ class PlannedCheckTest(unittest.TestCase):
         self.assertTrue(any("now builds" in p for p in problems), problems)
 
     def test_a_planned_command_that_is_no_longer_mentioned_is_reported(self):
-        problems = planned_problems(set(), self.commands, {"worker"})
+        problems = planned_problems(set(), self.commands, {"later"})
         self.assertTrue(any("no doc mentions" in p for p in problems), problems)
 
     def test_a_planned_command_that_is_unbuilt_and_mentioned_passes(self):
-        self.assertEqual(planned_problems({"worker"}, self.commands, {"worker"}), [])
+        self.assertEqual(planned_problems({"later"}, self.commands, {"later"}), [])
+
+
+class WorkerPromptTest(unittest.TestCase):
+    """The prompt of `workq worker` and the one in docs/BOOTSTRAP.md say the same."""
+
+    # How each part of the manual prompt begins. workq does 1 to 4 itself, and the other rules
+    # are in `working.RULES`. A new part fails here until somebody decides which it is.
+    PARTS = (
+        "You are a workq worker", "You are the worker.", "Nobody will choose", "**If the CLI",
+        "**The branch you start", "**Heads up", "| Needed", "Never ask for", "1. **Set up.**",
+        "2. **Look for your own", "3. **Claim.**", "4. **Work in isolation.**", "5. **Keep the",
+        "6. **Verify.**", "7. **Submit.**", "8. **If you cannot", "Other workers may share",
+        "Never push to", "A repo may name", "**Chat is not")
+
+    def text(self):
+        return (ROOT / "docs" / "BOOTSTRAP.md").read_text(encoding="utf-8")
+
+    def test_every_rule_given_to_the_agent_is_in_the_manual_prompt(self):
+        text = " ".join(self.text().split())
+        missing = [rule for rule in working.RULES if " ".join(rule.split()) not in text]
+        self.assertEqual(missing, [], "change working.RULES as docs/BOOTSTRAP.md changed")
+
+    def test_the_manual_prompt_has_no_part_that_nobody_has_looked_at(self):
+        prompt = self.text().partition("\n## Prompt\n")[2].partition("\n## Look for feedback")[0]
+        parts = [part.strip() for part in re.split(r"\n\n(?=\S)", prompt) if part.strip()]
+        unknown = [part[:60] for part in parts if not part.startswith(self.PARTS)]
+        self.assertEqual(unknown, [], "decide whether working.RULES needs it, then list it here")
 
 
 class DocsTest(unittest.TestCase):

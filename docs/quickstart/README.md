@@ -1,6 +1,6 @@
 # Quick start
 
-Draft. This covers setting up a repo for workq and working its queue with agents that you start yourself. The section on running `workq worker` will be written when that command exists.
+Draft. This covers setting up a repo for workq and working its queue with agents that you start yourself. `workq worker` so far does one task at a time.
 
 workq is still being built. Until version 1.0.0, commands and file formats may change from one release to the next, and the [changelog](../../CHANGELOG.md) says how. The [README](../../README.md) says what to expect. Use a new or throwaway repo the first time.
 
@@ -121,7 +121,7 @@ For each IRC chat that an agent may use, `workq settings` shows the command that
 
 ### Say how workq may run an agent for you
 
-A table `[worker]` in the operator's file, `~/.config/workq/settings.toml`, names the agent that workq may run for you and how much it may do. No command starts an agent from it yet: it is for `workq worker`, which is still to come.
+A table `[worker]` in the operator's file, `~/.config/workq/settings.toml`, names the agent that workq may run for you and how much it may do. `workq worker --once`, run in your clone, does one task with it: it claims the task, runs your command in the task's checkout, saves the work while it runs, and pauses the claim if nothing was submitted. The agent has your rights on your machine. It does not apply `tasks_per_day` or `hours` yet.
 
 ```toml
 [worker]
