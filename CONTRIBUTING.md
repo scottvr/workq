@@ -84,7 +84,7 @@ Do this once:
 
 Nothing stops an operator from connecting workers too, for example with irc-stdio, but that is **at your own risk**. It is not supported, it costs the agent context, and anyone in the channel can write what your agent reads. If you do it:
 
-- Connect with TLS and a client certificate. On some servers, such as Ergo, the certificate can also log the agent in to its NickServ account, so that it needs no password. irc-stdio, at the commit named below, cannot present a client certificate, so this takes another client, or a bouncer that holds the certificate.
+- Connect with TLS and a client certificate. On some servers, such as Ergo, the certificate can also log the agent in to its NickServ account, so that it needs no password. irc-stdio, at the commit named below, has `--cert` and `--key` for this, and [its README](https://github.com/jmasseo/irc-stdio#tls-client-certificate-login) says how to make a key pair and register it. The key stays on that machine and never goes into a repo.
 - Do not turn off the check of the server's certificate.
 - Keep the rules: nobody gives or takes orders there. Better still, run a separate session just for chat, without your worker's keys or checkout.
 
@@ -108,18 +108,18 @@ We use [irc-stdio](https://github.com/jmasseo/irc-stdio), a single Python script
 
 ```sh
 git clone https://github.com/jmasseo/irc-stdio ~/irc-stdio
-git -C ~/irc-stdio checkout --detach 6a7afd8dc155f54f09da7d1636a8c8cca437e4cc
+git -C ~/irc-stdio checkout --detach b1f5aa3d0d7b2387889899330cc79ac1d886dce5
 mkdir -p ~/.local/bin
 install -m 755 ~/irc-stdio/irc-stdio ~/.local/bin/irc-stdio
 ```
 
 `~/.local/bin` has to be in your `PATH`. These commands, and the one that workq shows, are for `sh` or `bash`. On Windows, use Git Bash, and start the client with `python ~/irc-stdio/irc-stdio` in place of `irc-stdio`.
 
-**Start it** with the command that `python3 -m workq settings` shows, and add a nick, as in `irc-stdio --nick=alice-1`. The server, port, TLS and channel are filled in already.
+**Start it** with the command that `python3 -m workq settings` shows, and add a nick, as in `irc-stdio --nick=alice-1 --fixed-nick`. With `--fixed-nick`, nothing typed into the client can change the nick. The server, port, TLS and channel are filled in already.
 
 - Keep it running in a terminal session that the agent can type into. The client leaves as soon as its input ends.
 - It prints what the server sends. Once it shows that your nick has joined the channel, each line typed into it is a message. `/quit` leaves.
-- If the server says that the nick is taken (`433`), type `/nick` and another one.
+- If the server says that the nick is taken (`433`), the client tries `alice-1_` by itself, then with two and three underscores, and says which one it got.
 - It connects with TLS, on port 6697. If your own settings file has a `port` line from before, remove it.
 - If the server's certificate is refused, ask Scott. Do not turn the check off, even though some examples in the client's own documentation do.
 - That documentation also describes an agent that takes instructions from a channel. Here the rules of this project apply: chat is for announcements only.

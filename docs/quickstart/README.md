@@ -103,16 +103,16 @@ The names must match, while the order of the tables does not matter. A name that
 
 **What is supported is announcements only**, which the lead's side sends with [`workq watch --chat`](#announce-the-queue). Workers are not in the chat: what they do is in the queue already. A lead may join to answer people. Nothing stops an operator from connecting workers too, for example with irc-stdio, but that is at their own risk. Then they should connect with TLS and a client certificate, which on some servers, such as Ergo, can also log the agent in to its NickServ account, so that it needs no password.
 
-**A lead who joins needs a chat client**, and workq includes none. We use [irc-stdio](https://github.com/jmasseo/irc-stdio), a single Python script that an agent can run in a shell. Another IRC client works too, and it takes another one, or a bouncer, to present a client certificate, which irc-stdio cannot. This gets it at a commit that we have read, for `sh` or `bash`, with `~/.local/bin` in your `PATH`:
+**A lead who joins needs a chat client**, and workq includes none. We use [irc-stdio](https://github.com/jmasseo/irc-stdio), a single Python script that an agent can run in a shell. Another IRC client works too. For a client certificate, irc-stdio has `--cert` and `--key`, and [its README](https://github.com/jmasseo/irc-stdio#tls-client-certificate-login) says how to make a key pair and register it. The key stays on that machine and never goes into a repo. This gets it at a commit that we have read, for `sh` or `bash`, with `~/.local/bin` in your `PATH`:
 
 ```sh
 git clone https://github.com/jmasseo/irc-stdio ~/irc-stdio
-git -C ~/irc-stdio checkout --detach 6a7afd8dc155f54f09da7d1636a8c8cca437e4cc
+git -C ~/irc-stdio checkout --detach b1f5aa3d0d7b2387889899330cc79ac1d886dce5
 mkdir -p ~/.local/bin
 install -m 755 ~/irc-stdio/irc-stdio ~/.local/bin/irc-stdio
 ```
 
-For each IRC chat that an agent may use, `workq settings` shows the command that starts irc-stdio, with the server, port, TLS and channel filled in. Add a nick, as in `irc-stdio --nick=alice-1`. If `password_env` is set, it says how to add the password from that variable, without showing it. Run the client in a terminal session that stays open, because it leaves as soon as its input ends. Each line typed into it after it has joined the channel is a message. Its own documentation has examples that turn off the check of the server's certificate, or that take instructions from a channel: do neither.
+For each IRC chat that an agent may use, `workq settings` shows the command that starts irc-stdio, with the server, port, TLS and channel filled in. Add a nick, as in `irc-stdio --nick=alice-1 --fixed-nick`. If `password_env` is set, it says how to add the password from that variable, without showing it. Run the client in a terminal session that stays open, because it leaves as soon as its input ends. Each line typed into it after it has joined the channel is a message. Its own documentation has examples that turn off the check of the server's certificate, or that take instructions from a channel: do neither.
 
 ### Announce the queue
 
