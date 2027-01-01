@@ -167,7 +167,7 @@ How to divide the work is your choice:
 - **Separate tasks are faster**, because several workers can do them at once. Each must make sense by itself, since its worker knows nothing of the others.
 - **Steps keep the context with one worker.** Use them when each part builds on the one before. They take longer than separate tasks would, and you review them together.
 - **Small tasks lose less when a worker disappears.** The next worker starts the task again. Workers push after every step, so what was done can still be read on the old branch, but a long task has more to lose.
-- **A sprint lets you review related work as a whole.** Its tasks are still done separately, by any number of workers, and reach your default branch as one pull request. Start one with `workq sprint open NAME`.
+- **A sprint lets you review related work as a whole.** Its tasks are still done separately, by any number of workers, and reach your default branch as one pull request. Start one with `workq sprint open NAME`. Merge that pull request with a merge commit, not a squash; [docs/LEAD.md](../LEAD.md) says how to open the next sprint while it waits.
 - **Each contributor has their own caps.** A task that costs more than a contributor is willing to spend will not be finished by them, so think of the smallest budget among you.
 
 ### A task template
