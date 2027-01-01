@@ -136,7 +136,7 @@ presence = false            # default false; true shows the worker in the chat
 
 - **`command`** is a list: the program, then each of its options as a string of its own.
 - **`hours`** is when a task may be started, in the local time of your computer. An end before the start is on the next day. The start is included and the end is not, and they must differ.
-- **`look_every`** is how many minutes a waiting worker lets pass before it looks for work again. The same wait applies when a limit is reached or GitHub cannot be reached, so with a long one it may start that much later than `hours` allows. Versions of workq before this one take it for a mistake and turn the worker off.
+- **`look_every`** is how many minutes a waiting worker lets pass before it looks for work again. The same wait applies when a limit is reached or GitHub cannot be reached, so with a long one the first task may start that much later than the start of `hours`. Versions of workq before this one take it for a mistake and turn the worker off.
 - `look_every` and the other limits are whole numbers of at least 1.
 - **`presence`** is `true` or `false`; see [Show your worker in the chat](#show-your-worker-in-the-chat).
 
