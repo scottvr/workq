@@ -122,6 +122,8 @@ class HandingOverTest(test_choosing.ChoosingTest):
         self.assertIn("held for alice", out)
         self.assertNotIn("is open, but it is not from", out)
         self.assertEqual(Claim.from_json(record.to_json()), record)
+        self.assertIn("handed over by carol", self.workq("watch", "--once")[1])
+        self.assertIn("handed over PR 7", self.workq("who")[1])
 
     def test_it_can_be_run_again(self):
         self.submitted()

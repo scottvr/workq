@@ -47,10 +47,10 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Why: on 2027-01-01 an operator was asleep with four small changes left on a good pull request. The only way was `workq reject`, which closes the pull request first and counts as a rejection. The new worker had to merge the old branch by hand, from steps in a comment, and heard of it in the chat, which a worker does not act on. See the notes in #243.
   Not part of this: when a task is offered without a lead doing it. That is `(offer-idle)`.
   Done when:
-  - [ ] `workq handover PR --reason WHY`, with an optional `--for ID`, frees the task and holds it for that worker if one is named. It leaves the pull request open, puts the reason on it, and can be run again after a failure. It is a lead's command, like `workq reject`.
-  - [ ] The record names the attempt whose work is to be continued, and the next claim keeps that. `docs/CLAIMS.md` describes the field, and copies of workq that do not know it keep it.
-  - [ ] `workq start` merges the earlier attempt's branch into the new one, with its commits. If that conflicts, it says so and leaves the merge for the worker. The record it prints, `workq show` and the prompt of `workq worker` say which pull request is continued, give the whole text of any request for changes that is still open, and say that steps which are already checked were checked by somebody else.
-  - [ ] `workq submit` names the earlier pull request in the new one, and closes it only once the new one is open and recorded.
+  - [x] `workq handover PR --reason WHY`, with an optional `--for ID`, frees the task and holds it for that worker if one is named. It leaves the pull request open, puts the reason on it, and can be run again after a failure. It is a lead's command, like `workq reject`.
+  - [x] The record names the attempt whose work is to be continued, and the next claim keeps that. `docs/CLAIMS.md` describes the field, and copies of workq that do not know it keep it.
+  - [x] `workq start` merges the earlier attempt's branch into the new one, with its commits. If that conflicts, it says so and leaves the merge for the worker. The record it prints, `workq show` and the prompt of `workq worker` say which pull request is continued, give the whole text of any request for changes that is still open, and say that steps which are already checked were checked by somebody else.
+  - [x] `workq submit` names the earlier pull request in the new one, and closes it only once the new one is open and recorded.
   - [ ] `workq status` and `workq watch` say that the task was handed over, and by whom. `workq summary` and the random choice do not count it as a rejection of the first worker.
 
 - [ ] (offer-idle) Put a task on offer if a request for changes is not answered in time.
