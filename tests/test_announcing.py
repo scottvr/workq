@@ -330,6 +330,19 @@ class NewsTest(test_watching.WatchTest):
         self.assertEqual((code, target), (1, None))
         self.assertIn(f"missing: server (set it in {self.own})", err)
 
+    def test_a_password_goes_out_without_tls_only_if_the_operator_says_so_and_with_a_warning(self):
+        self.tasks("- [ ] One.")
+        plain = self.OWN + "tls = false\nport = 6667\n"
+        for repo in ("", 'server = "i.invalid"\ntls = false\nport = 6667'):
+            with self.subTest(repo=repo):
+                code, err, target = self.watch_chat(repo, plain)
+                self.assertEqual((code, target), (0, announcing.Target(
+                    "i.invalid", 6667, False, "#q", "hunter2")))
+                self.assertIn("warning: sending the password to i.invalid without TLS", err)
+        # Nobody asked for TLS here, but nobody allowed going without it either.
+        code, err, target = self.watch_chat('server = "i.invalid"', self.OWN)
+        self.assertEqual((code, err, target.tls, target.port), (0, "", True, 6697))
+
 
 # The base class's own tests run in test_watching.
 for _name in [name for name in dir(test_watching.WatchTest) if name.startswith("test_")]:
