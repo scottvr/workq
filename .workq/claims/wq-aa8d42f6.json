@@ -20,6 +20,6 @@
     "id": "rv-85b8f581",
     "reason": "Send to /api/v10/webhooks/: without a version, Discord gives Retry-After in milliseconds, so the announcer would wait 33 minutes in place of 2 seconds. Test the path. Measurements are in my comment on the PR.",
     "requested_at": "2027-01-01T07:57:06Z",
-    "answered": false
+    "answered": true
   }
 }
