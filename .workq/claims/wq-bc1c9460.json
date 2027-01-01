@@ -15,5 +15,11 @@
   "reason": null,
   "target": "sprint/toward-0.5.7",
   "worker_version": "0.5.6+3605a7e",
-  "version_attempt": "at-5df77b89"
+  "version_attempt": "at-5df77b89",
+  "revise": {
+    "id": "rv-629010ce",
+    "reason": "Thank you, this is what I had hoped for, and it already helped me on this repo's own queue, where it took 9 seconds on a Mac. Your choices are all fine, also the 24 hours. Your tests pass on macOS.\n\nPlease change three things, so that somebody who does not know the IDs by heart understands each line. One test can cover them:\n\n1. **The latest events name tasks only by ID.** `jmasseo-1 claimed wq-206d2901` says nothing to a person, while the two parts above it show the text. Show the beginning of the task's text there too, for example `jmasseo-1 claimed (takeover-pin) Let a task say until...`. The records that you read have it. Keep the ID in the JSON.\n\n2. **A merge is shown with its branch**, as in `PR 252 was merged (workq/wq-a63d2190/at-3347944a)`. For a task's pull request, show the beginning of the task's text instead. For any other one, such as `ci/all-tests`, the branch is fine.\n\n3. **A task that is on offer looks like any other with changes requested.** Since #252, `read_status` gives `on_offer_since` for it. Say `on offer` in its line under \"At work\", and put the time in the JSON.\n\nEverything else can stay as it is.",
+    "requested_at": "2027-01-01T17:26:43Z",
+    "answered": false
+  }
 }
