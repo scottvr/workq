@@ -28,7 +28,7 @@ The words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY, in capitals, have the mean
 }
 ```
 
-Write it as JSON with two-space indentation, the fields in this order, and a final newline. Every record has all of these fields, with `null` for a `pr` or `reason` that there is none of. Only `revise`, described below, is there in some records and not in others.
+Write it as JSON with two-space indentation, the fields in this order, and a final newline. Every record has all of these fields, with `null` for a `pr` or `reason` that there is none of. Only `revise` and `continues`, described below, are there in some records and not in others.
 
 - **task**: `wq-` and 8 random hex digits. Kept for the life of the task. In `TASKS.md` it appears as `<!-- workq:wq-3f9a1c2e -->`, normally at the end of the task's own text. It counts anywhere in the task outside code and outside its [steps](#tasks-and-steps).
 - **heading**, **text**, **base**: the locator. `heading` is the list of headings above the box, outermost first, leaving out level-1 (`#`) headings. `text` is the whole list item, including any indented paragraphs and plain bullets beneath it, without its box or ID comment, with each run of whitespace, including line breaks, as one space. [Steps](#tasks-and-steps) are part of it, each where it stands, with its bullet or number and its box always written `[ ]`, even when it is checked.
@@ -40,6 +40,8 @@ Write it as JSON with two-space indentation, the fields in this order, and a fin
 - **target**: the branch the task was read from, `base` belongs to, and the pull request goes to. Set once, when the task is claimed.
 - **worker_version**, **version_attempt**: the output of `workq --version` when a worker changes its own claim, and the attempt that version belongs to. A maintainer changing a record leaves them alone. A worker without workq writes `0.0.0+unknown` and its attempt. A version whose `version_attempt` is a different attempt counts as unknown, as does text that is not a version label. "Behind main" is only as fresh as the last `git fetch` or `git pull` in the clone, because workq's own fetches do not move `origin/main` (or `origin/HEAD`).
 - **revise**: the latest request for changes to a submitted attempt, if there is one. It is an object with `id` (`rv-` and 8 random hex digits), `reason`, `requested_at` in UTC, and `answered`, which becomes true when `workq submit --answers ID` names the request. A request arriving while one is pending puts its text below the pending text with a new `id`; asking the same reason again while it is pending changes nothing. Leave it out until changes are requested: its absence is what says that there is no request, so never put in a stand-in. A version of workq that does not know the field keeps it when it changes a record, and fields added inside `revise` by a newer version are kept too.
+
+- **continues**: set when the maintainer [handed the task over](#handing-a-task-over), and kept by every later attempt. It is an object with `attempt` and `worker`, whose work is to be continued, `pr`, its pull request, `reason`, `by`, the maintainer's GitHub login, and `changes`, the text of the request for changes that was open, or `null`. Leave it out until a task is handed over.
 
 A record can have fields that are not listed here, written by a newer version. Keep them, after the listed ones, whenever you change the record.
 
@@ -238,6 +240,12 @@ Some situations need the maintainer. Report them and do not guess:
 Merging the pull request checks the box and puts the ID in `TASKS.md`. The record can stay as it is. When a pull request is closed without merging, the maintainer sets the record to `released`, or to `paused` if nobody is to retry yet. The attempt never opens a second one, even if the first was closed before it was recorded.
 
 `workq reject PR --reason WHY` does this for the maintainer: it puts the reason on the pull request, closes it, and releases the task, or pauses it with `--pause`. If the pull request was never recorded, it is recorded first, so that nobody takes an expired claim halfway through. It can be run again after a failure.
+
+### Handing a task over
+
+`workq handover PR --reason WHY` lets another attempt continue a submitted one, whose pull request MUST be open and stays open. The maintainer puts the reason on it and sets the record to `released`, with the reason and `continues`, and with no `revise`. With `--for ID` the same commit [holds](#holds) the task for that worker for 24 hours. It can be run again after a failure. It is not a rejection: a random choice still offers the task to the first worker, and `workq summary` counts the attempt as released.
+
+The worker that claims the task next MUST merge the branch `workq/<task>/<attempt>` named in `continues` into its own, which keeps the commits, and MUST NOT rely on a step's box that was checked there without checking the step. `workq start` does the merge, and leaves a conflict for the worker. If that branch was deleted, it takes the commits from `refs/pull/N/head`, and if those cannot be had either, it says so and the attempt goes on without the earlier work. Its pull request names the earlier one, and `workq submit` closes that one once the new one is open and recorded. Until then the earlier pull request does not reserve the task when the new claim expires. Rejecting the new result removes `continues`. As long as nobody has claimed the task again, `workq reject` of the handed over pull request takes the handover back: it closes that one and removes `continues`.
 
 `workq submit`, run in the attempt's checkout, does everything from checking the box to recording the pull request. It can be run again after a failure.
 

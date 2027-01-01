@@ -233,6 +233,17 @@ def end_hold(queue, query, now=None):
             continue
 
 
+def with_hold(config, default_branch, claim, worker, now=None):
+    """Return `config` with the task of `claim` held for `worker`, in place of any hold on it."""
+    now = _utc(now)
+    hold = Hold(claim.task, tuple(claim.heading), claim.text, worker,
+                now + timedelta(minutes=DEFAULT_MINUTES))
+    base = dict(config) if config is not None else {"target": default_branch}
+    others = [other for other in active_holds(config, now) if other.task != claim.task
+              and (other.heading, other.text) != (hold.heading, hold.text)]
+    return _with_holds(base, [*others, hold])
+
+
 def list_holds(queue, now=None):
     """Return the holds in `queue` that have not expired."""
     snapshot = queue.load()

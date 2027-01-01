@@ -22,8 +22,13 @@ def reject(queue, pulls, number, reason, *, pause=False, note=lambda message: No
     `note` is told what was already done.
     """
     pull = pulls.get(number)
-    claim = _owner(queue.load(), pull)
+    claim = owner(queue.load(), pull)
     state = "paused" if pause else "released"
+    if claim.handed_over and claim.continues.pr == number and pull.state != "merged":
+        # Nobody has claimed it since, so the handover can still be taken back.
+        _close(pulls, pull, _comment(claim, reason, pause), note)
+        return retrying(lambda: queue.withdraw_handover(claim.task, claim.attempt, number,
+                                                        reason, pause=pause))
     if claim.state in ("paused", "released"):
         return _settled(claim, pull, state, note)
     if claim.state == "claimed":
@@ -31,18 +36,22 @@ def reject(queue, pulls, number, reason, *, pause=False, note=lambda message: No
         retrying(lambda: queue.submit(claim.task, claim.attempt, number))
         note(f"PR {number} had not been recorded for {claim.task}; it is now")
 
-    comment = _comment(claim, reason, pause)
-    if comment not in (text.replace("\r\n", "\n").strip() for text in pull.comments):
-        pulls.comment(number, comment)
-    if pull.state == "open":
-        pulls.close(number)
-    else:
-        note(f"PR {number} was already closed")
+    _close(pulls, pull, _comment(claim, reason, pause), note)
     return retrying(lambda: queue.reject(claim.task, claim.attempt, number, reason, pause=pause))
 
 
-def _owner(snapshot, pull):
-    """Return the record of the attempt that `pull` came from, or refuse."""
+def _close(pulls, pull, comment, note):
+    """Put `comment` on `pull`, unless it is there, and close it, unless it is closed."""
+    if comment not in (text.replace("\r\n", "\n").strip() for text in pull.comments):
+        pulls.comment(pull.number, comment)
+    if pull.state == "open":
+        pulls.close(pull.number)
+    else:
+        note(f"PR {pull.number} was already closed")
+
+
+def owner(snapshot, pull, verb="reject"):
+    """Return the record of the attempt that `pull` came from, or refuse to `verb` it."""
     number = pull.number
     if pull.state == "merged":
         raise CannotReject(f"PR {number} has been merged into {pull.base}: to undo it, open a pull "
@@ -64,7 +73,7 @@ def _owner(snapshot, pull):
                            f"{by_hand}")
     if claim.state == "submitted" and claim.pr != number:
         raise CannotReject(f"{task} is submitted as PR {claim.pr}, not PR {number}: {by_hand}, "
-                           f"or reject PR {claim.pr}")
+                           f"or {verb} PR {claim.pr}")
     return claim
 
 

@@ -102,6 +102,38 @@ class Revision:
 
 
 @dataclass(frozen=True)
+class Handover:
+    """The attempt whose work a task's next attempts continue."""
+
+    attempt: str
+    worker: str
+    pr: int
+    reason: str
+    by: str  # the lead's login
+    changes: str | None = None  # the request for changes that was open, if any
+    unknown: dict = field(default_factory=dict, hash=False)
+
+    def to_data(self):
+        data = {"attempt": self.attempt, "worker": self.worker, "pr": self.pr,
+                "reason": self.reason, "by": self.by, "changes": self.changes}
+        data.update(self.unknown)
+        return data
+
+    @classmethod
+    def from_data(cls, data):
+        if not isinstance(data, dict):
+            raise ValueError("continues must be an object")
+        names = ("attempt", "worker", "pr", "reason", "by", "changes")
+        values = {name: data.get(name) for name in names}
+        if (not all(isinstance(values[name], str) for name in ("attempt", "worker", "reason", "by"))
+                or type(values["pr"]) is not int
+                or not isinstance(values["changes"], str | None)):
+            raise ValueError("continues has missing fields or fields of the wrong type")
+        return cls(**values,
+                   unknown={key: value for key, value in data.items() if key not in names})
+
+
+@dataclass(frozen=True)
 class Claim:
     """One record, with its fields in the order they are written."""
 
@@ -121,7 +153,14 @@ class Claim:
     worker_version: str | None = None  # the workq version reported by the worker
     version_attempt: str | None = None  # the attempt that version belongs to
     revise: Revision | None = None  # the latest request for changes, if any
+    continues: Handover | None = None  # set when a lead handed the task over
     unknown: dict = field(default_factory=dict, hash=False)  # fields this version does not know
+
+    @property
+    def handed_over(self):
+        """Whether this is the version that handed this very attempt over."""
+        return (self.state == "released" and self.continues is not None
+                and self.continues.attempt == self.attempt)
 
     def expired(self, now=None):
         """Whether the lease has run out. Only a `claimed` record has a lease that matters."""
@@ -135,6 +174,8 @@ class Claim:
             data["deadline"] = self.deadline.strftime(TIME_FORMAT)
         if self.revise is not None:
             data["revise"] = self.revise.to_data()
+        if self.continues is not None:
+            data["continues"] = self.continues.to_data()
         for name in _ADDED:
             if data[name] is None:
                 del data[name]
@@ -164,7 +205,7 @@ class Claim:
             if not isinstance(data[name], str):
                 raise ValueError(f"{name} must be a string")
         for name in _ADDED:
-            if name == "revise":
+            if name in ("revise", "continues"):
                 continue
             if not isinstance(data[name], str | None):
                 raise ValueError(f"{name} must be a string")
@@ -187,6 +228,8 @@ class Claim:
             if (not isinstance(revise.id, str) or not isinstance(revise.reason, str)
                     or not isinstance(revise.answered, bool)):
                 raise ValueError("revise has fields of the wrong type")
+        if data["continues"] is not None:
+            data["continues"] = Handover.from_data(data["continues"])
         deadline = None if data["deadline"] is None else _parse_time(data["deadline"])
         return cls(**{**data, "heading": tuple(heading), "deadline": deadline,
                       "revise": revise, "expires_at": _parse_time(data["expires_at"]),
@@ -194,7 +237,8 @@ class Claim:
 
 
 _FIELDS = tuple(field.name for field in fields(Claim) if field.name != "unknown")
-_ADDED = ("deadline", "target", "worker_version", "version_attempt", "revise")  # may be None
+_ADDED = ("deadline", "target", "worker_version", "version_attempt", "revise",
+          "continues")  # may be None
 
 
 @dataclass(frozen=True)
@@ -282,6 +326,7 @@ def claim_record(snapshot, heading, text, base, worker, *, task=None, lease=DEFA
                  expires_at=now + min(lease, deadline), deadline=now + deadline, target=target,
                  worker_version=worker_version,
                  version_attempt=attempt if worker_version is not None else None,
+                 continues=held.continues if held is not None else None,
                  unknown=held.unknown if held is not None else {})
 
 
@@ -378,7 +423,9 @@ def rejection(snapshot, task, attempt, pr, reason, *, pause=False):
     if claim is None or (claim.attempt, claim.state, claim.pr) != (attempt, "submitted", pr):
         raise NotOwner(f"{task} is no longer submitted as PR {pr} by {attempt}; "
                        "its record was not changed")
-    return stopped_record(claim, "paused" if pause else "released", reason)
+    # Rejected work is not for the next attempt to continue.
+    return stopped_record(replace(claim, continues=None), "paused" if pause else "released",
+                          reason)
 
 
 class Queue:
@@ -604,6 +651,19 @@ class Queue:
         """Whether the remote has `branch` now."""
         return bool(self._git("ls-remote", self.remote, f"refs/heads/{branch}"))
 
+    def earlier_ref(self, claim):
+        """Return the ref of the remote that still has the work that `claim` continues, or None.
+
+        That is the attempt's branch or, if it was deleted, where GitHub keeps the commits of its
+        pull request.
+        """
+        handover = claim.continues
+        for ref in (f"refs/heads/workq/{claim.task}/{handover.attempt}",
+                    f"refs/pull/{handover.pr}/head"):
+            if self._git("ls-remote", self.remote, ref):
+                return ref
+        return None
+
     def changed_at(self, snapshot, task):
         """Return when the record of `task` last changed, by the clock of whoever changed it."""
         return self._commit_time(snapshot.tip, "--", _path(task))
@@ -825,6 +885,32 @@ class Queue:
         """Make a task free for anyone. `attempt` may be MAINTAINER."""
         return self._stop(task, attempt, "released", reason, worker_version)
 
+    def hand_over(self, snapshot, claim, config=None):
+        """Push the record of a handed over task, with `config` in the same commit if given.
+
+        Raises LostRace if the queue has changed since `snapshot`.
+        """
+        extra = {}
+        if config is not None:
+            extra[CONFIG] = json.dumps(config, indent=2, ensure_ascii=False) + "\n"
+        return self._publish(snapshot, claim, f"Hand over {claim.task} ({claim.attempt})",
+                             extra)
+
+    def withdraw_handover(self, task, attempt, pr, reason, *, pause=False):
+        """Turn down work that was handed over and that nobody has claimed since.
+
+        Raises NotOwner if somebody has, so after LostRace it can be called again.
+        """
+        snapshot = self.load()
+        claim = snapshot.claims.get(task)
+        if claim is None or not claim.handed_over or (claim.attempt, claim.continues.pr) != (
+                attempt, pr):
+            raise NotOwner(f"{task} is no longer handed over from PR {pr}; its record was not "
+                           "changed")
+        claim = stopped_record(replace(claim, continues=None),
+                               "paused" if pause else "released", reason)
+        return self._publish(snapshot, claim, f"Reject PR {pr} of {claim.task} ({claim.attempt})")
+
     def reject(self, task, attempt, pr, reason, *, pause=False):
         """Release or pause a task whose submitted result, `pr`, the maintainer turned down.
 
@@ -964,15 +1050,20 @@ class Queue:
         seconds = self._git("log", "-1", "--no-show-signature", "--format=%ct", *args)
         return datetime.fromtimestamp(int(seconds), timezone.utc)
 
-    def _fetch(self, branch, kept):
+    def fetch_ref(self, ref):
+        """Fetch the full ref `ref` and return its commit."""
+        return self._fetch(None, _TARGET_REF, ref=ref)
+
+    def _fetch(self, branch, kept, *, ref=None):
         """Fetch `branch` and return its latest commit, whatever other commands do in the clone.
 
         The commit goes to a ref that only this call uses, so nobody else can lock or move it. An
         empty refmap keeps Git from updating the remote-tracking branch, which others may lock.
         """
         own = f"refs/workq/fetch/{uuid.uuid4().hex}"
+        ref = ref or f"refs/heads/{branch}"
         result = self._run("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=",
-                           self.remote, f"+refs/heads/{branch}:{own}")
+                           self.remote, f"+{ref}:{own}")
         if result.returncode != 0:
             self._update_refs([("delete", own)])
             raise GitError(f"git fetch failed: {_text(result.stderr)}")
@@ -981,7 +1072,7 @@ class Queue:
         commit = found.get(own)
         if commit is None:
             self._update_refs([("delete", own)])
-            raise GitError(f"git fetch failed: {self.remote} did not fetch refs/heads/{branch}")
+            raise GitError(f"git fetch failed: {self.remote} did not fetch {ref}")
         if found.get(kept) != commit:
             self._update_refs([("update", kept, commit)])
         self._update_refs([("delete", own)])

@@ -275,7 +275,7 @@ def _attempts(versions, now):
         final = attempt.latest
         submitted = attempt.submitted_at is not None
         if final.state == "released":
-            if submitted:
+            if submitted and not final.handed_over:
                 attempt.rejected = True
             else:
                 attempt.released = True

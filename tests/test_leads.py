@@ -45,6 +45,7 @@ class LeadTest(test_choosing.ChoosingTest):
         stop = (self.claim.task, "--maintainer", "--reason", "x")
         return (("publish", str(self.file)), ("publish", str(self.file), "--merge"),
                 ("merge", "1", "--commit", COMMIT), ("reject", "1", "--reason", "x"),
+                ("handover", "1", "--reason", "x"),
                 ("revise", "1", "--reason", "x"), ("tidy",), ("hold", "One.", "--for", "bob"),
                 ("hold", "One.", "--end"), ("sprint", "open", "next"),
                 ("sprint", "close", "--test", "true"), ("sprint", "end"),

@@ -86,8 +86,10 @@ def read_status(queue, pulls, now=None, snapshot=None, *, every_push=False):
         reason = reasons.get(task.line)
         if reason is None:
             hold = found.holds.get(task.line)
-            status.tasks.append(Entry(AVAILABLE, hold.reason() if hold else _why_free(claim),
-                                      task, claim))
+            why = hold.reason() if hold else _why_free(claim)
+            if hold and claim is not None and claim.handed_over:
+                why = f"{why}; {_why_free(claim)}"
+            status.tasks.append(Entry(AVAILABLE, why, task, claim))
         elif task.line in found.waiting:
             status.tasks.append(Entry(WAITING, reason, task, claim))
         elif claim is None or task.line in found.unclear:
@@ -168,6 +170,8 @@ def _why_free(claim):
         return None
     if claim.state == "claimed":
         return f"the claim by {claim.worker} has expired"
+    if claim.handed_over:
+        return f"{claim.reason}; PR {claim.continues.pr} is to be continued"
     return f"released: {claim.reason}" if claim.reason else "released"
 
 
@@ -194,7 +198,8 @@ def _check_pulls(entry, pulls, status, now):
             if entry.state == CLAIMED and claim.expired(now):
                 entry.state = IN_REVIEW
                 entry.reason = f"{claim.task} has an expired claim, but PR {number} is open"
-        else:
+        elif (claim.continues is None or number != claim.continues.pr
+              or claim.state == "submitted"):
             status.problems.append(f"PR {number} for {claim.task} is open, but it is not from the "
                                    f"latest attempt, {claim.attempt}")
     if claim.state == "submitted" and not own:
@@ -229,6 +234,8 @@ def _entry_data(entry):
             **versioning.version_data(label, claimed=claim.state == "claimed")}
         data["changes_requested"] = (
             claim.revise.reason if claim.revise is not None and not claim.revise.answered else None)
+        if claim.continues is not None:
+            data["claim"]["continues"] = claim.continues.to_data()
     return data
 
 

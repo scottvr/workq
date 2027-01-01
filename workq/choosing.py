@@ -285,7 +285,7 @@ def _failed_before(snapshot, found, task, worker, histories):
             continue
         if claim.state == "submitted":
             submitted.add(claim.attempt)
-        elif claim.state == "released" and claim.attempt in submitted:
+        elif claim.state == "released" and claim.attempt in submitted and not claim.handed_over:
             rejected = True
         elif claim.state == "paused":
             if claim.attempt in submitted:
@@ -468,7 +468,9 @@ def _held(claim, pulls, now):
         return (f"{claim.task} is claimed by {claim.worker} until "
                 f"{claim.expires_at.strftime(TIME_FORMAT)}")
     try:
-        number = pulls.open_for(claim.task)
+        # A pull request that the task continues was left open for the next attempt to close.
+        continued = claim.continues.pr if claim.continues is not None else None
+        number = pulls.open_for(claim.task, skip=continued)
     except GitHubError as error:
         return (f"{claim.task} has an expired claim by {claim.worker}, and its pull requests "
                 f"cannot be checked: {error}")

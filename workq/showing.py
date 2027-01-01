@@ -81,7 +81,10 @@ class Attempt:
         pull = self.pull and {"number": self.pull.number, "state": self.pull.state,
                               "merged_at": _time(self.pull.merged_at)}
         label = versioning.reported_version(claim)
-        return {"attempt": self.id, "worker": claim and claim.worker, "branch": self.branch,
+        continues = ({"continues": claim.continues.to_data()}
+                     if claim and claim.continues is not None else {})
+        return {**continues,
+                "attempt": self.id, "worker": claim and claim.worker, "branch": self.branch,
                 "target": claim and claim.target, "base": claim and claim.base,
                 "claimed_at": _time(self.claimed_at), "changed_at": _time(self.changed_at),
                 "expires_at": claim and _time(claim.expires_at),

@@ -2,7 +2,7 @@
 import os
 import sys
 
-from workq import starting
+from workq import handing_over, starting
 from workq.claims import ClaimsError, Queue
 from workq.commands import claim, reporting_errors
 from workq.visibility import escaped, say
@@ -38,6 +38,9 @@ def run(args):
     def check_out(queue, record):
         stays = f"the claim on {record.task} stays; run the same command again to carry on"
         try:
+            continued = handing_over.describe(queue, record)
+            if continued:
+                say(continued, file=sys.stderr, flush=True)
             claim.show_orders(queue)
             folder = starting.make_checkout(queue, root, record, note=_note)
         except (ClaimsError, OSError) as error:

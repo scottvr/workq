@@ -139,9 +139,12 @@ class PullRequests:
         self._lists = {}
         self._url_cache = None
 
-    def open_for(self, task):
-        """Return the number of an open pull request from any attempt at `task`, or None."""
-        return self.open_under(f"workq/{task}/")
+    def open_for(self, task, skip=None):
+        """Return the number of an open pull request from any attempt at `task`, or None.
+
+        The one numbered `skip` does not count.
+        """
+        return self.open_under(f"workq/{task}/", skip)
 
     def all_open(self, task):
         """Return the (number, branch) of every open pull request from an attempt at `task`."""
@@ -163,10 +166,10 @@ class PullRequests:
                 return number, time[:10]
         return None
 
-    def open_under(self, prefix):
+    def open_under(self, prefix, skip=None):
         """Return the number of an open pull request from a branch that starts so, or None."""
-        return next((number for number, branch in self._list("open") if branch.startswith(prefix)),
-                    None)
+        return next((number for number, branch in self._list("open")
+                     if branch.startswith(prefix) and number != skip), None)
 
     def from_branch(self, branch):
         """Ask for every PullRequest from `branch`, whatever its state. This is not remembered.

@@ -5,8 +5,8 @@ import os
 import sys
 from datetime import datetime, timedelta, timezone
 
-from workq import (agents, claims, limits, looping, presence, settings, standing, starting,
-                   versioning, working)
+from workq import (agents, claims, handing_over, limits, looping, presence, settings,
+                   standing, starting, versioning, working)
 from workq.commands import claim, reporting_errors, text
 from workq.github import GitHubError, PullRequests, login
 from workq.visibility import say, to_json
@@ -260,7 +260,8 @@ class _Runner:
             self.done = False, f"{record.task}: {ending}"
             return 1
         folder = self._checkout(queue, record)
-        text = working.prompt(record, folder, _orders(queue))
+        text = working.prompt(record, folder, _orders(queue),
+                              continued=handing_over.describe(queue, record))
         try:
             outcome, log = self._run(folder, record, text)
         except agents.AgentError as error:

@@ -64,6 +64,7 @@ def make_checkout(queue, root, claim, note=lambda message: None):
     _refuse_outside(root, folder)
     if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
         _check_existing(folder, claim, note)
+        _merge_earlier(queue, folder, claim, note)
         return folder
     start = _start_point(queue, claim, note)
     _forget_deleted(queue, folder)
@@ -72,7 +73,41 @@ def make_checkout(queue, root, claim, note=lambda message: None):
                   start[1])
     if result.returncode:
         raise CannotStart(f"cannot make the checkout {folder}: {_error(result)}")
+    _merge_earlier(queue, folder, claim, note)
     return folder
+
+
+def _merge_earlier(queue, folder, claim, note):
+    """Merge the branch of the attempt that `claim` continues, if that is still to be done.
+
+    It is done while the checkout is untouched: at the claimed base, with nothing changed. A
+    conflict is left for the worker.
+    """
+    handover = claim.continues
+    if handover is None:
+        return
+    head = _run(folder, "rev-parse", "HEAD")
+    status = _run(folder, "status", "--porcelain")
+    if (head.returncode or os.fsdecode(head.stdout).strip() != claim.base
+            or status.returncode or status.stdout.strip()):
+        return
+    ref = queue.earlier_ref(claim)
+    if ref is None:
+        note(f"the work of PR {handover.pr} cannot be fetched: its branch was deleted, and "
+             "the remote has no other copy. The checkout is at the base, without it")
+        return
+    branch = ref.removeprefix("refs/heads/")
+    commit = queue.fetch_ref(ref)
+    merged = _run(folder, "merge", "--ff", "--no-edit", "-m",
+                  f"Continue PR #{handover.pr} ({handover.attempt})", commit)
+    if not merged.returncode:
+        return
+    unmerged = _run(folder, "diff", "--name-only", "--diff-filter=U", "-z")
+    paths = [path for path in os.fsdecode(unmerged.stdout).split("\0") if path]
+    if not paths:
+        raise CannotStart(f"cannot merge {branch} into {folder}: {_error(merged)}")
+    note(f"merging {branch} conflicts in {', '.join(paths)}: the merge is left for you. Resolve "
+         "it in the checkout and commit")
 
 
 def _forget_deleted(queue, folder):
