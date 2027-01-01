@@ -6,6 +6,31 @@ workq follows [Semantic Versioning](https://semver.org). Until 1.0.0, any new ve
 
 What is not released yet is in [changelog/](changelog/), one small file for each change. Read those files to see what the next version will bring, and what you will have to do.
 
+## 0.5.7
+
+Released on 2027-01-01. You see at a glance how the project stands, in the terminal and beside your conversation in Claude Code, and work that somebody left behind no longer blocks the rest.
+
+**What you have to do:**
+
+- **If you contribute to workq itself:** run `git pull` in your clone and start a new agent session.
+- **If you use workq in your own repo:** update workq with `uv tool install --reinstall git+https://github.com/scottvr/workq`, or in its virtual environment with `pip install --force-reinstall git+https://github.com/scottvr/workq`. Then copy `docs/BOOTSTRAP.md` and `docs/CLAIMS.md` again.
+- **Before you use `workq handover` or `takeover_after`:** update every copy of workq that works on your repo. Older ones do not merge the earlier work and do not close its pull request.
+- **Before you set `take_over` in your own settings:** update every copy of workq on your computer. Older ones turn the worker off when they find it.
+- **If you run `workq worker`:** stop it with Ctrl-C and start it again after you have updated.
+- **If you have installed the pane for Claude Code:** update workq first, because the new pane needs it. Then run `git pull` in the clone that you installed the pane from, `claude plugin marketplace update workq-contrib` and `claude plugin update workq-pane@workq-contrib`, and start Claude Code again.
+
+**What is new:**
+
+- **One screen:** `workq overview` shows what waits for a lead, who works on what and for how long, how far the open sprint is, and what happened in the last 24 hours. `--json` prints the same facts, uncut. `workq commands --json` lists it first among the looks at the queue.
+- **A dashboard in Claude Code:** the pane in `contrib/claude-code` now opens on what waits for you, who is at work, how far the sprint is and what just happened, and has a view for every other command that can be looked at. `/workq LOOK` opens one of them, and `/workq --all` is gone. Each view can be switched between its design and a plain table. Its [README](https://github.com/scottvr/workq/blob/main/contrib/claude-code/README.md) says how to turn it on.
+- **Handing a task over:** `workq handover PR --reason WHY` frees a submitted task for another worker, who continues the work. With `--for ID` it is held for that worker. `workq start` merges the earlier branch, and `workq submit` closes the earlier pull request. It is not counted as a rejection.
+- **Tasks on offer:** with `takeover_after` in a `[takeover]` table of the repo's settings, a pull request whose request for changes is not answered in time is put on offer. `workq claim TASK` takes it over and continues the work. With `take_over = true` in `[worker]`, a claim without a name and `workq worker` do so too. `workq status` and `workq watch` say since when a task is on offer.
+- **Takeover pins:** a line such as `Takeover: not before 2027-01-20` in a task keeps it from being offered to another worker until the start of that day in UTC. A lead can still hand it over. A line that cannot be read is reported by `workq publish` and `workq status`, and keeps the task from being offered.
+- **The folder of `workq start`:** it is printed exactly as it is again, so that a script can go into a folder whose name has a control or invisible character.
+- **More JSON:** `workq hold`, `workq prices` and `workq propose` print their lists as JSON with `--json`, and `workq commands --json` says in `data` how to get the facts of each look as JSON.
+
+Claim format: the record of a task that was handed over or taken over has a new field, `continues`. Older copies of workq keep it.
+
 ## 0.5.6
 
 Released on 2027-01-01. The rules are clearer, for people and for agents, and a new page says what really stops a mistake and what does not.
