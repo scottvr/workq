@@ -79,10 +79,10 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Dashboard
 
-- [ ] (dashboard) Turn the pane for Claude Code into a dashboard that an owner wants to keep open.
+- [x] (dashboard) Turn the pane for Claude Code into a dashboard that an owner wants to keep open.
   Why: `/workq` shows the text of each command, one below the other. That is correct, but it does not show at a glance how the project stands. The lead does this task, because it has to be tried with an owner's login on a real queue.
   Not part of this: a web page, and anything in the pane that changes the queue, the repo or the settings.
-  Done when:
+  Done when: <!-- workq:wq-f5060c42 -->
   - [x] Every command that `workq commands --json` has a look for can print the same facts with `--json`. `hold`, `prices` and `propose` cannot do that yet. `workq commands --json` says for each look how to ask for its data.
   - [x] `/workq` opens on the facts of `workq overview`: what waits for the lead, with the command for the next step, who works on what and for how long, a bar for the progress of the sprint, and the latest events. Waiting, working, done and failed things can be told apart at a glance, and not by color alone.
   - [x] Each of the other looks has a view of its own that is made from its data, in the same style: `status`, `who`, `sprint`, `show`, `summary`, `propose`, `hold`, `worker --status`, `settings`, `check-setup`, `prices`, `ledger` and `commands`. A click leads from one to another.
