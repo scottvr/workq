@@ -1,4 +1,4 @@
-"""`workq propose`: suggest tasks in a GitHub issue without publishing them."""
+"""`workq propose`: suggest an idea or tasks in a GitHub issue."""
 import argparse
 import sys
 
@@ -8,17 +8,19 @@ from workq.commands import reporting_errors
 
 def register(subparsers):
     parser = subparsers.add_parser(
-        "propose", help="suggest tasks in a GitHub issue, or list and show proposals",
-        description="With FILE, or - for standard input, check the unchecked boxes as `workq "
-                    "publish` does and open one GitHub issue that holds them. It never changes "
+        "propose", help="suggest an idea or tasks in a GitHub issue, or list and show proposals",
+        description="An idea in plain words is enough. Give FILE, or - for standard input. "
+                    "Without boxes, the first line becomes the issue title. With boxes, "
+                    "check them as `workq publish` does and open one issue for the tasks. "
+                    "It never changes "
                     "TASKS.md, and running it again reuses the issue instead of opening a second. "
                     "Without FILE, list open proposals with their authors and whether they may "
-                    "write to the repo. With --show N, print the boxes of issue N safely so they "
-                    "can be edited or passed to `workq publish -`.")
+                    "write to the repo. With --show N, print the proposal text safely. "
+                    "Task proposals can be passed to `workq publish -`.")
     parser.add_argument("file", nargs="?", metavar="FILE",
-                        help="a Markdown file of tasks, or - for stdin")
+                        help="an idea or Markdown tasks, or - for stdin")
     parser.add_argument("--show", type=_number, metavar="N",
-                        help="print the boxes of proposal issue N")
+                        help="print the text of proposal issue N")
     parser.set_defaults(run=run)
     parser.workq_mutates = True
     parser.workq_glance = []
