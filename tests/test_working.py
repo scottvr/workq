@@ -23,7 +23,7 @@ attempt = os.environ["WORKQ_ATTEMPT"]
 assert f"Attempt: {{attempt}}" in text
 with open(sys.argv[2], "w", encoding="utf-8") as file:
     file.write(text)
-with open("work.txt", "w") as file:
+with open("work.txt", "w", newline="\\n") as file:
     file.write("done\\n")
 queue = Queue(".")
 mode = sys.argv[1]
@@ -206,7 +206,7 @@ class WorkerTest(test_choosing.ChoosingTest):
     def test_a_save_waits_while_the_agents_git_is_at_work(self):
         claim = self.hold("One.", worker="w1", base=self.queue.fetch_branch("trunk"))
         folder = starting.make_checkout(self.queue, self.repo, claim)
-        (folder / "work.txt").write_text("half\n")
+        (folder / "work.txt").write_text("half\n", newline="\n")
         lock = Path(working.subprocess.run(
             ["git", "-C", str(folder), "rev-parse", "--git-path", "index.lock"],
             capture_output=True, encoding="utf-8").stdout.strip())
