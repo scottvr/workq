@@ -115,7 +115,7 @@ install -m 755 ~/irc-stdio/irc-stdio ~/.local/bin/irc-stdio
 
 `~/.local/bin` has to be in your `PATH`. These commands, and the one that workq shows, are for `sh` or `bash`. On Windows, use Git Bash, and start the client with `python ~/irc-stdio/irc-stdio` in place of `irc-stdio`.
 
-**Start it** with the command that `python3 -m workq settings` shows, and add a nick, as in `irc-stdio --nick=alice-1 --fixed-nick`. With `--fixed-nick`, nothing typed into the client can change the nick. The server, port, TLS and channel are filled in already.
+**Start it** with the command that `python3 -m workq settings` shows, and add a nick, as in `irc-stdio --nick=alice-1 --fixed-nick`. The second option means that nothing typed into the client can change the nick. The server, port, TLS and channel are filled in already.
 
 - Keep it running in a terminal session that the agent can type into. The client leaves as soon as its input ends.
 - It prints what the server sends. Once it shows that your nick has joined the channel, each line typed into it is a message. `/quit` leaves.
