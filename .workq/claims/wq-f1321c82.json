@@ -1,6 +1,6 @@
 {
   "task": "wq-f1321c82",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Chat"
   ],
@@ -11,7 +11,7 @@
   "branch": "workq/wq-f1321c82/at-81916dbb",
   "expires_at": "2027-01-01T03:44:45Z",
   "deadline": "2027-01-01T06:44:38Z",
-  "pr": null,
+  "pr": 195,
   "reason": null,
   "target": "sprint/toward-0.5.0",
   "worker_version": "0.4.0+0c73067",
