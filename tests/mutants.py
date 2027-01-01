@@ -235,8 +235,22 @@ MUTATIONS = (
              "a merged result does not count as unfinished work"),
     Mutation("workq/sprints.py", 'if "open" in delivery:\n        waiting.pr = delivery["open"]',
              'if False:\n        waiting.pr = delivery["open"]',
-             ("tests.test_sprints.CloseTest.test_the_next_sprint_waits_for_the_pull_request",),
-             "an open delivery PR blocks closing or opening the next sprint"),
+             ("tests.test_sprints.EndTest.test_it_refuses_while_the_delivery_pull_request_is_open",),
+             "an open delivery PR blocks ending sprint work"),
+    Mutation("workq/sprints.py", "if left or waiting.pr and not waiting.unfinished:",
+             "if left:",
+             ("tests.test_sprints.NoGapTest."
+              "test_the_new_sprint_starts_at_the_head_of_the_delivery_and_takes_claims",),
+             "the next sprint may open while the delivery is open"),
+    Mutation("workq/sprints.py", 'if state == "open":\n        raise SprintError(f"PR {number}, which delivers {after[\'sprint\']}, is still open',
+             'if state == "never":\n        raise SprintError(f"PR {number}, which delivers {after[\'sprint\']}, is still open',
+             ("tests.test_sprints.NoGapTest."
+              "test_it_waits_for_the_delivery_before_syncing_or_closing",),
+             "the next sprint does not close before the last delivery is settled"),
+    Mutation("workq/sprints.py", "return _contains(repo, head, base)", "return False",
+             ("tests.test_sprints.NoGapTest."
+              "test_after_a_squash_only_what_changed_since_conflicts",),
+             "a squashed delivery is made up for"),
     Mutation("workq/sprints.py", "if status:\n                raise SprintError(",
              "if not status:\n                raise SprintError(",
              ("tests.test_sprints.CloseTest."

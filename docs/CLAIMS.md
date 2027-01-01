@@ -149,6 +149,7 @@ New work comes from one branch, the target. `.workq/config.json` on `work-queue`
 - Without that file, the target is the remote's default branch.
 - A `target` of `null` offers no work. Claim nothing. `workq sprint close` sets it to `null`, and `workq sprint end` makes the default branch the target again once that sprint has been delivered.
 - `closing` names the last sprint once `workq sprint close` has set the target to `null`, so that running it again carries on. It does not affect claiming. While it is set, `workq claim` and `workq sprint close` mention `workq sprint end`. That command refuses while a sprint is open or the last one has not been delivered, and running it again changes nothing.
+- `after` is there while the open sprint was started at the head of a delivery that was still open: `{"sprint": "sprint/first", "head": "<commit>"}`. It does not affect claiming. `workq sprint` and `workq sprint sync` use it, and the next change of sprint removes it.
 - The file may have other fields, including `holds` (see [Holds](#holds)). Keep them when you change it.
 - If the file cannot be read, has no `target`, or names a branch that does not exist, claim nothing and report it.
 
