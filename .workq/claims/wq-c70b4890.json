@@ -1,0 +1,19 @@
+{
+  "task": "wq-c70b4890",
+  "state": "claimed",
+  "heading": [
+    "Dashboard"
+  ],
+  "text": "(archetypes) Describe the views of the dashboard instead of programming each one. Needs: dashboard-home Why: the designs in the dashboard's `hooks/views.tsx` are about 300 lines of code for five kinds of layout. A description is less to maintain, and trying another look for a view then takes one word. Not part of this: settings with which users change the layout, and `overview`, which stays a design of its own. Done when: - [ ] There are five archetypes: board (things grouped by state), cards (a title with a line of details), bars (one value compared), checklist (a mark, a name, a detail) and table. - [ ] Each look except `overview` is a short description: its archetype, and which field is the title, the state, the value and the details. The designs look as good as before, or the pull request says what was given up. - [ ] The switch in the pane goes through the archetypes that fit the look, besides plain. - [ ] `tests/fields.ts` is made from the descriptions where that is possible.",
+  "base": "bdb0c9561f264d47786bb78f5901f7d883a8ea19",
+  "worker": "pg-opus",
+  "attempt": "at-3a52262e",
+  "branch": "workq/wq-c70b4890/at-3a52262e",
+  "expires_at": "2027-01-01T21:12:42Z",
+  "deadline": "2027-01-02T00:12:42Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.5.8",
+  "worker_version": "0.5.7+6f53141",
+  "version_attempt": "at-3a52262e"
+}
