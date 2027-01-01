@@ -80,6 +80,16 @@ function part(draw: Draw, name: string, count: number | null, rows: any[], empty
   )
 }
 
+/** What happened, as in `submitted PR 7: (parser) Read dates`. */
+function happened(event: any) {
+  const name = title(event.text ?? event.task)
+  if (event.event === 'changed' || !event.event || !name) {
+    return [line(event.event) === 'changed' ? '' : line(event.event).replace(/-/g, ' '),
+      event.pr && `PR ${event.pr}`, title(event.message)].filter(Boolean).join(' ')
+  }
+  return `${line(event.event).replace(/-/g, ' ')} ${event.pr ? `PR ${event.pr}: ` : ''}${name}`
+}
+
 /** A bar of `done` out of `all`, with the figure beside it, so that it is not told by color alone. */
 function bar(draw: Draw, done: number, all: number, room: number, color = 'success') {
   const { Box, Text } = draw.ui
@@ -110,7 +120,8 @@ function table(draw: Draw, heads: string[], rows: any[][], stretch = heads.lengt
     ? words(draw, row[at], style)
     : words(draw, numbers[at] ? row[at]!.padStart(widths[at]!) : row[at],
       { ...style, mono: true, width: widths[at] })))
-  return [drawn(heads, { dimColor: true }), ...cells.map(row => drawn(row, {}))]
+  const top = heads.map((head, at) => numbers[at] && at !== stretch ? head.padStart(widths[at]!) : head)
+  return [drawn(top, { dimColor: true }), ...cells.map(row => drawn(row, {}))]
 }
 
 function next(draw: Draw, command: any) {
@@ -177,8 +188,7 @@ const overview: View = (facts, draw) => {
       words(draw, since(draw, event.at), { width: 7, dimColor: true }),
       mark(draw, event.event === 'merged' ? 'finished' : event.event === 'submitted' ? 'awaiting review'
         : event.event === 'claimed' ? 'claimed' : ''),
-      words(draw, [event.worker, line(event.event).replace(/-/g, ' '), event.pr && `PR ${event.pr}`,
-        title(event.text ?? event.task ?? event.message)].filter(Boolean).join(' ')),
+      words(draw, `${event.worker ? `${event.worker} ` : ''}${happened(event)}`),
     ], `event ${at}`)), 'nothing in the last 24 hours', 'show'),
   ]
 }
@@ -218,9 +228,8 @@ const who: View = (facts, draw) => [
       fixed(draw, since(draw, one.last?.at), { dimColor: true })]),
     ...list(one.holds).map(held => Line(draw, [fixed(draw, ' '),
       words(draw, `${line(held.state ?? 'holds').replace(/-/g, ' ')}: ${title(held.text ?? held.task)}`)])),
-    !list(one.holds).length && Line(draw, [fixed(draw, ' '), words(draw,
-      `${line(one.last?.event).replace(/-/g, ' ')} ${one.last?.pr ? `PR ${one.last.pr}` : one.last?.task ?? ''}`,
-      { dimColor: true })]),
+    !list(one.holds).length && Line(draw, [fixed(draw, ' '),
+      words(draw, happened(one.last ?? {}), { dimColor: true })]),
   ]), 'nobody'),
 ]
 
@@ -333,14 +342,17 @@ const settings: View = (facts, draw) => {
   ]
 }
 
-const setup: View = (facts, draw) => [
+const setup: View = (facts, draw) => {
+  const names = Math.max(4, ...list(facts.checks).map(one => line(one.name).length))
+  return [
   part(draw, facts.ok ? 'Everything is set up' : 'Something is missing', null, list(facts.checks).flatMap(one => {
     const good = one.status === 'ok'
     return [Line(draw, [fixed(draw, good ? '✔' : one.status === 'warning' ? '!' : '✕',
       { color: good ? 'success' : one.status === 'warning' ? 'warning' : 'error' }),
-    fixed(draw, one.name, { weight: 'bold' }), words(draw, one.detail, { dimColor: true })]), next(draw, one.fix)]
+    words(draw, one.name, { width: names, weight: 'bold' }), words(draw, one.detail, { dimColor: true })]), next(draw, one.fix)]
   })),
-]
+  ]
+}
 
 const prices: View = (facts, draw) => [
   ...list(facts.providers).map(one => part(draw, one.provider, list(one.models).length, [
@@ -359,7 +371,8 @@ const ledger: View = (facts, draw) => [
 
 const commands: View = (facts, draw) => {
   const { Button } = draw.ui
-  const all = list(facts.commands)
+  // Those with a look first, since a click opens them.
+  const all = [...list(facts.commands)].sort((a, b) => Number(!!draw.go(b.name)) - Number(!!draw.go(a.name)))
   const width = Math.max(8, ...all.map(one => line(one.name).length))
   return [part(draw, `workq ${facts.version ?? ''}`, all.length, all.map(one => {
     const open = draw.go(one.name)

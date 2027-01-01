@@ -1,30 +1,32 @@
 // Run with `claude plugin test contrib/claude-code`. It makes no model call and runs no workq.
 import { expect, mock, test } from 'claude-code/testing'
 
+import { FACTS } from './facts'
+
 const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
-const PANE = {
+const pane = (bodyColumns = 80) => ({
   plugin: 'workq-pane', component: 'Pane', requestId: 'workq',
   props: {
-    title: 'workq', isFocused: false, bodyColumns: 40, placement: 'dock',
+    title: 'workq', isFocused: false, bodyColumns, placement: 'dock',
     scroll: { offset: 0, bodyRows: 20 }, view: {},
   },
-} as const
+}) as const
 
-// Names that workq does not have, so that the pane cannot know them by heart.
+const look = (name: string, overview: number | null = null, glance: string[] = []) =>
+  ({ name, help: `help of ${name}`, glance, data: [...glance, '--json'], overview })
+// The looks of workq, one that the dashboard does not know, one without data, and no look at all.
 const COMMANDS = [
-  { name: 'zebra', glance: [], overview: null },
-  { name: 'danger', glance: null, overview: null },
-  { name: 'second', glance: ['--table', '--few'], overview: 2 },
-  { name: 'first', glance: ['--brief'], overview: 1 },
+  ...Object.keys(FACTS).filter(name => !['overview', 'status', 'worker'].includes(name)).map(name => look(name)),
+  look('status', 2), look('overview', 1), look('worker', 3, ['--status']),
+  { ...look('ancient'), data: null }, { ...look('danger'), glance: null, data: null },
 ]
 const ok = (stdout: string) => ({ exitCode: 0, stdout, stderr: '' })
 
-/** Stand in for Claude Code and workq. `ran` is every command that the pane ran. */
-function world(on: any, { kept = {}, commands = COMMANDS, format = 1 }: any = {}) {
-  const clock = mock.clock(on, { now: 1_000_000 })
-  mock.store(on, { choices: kept })
+/** Stand in for Claude Code and workq. `ran` is every command that the dashboard ran. */
+function world(on: any, { commands = COMMANDS, format = 1 }: any = {}) {
+  const clock = mock.clock(on, { now: Date.parse('2027-01-01T12:00:00Z') })
   const it = { clock, ran: [] as string[], isShown: false, commands,
-               answer: (line: string): any => ok(`${line} says\r\n\r\n  indented\r\n`) }
+               answer: (name: string): any => ok(FACTS[name] ? JSON.stringify(FACTS[name]) : `${name} says\r\n  this`) }
   on('command.register', () => ({ value: { command: 'workq' } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('ui.open', () => { it.isShown = true; return { value: { isPlaced: true } } })
@@ -32,18 +34,29 @@ function world(on: any, { kept = {}, commands = COMMANDS, format = 1 }: any = {}
     ? [{ id: 'workq', title: 'workq', isShown: true, isFocused: false, isPlaced: true }] : [] }))
   on('process.run', async (_: any, e: any) => {
     const line = e.argv.join(' ')
-    expect(e.argv.at(0)).toMatch(/workq|python$/)
     it.ran.push(line)
     const said = line.endsWith('commands --json')
-      ? ok(JSON.stringify({ format, commands: it.commands })) : await it.answer(line)
+      ? ok(JSON.stringify({ format, version: '9.9', commands: it.commands }))
+      : await it.answer(e.argv[e.argv.indexOf('workq') + 1])
     return said ? { value: said } : { deny: 'no such program' }  // which rejects, as a real one does
   })
   return it
 }
 const start = ($: any) => $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 const workq = ($: any, args = '') => $.command.run({ command: 'workq', args })
-const texts = async (ui: any) => (await ui.findAll({ type: 'Text' })).map((one: any) => one.text)
-const headings = async (ui: any) => (await ui.findAll({ type: 'Button' })).map((one: any) => one.text)
+const texts = async (ui: any) => (await ui.findAll({ type: 'Text' })).map((one: any) => one.text).join('\n')
+const buttons = async (ui: any) => (await ui.findAll({ type: 'Button' })).map((one: any) => one.text.trim())
+
+/** Open a look and give back all its text, on `surface` in a pane of `columns`. */
+async function shown($: any, it: any, name = '', surface = 'terminal', columns = 80) {
+  await workq($, name)
+  await it.clock.advance(1500)
+  const ui = await $.ui.mount({ ...pane(columns), surface })
+  await ui.drawn()
+  const all = await texts(ui)
+  await ui.unmount()
+  return all
+}
 
 test('nothing runs before /workq', async ($, on) => {
   const it = world(on)
@@ -52,80 +65,94 @@ test('nothing runs before /workq', async ($, on) => {
   expect(it.ran).toEqual([])
 })
 
-test('/workq shows the overview in its order, each open, as printed', async ($, on) => {
+test('/workq opens on the overview and runs nothing else', async ($, on) => {
   const it = world(on)
   await start($)
-  await workq($)
-  await it.clock.advance(1000)
-  expect(it.ran).toEqual(
-    ['workq commands --json', 'workq first --brief', 'workq second --table --few'])
-  for (const surface of SURFACES) {
-    const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await headings(ui)).toEqual(['▾ workq first --brief', '▾ workq second --table --few'])
-    const all = await texts(ui)
-    expect(all[0]).toMatch(/^\d\d:\d\d:\d\d$/)
-    expect(all.slice(1, 4)).toEqual(['workq first --brief says', ' ', '  indented'])
-    await ui.unmount()
+  const all = await shown($, it)
+  expect(it.ran).toEqual(['workq commands --json', 'workq overview --json'])
+  for (const part of ['Sprint spring', '2 of 4 done', '1 claimed', 'Waiting for you', 'tests passed',
+    'workq review 7', 'tests failed', 'ann', '(parser) Read dates.', 'changes requested 2h 0m', 'claim expired',
+    'ann submitted PR 7: (parser) Read dates.', 'merged PR 6: (lexer) Split words.', 'up to date']) {
+    expect(all).toContain(part)
+  }
+  expect(all).not.toContain('Why:')
+})
+
+// What has to be in the view of each look.
+const SAYS: Record<string, string[]> = {
+  status: ['Awaiting review', '(parser) Read dates.', '1/3', 'ann · PR 7 · changes requested',
+    'on offer since 2027-01-01 11:00', 'lease until 12:30 UTC', 'free for anyone', 'waits for (parser)', 'line 9 is odd'],
+  who: ['ann', '@ann-login', 'working: (parser) Read dates.', 'submitted PR 5: (lexer) Split words.'],
+  sprint: ['spring', '2 of 4 done', 'Waiting to be merged', 'PR 3 open', 'winter', 'update from main'],
+  show: ['Finished tasks', '(lexer) Split words.', 'bob', '#6', '01-01'],
+  summary: ['Finished tasks by worker', 'ann', '4 without changes', '1 rejected', 'median 1h 5m'],
+  propose: ['#8', 'Faster tests', 'no write access', 'workq propose --show 8'],
+  hold: ['(docs) Write a guide.', 'for bob, until 2027-01-02 10:00 UTC'],
+  worker: ['1 of 3 tasks', 'outside the hours', 'next: 2027-01-02 08:00'],
+  settings: ['you are a lead, as @ann-login', 'main: irc #room', 'allowed here', 'on offer after 12 hours', 'a typo'],
+  'check-setup': ['Something is missing', 'gh-login', 'not logged in', 'gh auth login'],
+  prices: ['acme', 'big-1', 'small-1', 'EXPIRED', 'USD per million tokens'],
+  ledger: ['Reserved: $0.5', '0.5', 'acme'],
+  commands: ['workq 9.9', 'help of status', 'help of danger'],
+  future: ['three', 'yes', 'left', 'right', 'L1', 'R2'],
+}
+
+test('every look has a view that says what matters, on every surface and in any width', async ($, on) => {
+  const it = world(on)
+  await start($)
+  expect(Object.keys(SAYS).sort()).toEqual(Object.keys(FACTS).filter(name => name !== 'overview').sort())
+  for (const [name, parts] of Object.entries(SAYS)) {
+    it.ran.length = 0
+    for (const surface of SURFACES) {
+      const all = await shown($, it, name, surface)
+      for (const part of parts) expect(`${name}: ${all}`).toContain(part)
+    }
+    await shown($, it, name, 'terminal', 24)
   }
 })
 
-test('/workq --all adds the others, closed, and never one without a glance', async ($, on) => {
+test('facts that are not as expected are shown plainly', async ($, on) => {
   const it = world(on)
   await start($)
-  await workq($, '--all')
-  await it.clock.advance(120_000)
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await headings(ui)).toEqual(
-    ['▾ workq first --brief', '▾ workq second --table --few', '▸ workq zebra'])
-  expect(it.ran.some(line => /zebra|danger/.test(line))).toBe(false)
-  await ui.unmount()
+  it.answer = () => ok(JSON.stringify({ tasks: [{ text: { odd: 1 }, state: 5 }], people: 3, groups: [null] }))
+  for (const name of Object.keys(FACTS)) await shown($, it, name)
+  it.answer = () => ok('[]')
+  for (const name of Object.keys(FACTS)) await shown($, it, name)
 })
 
-test('a click opens or closes, and the choice is kept', async ($, on) => {
+test('a look without data shows the text it prints', async ($, on) => {
   const it = world(on)
   await start($)
-  await workq($, '--all')
-  await it.clock.advance(1000)
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await ui.press({ key: 'zebra' })
-  await ui.press({ key: 'first' })
-  it.ran.length = 0
-  await it.clock.advance(61_000)
-  expect(it.ran.includes('workq zebra')).toBe(true)
-  expect(it.ran.includes('workq first --brief')).toBe(false)
-  await ui.unmount()
-
-  await workq($, '--all')  // reads the choices from the store, as a new session does
-  const again = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await headings(again)).toEqual(
-    ['▸ workq first --brief', '▾ workq second --table --few', '▾ workq zebra'])
-  await again.unmount()
-
-  await workq($)  // zebra is open, but not part of what is shown now
-  it.ran.length = 0
-  await it.clock.advance(120_000)
-  expect(it.ran.every(line => line === 'workq second --table --few')).toBe(true)
+  expect(await shown($, it, 'ancient')).toContain('ancient says\n  this')
+  expect(it.ran.at(-1)).toBe('workq ancient')
 })
 
-test('a choice from an earlier session holds', async ($, on) => {
-  const it = world(on, { kept: { first: false } })
+test('a click leads from one look to another, and the rest are behind more', async ($, on) => {
+  const it = world(on)
   await start($)
   await workq($)
-  await it.clock.advance(5000)
-  expect(it.ran).toEqual(['workq commands --json', 'workq second --table --few'])
+  await it.clock.advance(1500)
+  const ui = await $.ui.mount({ ...pane(), surface: 'terminal' })
+  expect((await buttons(ui)).slice(0, 4)).toEqual(['[overview]', 'status', 'worker', 'more ›'])
+  await ui.press({ key: 'open who from At work' })
+  await it.clock.advance(1500)
+  expect(await texts(ui)).toContain('@ann-login')
+  expect((await buttons(ui)).slice(0, 5)).toEqual(['overview', 'status', 'worker', '[who]', 'more ›'])
+  await ui.press({ key: 'more' })
+  await it.clock.advance(1500)
+  await ui.press({ key: 'command prices' })
+  expect((await buttons(ui)).includes('[prices]')).toBe(true)
+  expect(await ui.find({ key: 'command danger' })).toBe(undefined)
+  await ui.unmount()
 })
 
-test('each command runs at most once a minute, and not while the pane is closed', async ($, on) => {
+test('a look runs at most once a minute, and nothing runs while the pane is closed', async ($, on) => {
   const it = world(on)
   const times: number[] = []
-  it.answer = line => { if (line.includes('first')) times.push(it.clock.now()); return ok(line) }
+  it.answer = name => { times.push(it.clock.now()); return ok(JSON.stringify(FACTS[name])) }
   await start($)
   await workq($)
-  await it.clock.advance(5000)
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  for (let press = 0; press < 4; press++) await ui.press({ key: 'first' })
-  await ui.unmount()
-  await workq($)
+  for (let again = 0; again < 5; again++) { await it.clock.advance(5000); await workq($) }
   await it.clock.advance(300_000)
   expect(times.length).toBeGreaterThan(3)
   expect(times.slice(1).every((time, n) => time - times[n]! >= 60_000)).toBe(true)
@@ -135,53 +162,64 @@ test('each command runs at most once a minute, and not while the pane is closed'
   expect(it.ran).toEqual([])
 })
 
-test('an error takes the place of the old text', async ($, on) => {
+test('a look that fails keeps the last facts, with the error and their age', async ($, on) => {
   const it = world(on)
   await start($)
-  await workq($)
-  await it.clock.advance(1000)
-  it.answer = line => {
-    if (line.includes('second')) return null
-    return { exitCode: 1, stdout: '', stderr: 'gh is not logged in\n' }
-  }
+  await shown($, it)
+  it.answer = () => ({ exitCode: 1, stdout: '', stderr: 'gh is not logged in\n' })
+  await it.clock.advance(180_000)
+  const ui = await $.ui.mount({ ...pane(), surface: 'terminal' })
+  const all = await texts(ui)
+  for (const part of ['! gh is not logged in', 'from 3m ago', 'Sprint spring']) expect(all).toContain(part)
+  it.answer = () => null
   await it.clock.advance(61_000)
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  const all = (await texts(ui)).join('\n')
-  expect(all).toMatch(/gh is not logged in/)
-  expect(all).toMatch(/no such program/)
-  expect(all).not.toMatch(/says/)
+  expect(await texts(ui)).toContain('no such program')
   await ui.unmount()
 })
 
-test('a new command appears without an edit', async ($, on) => {
+test('a slow look does not hold up the next one', async ($, on) => {
   const it = world(on)
   await start($)
+  it.answer = name => name === 'overview' ? new Promise(() => {}) : ok(JSON.stringify(FACTS[name]))
   await workq($)
-  it.commands = [...COMMANDS, { name: 'newest', glance: ['--now'], overview: 3 }]
-  await workq($)
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect((await headings(ui)).at(-1)).toBe('▾ workq newest --now')
-  await ui.unmount()
+  await it.clock.advance(1500)
+  expect(await shown($, it, 'who')).toContain('@ann-login')
 })
 
-test('a list that cannot be read is an error, and nothing old stays', async ($, on) => {
+test('a workq that cannot be used is an error that says why', async ($, on) => {
   const it = world(on, { format: 2 })
   await start($)
-  await workq($)
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect((await texts(ui)).join('\n')).toMatch(/workq commands --json\n.*format 1, not 2/)
-  expect(await headings(ui)).toEqual([])
+  expect(await shown($, it)).toMatch(/workq commands --json.*reads format 1, not 2/)
   await it.clock.advance(120_000)
   expect(it.ran).toEqual(['workq commands --json'])
-  await ui.unmount()
+})
+
+test('a workq without looks is too old', async ($, on) => {
+  const it = world(on, { commands: [{ name: 'status', help: 'x' }] })
+  await start($)
+  expect(await shown($, it)).toContain('too old: update it')
+})
+
+test('a look that does not exist is refused, with those that do', async ($, on) => {
+  world(on)
+  await start($)
+  const { text } = await workq($, 'nonsense')
+  expect(text).toMatch(/no look named nonsense.*overview, status/)
+})
+
+test('characters that could fool a reader are written out', async ($, on) => {
+  const it = world(on)
+  await start($)
+  it.answer = () => ok(JSON.stringify({ holds: [{ text: 'a\u202eb\u001b[31mc', for: 'bob', expires_at: '' }] }))
+  const all = await shown($, it, 'hold')
+  expect(all).toContain('a\\u202eb\\u001b[31mc')
 })
 
 test('workq can be run in another way', { options: { workq: '"/my tools/python" -m workq' } },
   async ($, on) => {
     const it = world(on)
     await start($)
-    await workq($)
-    await it.clock.advance(1000)
-    expect(it.ran.slice(0, 2)).toEqual(
-      ['/my tools/python -m workq commands --json', '/my tools/python -m workq first --brief'])
+    await shown($, it)
+    expect(it.ran).toEqual(
+      ['/my tools/python -m workq commands --json', '/my tools/python -m workq overview --json'])
   })

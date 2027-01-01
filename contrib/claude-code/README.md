@@ -1,8 +1,28 @@
-# A workq pane for Claude Code
+# A workq dashboard for Claude Code
 
-This optional pane shows the queue beside your conversation. It shows what workq prints, and nothing else: it asks `workq commands --json` which commands it may look at, and runs those. It changes nothing in the queue and makes no model call.
+This optional pane shows beside your conversation how the project stands: what waits for you and the command for the next step, who works on what and for how long, how far the sprint is, and what just happened. A view for each other command that can be looked at is one click away. It changes nothing in the queue and makes no model call.
 
-You need Claude Code, and a workq whose `workq commands --json` has `glance`.
+```
+[overview] status  who  worker  show  more ›
+up to date
+
+Sprint toward-0.5.7 sprint ›
+████████████████████░░░░░░░░░░░░░░░░░░░░ 3 of 6 done
+▶ 1 claimed ◆ 2 awaiting review
+
+Waiting for you 1 status ›
+✔ (takeover-pin) Let a task say until when nobody…  tests passed
+  ❯ workq review 256
+
+At work 1 who ›
+▶ lead-1 (dashboard) Turn the pane for Claude Code into a…  5m
+
+Latest show ›
+5m      ◆ jmasseo-1 submitted PR 256: (takeover-pin) Let a task…
+5m      ▶ lead-1 claimed (dashboard) Turn the pane for Claude…
+```
+
+You need Claude Code, and a workq whose `workq commands --json` has `glance` and `data`.
 
 ## Turn it on
 
@@ -23,11 +43,11 @@ It runs `workq`, which has to be on your path. If you run workq in another way, 
 
 ## Use it
 
-- `/workq` shows the overview: the few commands that say how the queue stands, each open.
-- `/workq --all` adds the other commands that can be looked at, closed.
-- Click a heading to open or close it. Your choice is kept, also for later sessions.
+- `/workq` opens the overview.
+- `/workq LOOK`, such as `/workq prices`, opens that one.
+- Click a name at the top, or one with `›` behind it, to go to another look. `more ›` lists all commands, and those that can be looked at can be clicked.
 
-Under each heading is the time of the last look and what the command printed, cut to the width of the pane. Only open commands run, one after another, each at most once a minute in a session, and only while the pane is on screen. After you update workq, type `/workq` again to read its list of commands again.
+Only the look on screen runs, at most once a minute, and only while the pane is on screen. Until new facts are there the last ones stay, and the line under the names says how old they are. After you update workq, type `/workq` again to read its list of commands again.
 
 ## Turn it off
 
@@ -40,14 +60,24 @@ claude plugin marketplace remove workq-contrib
 
 `claude plugin disable workq-pane@workq-contrib` turns it off and keeps it installed.
 
-## If it breaks
+## Change it
 
-It depends on a feature of Claude Code that may change: plugins that draw with a hooks module. It was written for Claude Code 2.1.358. Nothing else in this repo needs this folder, so if a change breaks the pane and nobody repairs it, the folder can go.
+`hooks/register.tsx` asks `workq commands --json` which looks there are, runs the one on screen with the arguments in `data`, and keeps what it found. `hooks/views.tsx` draws the facts, with one function for each look. Keep to these rules, so that it stays one dashboard:
 
-Its test needs Claude Code, so GitHub does not run it. It uses neither a model nor your queue:
+- A view MUST NOT change anything. Show the command for the next step, and let the person run it.
+- What needs the person comes first, then what is going on, then the past.
+- A state always has the same mark and color, those in `MARKS`. Color MUST NOT be the only difference.
+- One line for each thing, cut to the width of the pane. Details are dim and on a second line.
+- Show a task by its name and first sentence, not by its ID.
+- Say when there is nothing to show.
+- If a fact is missing, add it to the command's `--json` in workq first. Then everyone has it, not only those who use this dashboard.
+
+A look without a function is drawn as a plain table or list, and one without `data` as the text it prints, so a new command of workq appears without a change here.
+
+The tests need Claude Code, so GitHub does not run them. They use neither a model nor your queue. Run them after a change, and look at the result in a narrow and in a wide pane:
 
 ```sh
 claude plugin test contrib/claude-code
 ```
 
-If the pane lacks something, propose it as output of workq first. Then everyone has it, not only those who use this pane.
+It depends on a feature of Claude Code that might change: plugins that draw with a hooks module. It was written for Claude Code 2.1.358. Nothing else in this repo needs this folder.

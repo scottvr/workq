@@ -19,7 +19,7 @@ const current = atom({ plugin: 'workq-pane', key: 'current' } as const, '' as st
 const now = atom({ plugin: 'workq-pane', key: 'now' } as const, 0 as number, { shape: 'now-1' })
 
 let workq: readonly string[] = ['workq']
-let isLooking = false
+const looking = new Set<string>()
 
 function run($: EngineInterface, args: readonly string[]) {
   // Without the variable, Python writes to a pipe in the code page of Windows.
@@ -49,13 +49,13 @@ const isShown = async ($: EngineInterface) =>
 
 /** Ask workq for the facts of the look on screen. What was found before stays if that fails. */
 async function look($: EngineInterface) {
-  if (isLooking) return
-  isLooking = true
+  const name = await read($, current)
+  if (!name || looking.has(name)) return
+  looking.add(name)
   try {
     if (!await isShown($)) return
     const started = await $.clock.now()
     if (started - await read($, now) >= 10_000) await update($, now, () => started)
-    const name = await read($, current)
     const one = (await read($, looks)).looks.find(each => each.name === name)
     if (!one) return
     const before = (await read($, found))[name] ?? NOTHING
@@ -78,7 +78,7 @@ async function look($: EngineInterface) {
     await update($, found, all => ({ ...all, [name]: after }))
     await update($, now, () => started)
   } finally {
-    isLooking = false
+    looking.delete(name)
   }
 }
 
@@ -121,12 +121,18 @@ export const register: Register = (on, options) => {
         {one.name === name ? `[${one.name}]` : ` ${one.name} `}
       </Button>
     )
+    // The main looks and the one on screen. `commands` lists the others, so it stands for them.
+    const hasMore = list.looks.some(one => one.name === 'commands')
+    const tabs = list.looks.filter(one => one.first || one.name === name || !hasMore)
+    const more = go('commands')
     const age = time - seen.at
     return (
       <Box flexDirection="column" width={columns}>
         {list.error && <Text color="error" wrap="wrap">{list.error}</Text>}
-        <Box flexDirection="row" flexWrap="wrap">{list.looks.filter(one => one.first).map(tab)}</Box>
-        <Box flexDirection="row" flexWrap="wrap">{list.looks.filter(one => !one.first).map(tab)}</Box>
+        <Box flexDirection="row" flexWrap="wrap">
+          {tabs.map(tab)}
+          {more && <Button key="more" plain dimColor onPress={more}>{' more ›'}</Button>}
+        </Box>
         {!list.error && <Text dimColor>{!seen.at ? seen.error ? 'nothing to show' : 'looking…'
           : age < MINUTE ? 'up to date' : `from ${span(age)} ago`}</Text>}
         {seen.error && <Text color="warning" wrap="wrap" maxLines={4}>{`! ${seen.error}`}</Text>}
