@@ -23,11 +23,11 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Project
 
-- [ ] (claude-pane) Add an optional Claude Code pane that shows what workq prints, and nothing else.
+- [x] (claude-pane) Add an optional Claude Code pane that shows what workq prints, and nothing else.
   Needs: glance
   Why: I want to see the queue beside the conversation instead of having an agent tell me that my worker is still waiting. The pane must not become a second place that decides what the queue means, or go stale while the CLI grows. So it asks `workq commands --json`, where `glance` says how to look at a command and `overview` which few to show first, and shows the text as printed. A new command appears in it without an edit. I have tried this on my machine, with one code file of about 115 lines.
   Not part of this: colours, counts or filters of its own, buttons that act on the queue, starting workers, and panes for other agents. What the pane lacks is proposed as output of workq first.
-  Done when:
+  Done when: <!-- workq:wq-f779fec3 -->
   - [x] It is in a folder of its own, `contrib/claude-code/`, and is not in the installed package. Nothing in `workq/` knows about it, and deleting the folder breaks nothing else.
   - [x] The only command of workq that it names is `workq commands --json`. It runs only what has a `glance`, and with exactly those arguments.
   - [x] `/workq` shows the overview: only the commands that have a number in `overview`, in that order, each open. `/workq --all` adds the others that have a `glance` below them, closed. A click on a heading opens or closes it, and the choice is kept.
