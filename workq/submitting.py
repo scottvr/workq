@@ -21,11 +21,14 @@ class NotReady(ClaimsError):
     """The result cannot be submitted as things stand. Nothing was pushed or recorded."""
 
 
-def submit_task(repo, task, attempt, description, *, worker_version=None, note=lambda message: None):
+def submit_task(repo, task, attempt, description, *, answers=None, worker_version=None,
+                note=lambda message: None):
     """Submit the result in the attempt's checkout at `repo`, and return the claim record.
 
     `description` is the text of the pull request, to which the task and attempt IDs are added. It
     is not used if the pull request is already open. `note` is told what was already done.
+    `answers` is the ID of the change request that the worker has dealt with. An open request is
+    marked answered only if this names it, so that nobody answers one they have not seen.
     """
     queue = Queue(repo)
     pulls = PullRequests(repo)
@@ -34,11 +37,12 @@ def submit_task(repo, task, attempt, description, *, worker_version=None, note=l
     recorded = claim and claim.attempt == attempt and claim.state == "submitted"
     if not recorded:
         claim = snapshot.held(task, attempt)
+    _check_answer(claim, answers)
+    if not recorded:
         description = description() if callable(description) else description
         if not description.strip():
             raise NotReady("the pull request needs a description")
     pending = bool(recorded and claim.revise is not None and not claim.revise.answered)
-    pending_revision = claim.revise.id if pending else None
     pull = _existing(pulls, claim)
     if recorded and not pending:
         note(f"{task} was already submitted as PR {claim.pr}; nothing was changed")
@@ -76,12 +80,34 @@ def submit_task(repo, task, attempt, description, *, worker_version=None, note=l
                               _body(claim, description))
     if pending:
         answered = retrying(lambda: queue.answer_revision(
-            task, attempt, number, revision_id=pending_revision,
+            task, attempt, number, revision_id=answers,
             worker_version=worker_version))
         if answered.revise is not None and not answered.revise.answered:
-            note("a newer change request arrived while submit was running; it is still pending")
+            note("a newer change request arrived while submit was running; it is still pending\n"
+                 + _request(answered))
         return answered
     return retrying(lambda: queue.submit(task, attempt, number, worker_version=worker_version))
+
+
+def _check_answer(claim, answers):
+    """Refuse unless `answers` names the open change request on `claim`, if there is one."""
+    revision = claim.revise
+    if revision is not None and not revision.answered:
+        if answers != revision.id:
+            named = "" if answers is None else f"{answers!r} is not the open change request\n"
+            raise NotReady(f"{named}{_request(claim)}\nnothing was changed")
+    elif answers is not None and (revision is None or answers != revision.id):
+        raise NotReady(f"{claim.task} has no change request {answers!r} for {claim.attempt}; "
+                       "nothing was changed")
+
+
+def _request(claim):
+    """Return the open change request on `claim` in full, and how to answer it."""
+    return (f"PR {claim.pr} has an open change request, {claim.revise.id}:\n\n"
+            f"{claim.revise.reason}\n\n"
+            "Make these changes, or say in a comment on the pull request why not. "
+            "Then answer the request with:\n"
+            f"  workq submit {claim.task} --attempt {claim.attempt} --answers {claim.revise.id}")
 
 
 def _existing(pulls, claim):

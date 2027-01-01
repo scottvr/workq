@@ -11,9 +11,9 @@ def register(subparsers):
         "revise", help="ask a worker for changes to a submitted pull request",
         description="Record a request for changes in the claim of PR's submitted attempt and "
                     "comment it on the pull request. The task stays submitted; the worker pushes "
-                    "to the same branch and answers with `workq submit`. Refuses when no claim "
-                    "record names the pull request, or when it is merged or closed. Running it "
-                    "again after a failure asks only once.")
+                    "to the same branch and answers with `workq submit --answers ID`. Refuses when "
+                    "no claim record names the pull request, or when it is merged or closed. "
+                    "Running it again after a failure asks only once.")
     parser.add_argument("pr", type=_number, metavar="PR", help="the pull request number")
     parser.add_argument("--reason", required=True, type=text,
                         help="what the worker should change")
