@@ -4,6 +4,7 @@ import sys
 from workq import versioning
 from workq.commands import reporting_errors
 from workq.submitting import NotReady, submit_task
+from workq.visibility import say
 
 
 def register(subparsers):
@@ -25,6 +26,7 @@ def register(subparsers):
                              "mark it answered")
     parser.set_defaults(run=run)
     parser.workq_mutates = True
+    parser.workq_glance = None
 
 
 @reporting_errors
@@ -32,7 +34,7 @@ def run(args):
     claim = submit_task(".", args.task, args.attempt,
                         lambda: _read(args.description), answers=args.answers,
                         worker_version=versioning.current_version(),
-                        note=lambda message: print(f"workq: {message}", file=sys.stderr))
+                        note=lambda message: say(f"workq: {message}", file=sys.stderr))
     print(claim.to_json(), end="")
     return 0
 

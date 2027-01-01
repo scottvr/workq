@@ -9,6 +9,7 @@ from workq.github import GitHubError
 from workq.tasks import shorten
 from workq.updating import notice as _notice_update
 from workq.waiting import looks
+from workq.visibility import say
 
 NOTHING_ELIGIBLE = 3
 INTERRUPTED = 130  # what a shell reports for a program that Ctrl-C stopped
@@ -36,6 +37,7 @@ def register(subparsers):
     add_arguments(parser)
     parser.set_defaults(run=run)
     parser.workq_mutates = True
+    parser.workq_glance = None
 
 
 def add_arguments(parser):
@@ -225,7 +227,7 @@ def _note_held(claim, renewed):
 
 
 def _note(message):
-    print(message, file=sys.stderr)
+    say(message, file=sys.stderr)
 
 
 def _short(text):

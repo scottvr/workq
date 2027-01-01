@@ -21,6 +21,7 @@ def register(subparsers):
                         help="print the boxes of proposal issue N")
     parser.set_defaults(run=run)
     parser.workq_mutates = True
+    parser.workq_glance = []
 
 
 def _number(value):

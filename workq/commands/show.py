@@ -12,6 +12,7 @@ from workq.github import PullRequests
 from workq.showing import list_finished, show_task
 from workq.table import print_table
 from workq.tasks import shorten
+from workq.visibility import say
 
 
 def register(subparsers):
@@ -34,6 +35,8 @@ def register(subparsers):
                       help="print the list under a header, cut to the width of a terminal")
     parser.set_defaults(run=run, parser=parser)
     parser.workq_mutates = False
+    parser.workq_glance = ["--table"]
+    parser.workq_overview = 4
 
 
 @reporting_errors
@@ -56,7 +59,7 @@ def run(args):
         _show_list(found)
     if found.github_error:
         missing = "" if args.task else ", so finished tasks without a box are missing"
-        print(f"workq: pull requests were not all checked{missing}: {found.github_error}",
+        say(f"workq: pull requests were not all checked{missing}: {found.github_error}",
               file=sys.stderr)
         return 1
     return 0
@@ -64,15 +67,15 @@ def run(args):
 
 def _show_list(listing):
     if not listing.tasks:
-        print("no finished tasks")
+        say("no finished tasks")
     for task in listing.tasks:
-        print(f"{_date(task.merged_at)}  {_pr(task.pr):10}  {task.id or 'no ID':11}  "
+        say(f"{_date(task.merged_at)}  {_pr(task.pr):10}  {task.id or 'no ID':11}  "
               f"{task.worker or 'worker unknown'}  {shorten(task.text)}")
 
 
 def _show_table(listing):
     if not listing.tasks:
-        print("no finished tasks")
+        say("no finished tasks")
         return
     print_table(("MERGED", "PR", "ID", "WORKER", "TASK"),
                 [(f"{task.merged_at:%Y-%m-%d}" if task.merged_at else "-", task.pr or "-",
@@ -81,75 +84,75 @@ def _show_table(listing):
 
 
 def _show_task(task):
-    print(f"{task.id}: {task.state}")
+    say(f"{task.id}: {task.state}")
     if task.reason:
-        print(f"  {task.reason}")
+        say(f"  {task.reason}")
     if task.finished:
         done = task.finished
-        print(f"  {_pr(done.pr)}, {_date(done.merged_at)}, {done.worker or 'worker unknown'} "
+        say(f"  {_pr(done.pr)}, {_date(done.merged_at)}, {done.worker or 'worker unknown'} "
               f"{versioning.version_text(done.version, claimed=done.version_claimed)}")
     if task.box:
-        print(f"  box: {task.box.file} line {task.box.task.line} on {task.box.branch}")
+        say(f"  box: {task.box.file} line {task.box.task.line} on {task.box.branch}")
     else:
-        print("  box: none")
+        say("  box: none")
     if task.heading:
-        print(f"  section: {' / '.join(task.heading)}")
+        say(f"  section: {' / '.join(task.heading)}")
     if task.minimum:
-        print(f"  needs workq {task.minimum} or later")
+        say(f"  needs workq {task.minimum} or later")
     if task.version_warning:
-        print(f"  warning: {task.version_warning}")
+        say(f"  warning: {task.version_warning}")
     steps = task.box.task.steps if task.box else ()
-    print(f"\n{task.box.task.own_text if steps else task.text}")
+    say(f"\n{task.box.task.own_text if steps else task.text}")
     if steps:
-        print("\nsteps:")
+        say("\nsteps:")
     for step in steps:
-        print(f"  [{'x' if step.checked else ' '}] {step.text}")
-    print("\nattempts:" if task.attempts else "\nno attempts")
+        say(f"  [{'x' if step.checked else ' '}] {step.text}")
+    say("\nattempts:" if task.attempts else "\nno attempts")
     for attempt in task.attempts:
         _show_attempt(attempt)
     if task.unreadable:
-        print(f"\nversions of its record that cannot be read: {task.unreadable}")
+        say(f"\nversions of its record that cannot be read: {task.unreadable}")
 
 
 def _show_orders(queue):
     try:
         orders = standing.load(queue)
     except (ClaimsError, UnicodeDecodeError) as error:
-        print(f"workq: warning: cannot read the standing orders in {standing.PATH}: {error}",
+        say(f"workq: warning: cannot read the standing orders in {standing.PATH}: {error}",
               file=sys.stderr)
         return
     if orders is None:
         return
-    print(f"\nstanding orders, from {standing.PATH} on {orders.branch}:\n\n{orders.text}",
+    say(f"\nstanding orders, from {standing.PATH} on {orders.branch}:\n\n{orders.text}",
           flush=True)
     for warning in orders.warnings:
-        print(f"workq: warning: {warning}", file=sys.stderr)
+        say(f"workq: warning: {warning}", file=sys.stderr)
 
 
 def _show_attempt(attempt):
     claim, pull = attempt.claim, attempt.pull
     version = versioning.version_text(versioning.reported_version(claim),
                                       claimed=bool(claim and claim.state == "claimed"))
-    print(f"\n  {attempt.id} by {claim.worker if claim else 'an unknown worker'} {version}")
+    say(f"\n  {attempt.id} by {claim.worker if claim else 'an unknown worker'} {version}")
     if claim:
-        print(f"    claimed: {attempt.claimed_at.strftime(TIME_FORMAT)}")
+        say(f"    claimed: {attempt.claimed_at.strftime(TIME_FORMAT)}")
         changed = attempt.changed_at.strftime(TIME_FORMAT)
         if attempt.replaced:
-            print(f"    last renewed: {changed}, then replaced by another attempt")
+            say(f"    last renewed: {changed}, then replaced by another attempt")
         elif claim.state == "claimed":
-            print(f"    last renewed: {changed}")
-            print(f"    lease ends: {claim.expires_at.strftime(TIME_FORMAT)}")
+            say(f"    last renewed: {changed}")
+            say(f"    lease ends: {claim.expires_at.strftime(TIME_FORMAT)}")
         else:
-            print(f"    {claim.state}: {changed}")
+            say(f"    {claim.state}: {changed}")
         if claim.reason:
-            print(f"    reason: {claim.reason}")
-        print(f"    base: {claim.base[:12]}" + (f" on {claim.target}" if claim.target else ""))
-    print(f"    branch: {attempt.branch}")
+            say(f"    reason: {claim.reason}")
+        say(f"    base: {claim.base[:12]}" + (f" on {claim.target}" if claim.target else ""))
+    say(f"    branch: {attempt.branch}")
     if pull:
         when = f" {_date(pull.merged_at)}" if pull.merged_at else ""
-        print(f"    PR {pull.number}: {pull.state}{when}")
+        say(f"    PR {pull.number}: {pull.state}{when}")
     elif claim and claim.pr:
-        print(f"    PR {claim.pr}")
+        say(f"    PR {claim.pr}")
 
 
 def _pr(number):

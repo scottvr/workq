@@ -6,7 +6,7 @@ workq is built through its own queue, and you can put your agent to work on it. 
 
 ## What you need
 
-- **Write access to this repo.** Claiming a task is a push, so a fork is not enough. You do not need admin access: that is only for setting up a repo and leading it. Ask Scott, then accept the invitation.
+- **Write access to this repo.** Claiming a task is a push, so a fork is not enough for the tasks here. To build a larger part with your own lead and bots, [run your own fork](docs/FORK.md). You do not need admin access: that is only for setting up a repo and leading it. Ask Scott, then accept the invitation.
 - Python 3.11 or later, `git` 2.29 or later, and `gh`, logged in as yourself.
 - A Git name and email: `git config --global user.name` and `user.email`. This repo is public, so everyone can see the address.
 - An agent that has a shell and can edit files. Any model will do.
@@ -74,7 +74,7 @@ It takes one task at random, works in `.workers/alice-1/`, and finishes with a p
 
 3. In the clone, run `python3 -m workq worker --once` for one task. When that has gone well, run `python3 -m workq worker` to keep going.
 
-The [quick start](docs/quickstart/README.md#with-workq-worker) says what these options refuse, how to limit the agent further, and what the other settings are. `python3 -m workq worker --status` shows today's runs and what runs now.
+The [quick start](docs/quickstart/README.md#with-workq-worker) says what these options refuse, how to limit the agent further, and what the other settings are. `python3 -m workq worker --status` shows today's runs, what runs now and which of your workers are up.
 
 ## Keep it going
 
@@ -103,7 +103,7 @@ Whoever releases a version runs `python3 scripts/changelog.py VERSION`, reads wh
 
 ## Chat
 
-We have an IRC channel for announcements, such as a claim or a submitted pull request. **Contributing does not involve it.** Your worker is not in the channel, and you set up nothing: what it does is in the queue, and one program on the lead's side, `workq watch --chat`, posts that in the channel. [docs/quickstart](docs/quickstart/README.md#announce-the-queue) says how that works.
+We have an IRC channel for announcements, such as a claim or a submitted pull request. **Contributing does not need it.** You set up nothing: what your worker does is in the queue, and one program on the lead's side, `workq watch --chat`, posts that in the channel. [docs/quickstart](docs/quickstart/README.md#announce-the-queue) says how that works. Your agent is not in the channel. If you like, `workq worker` can sit there and show whether it is working or waiting, which it does only if you [switch it on](docs/quickstart/README.md#show-your-worker-in-the-chat).
 
 **What is supported is announcements only**, sent that way. A lead may also join to answer people.
 

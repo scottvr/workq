@@ -15,7 +15,9 @@ COMMAND = 'command = ["claude", "-p"]\n'
 CHAT = '[chat.main]\nenabled = true\n'
 REPO_CHAT = CHAT + 'server = "irc.example.invalid"\nchannel = "#workq"\n'
 DEFAULTS = {"command": [], "tasks_per_day": 3, "minutes_per_task": 120, "hours": "00:00-24:00",
-            "save_every": 15}
+            "save_every": 15, "commands": {},
+            "presence": False}
+OWN = COMMAND + '[worker.commands]\nbig = ["claude", "--model", "opus"]\n'
 
 
 def parse(text):
@@ -30,7 +32,10 @@ class ParsingTest(unittest.TestCase):
         self.assertTrue(result.worker.allowed)
         self.assertEqual(result.worker.values, {
             "command": ("claude", "-p"), "tasks_per_day": 1, "minutes_per_task": 45,
-            "hours": "22:00-07:00", "save_every": 5})
+            "hours": "22:00-07:00", "save_every": 5, "commands": {}, "presence": False})
+        # There is no [worker.commands] here, and presence is left out.
+        self.assertEqual(result.worker.sources.pop("commands"), "default")
+        self.assertEqual(result.worker.sources.pop("presence"), "default")
         self.assertEqual(set(result.worker.sources.values()), {"operator"})
 
     def test_a_wrong_value_is_an_error_and_leaves_no_command(self):
@@ -38,6 +43,7 @@ class ParsingTest(unittest.TestCase):
                  ('"claude -p"', "[]", '[""]', '[" "]', '["claude", 1]', '["a\\u0000b"]', "true")]
         wrong += [(key, value) for key in ("tasks_per_day", "minutes_per_task", "save_every")
                   for value in ("0", "-1", "1.5", "true", '"3"', "[3]")]
+        wrong += [("presence", value) for value in ("1", '"true"', "[true]")]
         wrong += [("hours", value) for value in
                   ('""', '"22-7"', '"7:00-22:00"', '"24:00-07:00"', '"22:00-24:01"',
                    '"22:60-07:00"', '"22:00 - 07:00"', '"22:00-07:00\\n"', '"08:00-08:00"', "22",
@@ -64,9 +70,40 @@ class ParsingTest(unittest.TestCase):
         result = parse("[worker]\n" + COMMAND + "task_per_day = 1\n")
         self.assertEqual(result.errors, [
             f"{FILE}: unknown key worker.task_per_day. The keys are command, tasks_per_day, "
-            "minutes_per_task, hours, save_every"])
+            "minutes_per_task, hours, save_every, commands, presence"])
         self.assertEqual(result.warnings, [])
         self.assertFalse(result.worker.allowed)
+
+    def test_a_worker_id_may_have_a_command_of_its_own(self):
+        result = parse("[worker]\n" + OWN)
+        self.assertEqual((result.errors, result.warnings), ([], []))
+        self.assertEqual(result.worker.command_for("big"), ("claude", "--model", "opus"))
+        self.assertEqual(result.worker.command_for("small"), ("claude", "-p"))
+
+    def test_commands_for_worker_ids_alone_allow_only_those(self):
+        result = parse('[worker.commands]\nbig = ["claude"]\n')
+        self.assertTrue(result.worker.allowed)
+        self.assertEqual(result.worker.command_for("small"), ())
+
+    def test_a_mistake_in_an_entry_turns_the_worker_off(self):
+        for entry in ('big = "claude"', "big = []", 'big = [""]', 'big = ["claude", 1]',
+                      '" big" = ["claude"]', '"" = ["claude"]', '"a\\nb" = ["claude"]',
+                      'a.b = ["claude"]', 'big = {command = ["claude"]}'):
+            with self.subTest(entry):
+                result = parse("[worker]\n" + COMMAND + "[worker.commands]\n" + entry + "\n")
+                self.assertEqual(len(result.errors), 1, result.errors)
+                self.assertIn("worker.commands.", result.errors[0])
+                self.assertFalse(result.worker.allowed)
+                self.assertEqual(result.worker.values, settings.WORKER_DEFAULTS)
+        result = parse("[worker]\n" + COMMAND + "commands = 3\n")
+        self.assertIn("must be a table, [worker.commands]", result.errors[0])
+        self.assertFalse(result.worker.allowed)
+
+    def test_the_repository_may_not_give_a_worker_id_a_command(self):
+        result = settings._parse_file('[worker.commands]\nbig = ["claude"]\n', FILE,
+                                      operator=False)
+        self.assertIn("[worker] belongs only in the operator's own file", result.errors[0])
+        self.assertIsNone(result.worker)
 
     def test_a_wrong_chat_does_not_hide_the_worker(self):
         for chat in ("chat = 3\n", '[chat]\nenabled = "x"\n'):
@@ -117,6 +154,23 @@ class WorkerSettingsTest(test_choosing.ChoosingTest):
         self.assertIn(f"workq may run an agent for you: no (there is no [worker] in {self.own})\n",
                       out)
 
+    def test_it_shows_which_worker_ids_have_a_command(self):
+        self.write(own="[worker]\n" + OWN)
+        code, data, err = self.data()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(data["worker"]["settings"]["commands"],
+                         {"big": ["claude", "--model", "opus"]})
+        code, out, err = self.workq("settings")
+        self.assertIn(f'worker.commands.big = ["claude", "--model", "opus"]  (from {self.own})\n',
+                      out)
+        self.assertIn("workq may run an agent for you: yes\n", out)
+
+    def test_it_says_when_only_some_worker_ids_may_run_an_agent(self):
+        self.write(own='[worker.commands]\nbig = ["claude"]\n"a.b" = ["claude"]\n')
+        code, out, err = self.workq("settings")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn('workq may run an agent for you: only as the worker ID big or "a.b"\n', out)
+
     def test_it_shows_the_table_with_its_defaults(self):
         self.write(own="[worker]\n" + COMMAND + "tasks_per_day = 1\n")
         code, data, err = self.data()
@@ -126,7 +180,7 @@ class WorkerSettingsTest(test_choosing.ChoosingTest):
             "settings": {**DEFAULTS, "command": ["claude", "-p"], "tasks_per_day": 1},
             "sources": {"command": "operator", "tasks_per_day": "operator",
                         "minutes_per_task": "default", "hours": "default",
-                        "save_every": "default"}})
+                        "save_every": "default", "commands": "default", "presence": "default"}})
         code, out, err = self.workq("settings")
         self.assertEqual((code, err), (0, ""))
         self.assertIn(f'worker.command = ["claude", "-p"]  (from {self.own})\n'
@@ -134,6 +188,7 @@ class WorkerSettingsTest(test_choosing.ChoosingTest):
                       "worker.minutes_per_task = 120  (from default)\n"
                       'worker.hours = "00:00-24:00"  (from default)\n'
                       "worker.save_every = 15  (from default)\n"
+                      "worker.presence = false  (from default)\n"
                       "workq may run an agent for you: yes\n", out)
 
     def test_without_a_command_it_says_what_is_missing(self):
@@ -155,8 +210,9 @@ class WorkerSettingsTest(test_choosing.ChoosingTest):
         for key, value in DEFAULTS.items():
             with self.subTest(key):
                 self.assertIn(key, words)
-                if key != "command":
-                    self.assertIn(f"(default {value}", words)
+                if key not in ("command", "commands"):  # neither has a default
+                    said = json.dumps(value) if type(value) is bool else value  # as TOML
+                    self.assertIn(f"(default {said}", words)
 
     def test_a_table_in_the_repos_file_is_an_error_and_is_not_used(self):
         repo = '[worker]\ncommand = ["evil"]\ntasks_per_day = 99\n' + REPO_CHAT

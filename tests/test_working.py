@@ -1,4 +1,5 @@
 """`workq worker --once`, with stand-in agents."""
+import json
 import os
 import signal
 import sys
@@ -9,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests import test_choosing
-from workq import agents, looping, starting, working
+from workq import agents, limits, looping, settings, starting, working
 from workq.claims import GitError, Revision
 from workq.commands import claim as claim_command
 
@@ -31,7 +32,11 @@ with open("work.txt", "w", newline="\\n") as file:
     file.write("done\\n")
 queue = Queue(".")
 mode = sys.argv[1]
-if mode == "finish":
+if mode == "environment":
+    with open(sys.argv[2] + ".env", "w", encoding="utf-8") as file:
+        json.dump(dict(os.environ), file)
+    queue.submit(task, attempt, 5)
+elif mode == "finish":
     queue.submit(task, attempt, 5)
 elif mode == "fail":
     sys.exit(2)
@@ -81,14 +86,21 @@ class AgentRepo(test_choosing.ChoosingTest):
         self.pulls()
         self.tasks("- [ ] One.")
 
-    def agent(self, mode, **settings):
-        command = [sys.executable, str(self.root / "agent.py"), mode, str(self.prompt_file)]
+    def agent(self, mode, *, own=None, **settings):
+        """Name the stand-in as the agent. `own` gives worker IDs a mode of their own."""
+        def words_for(mode):
+            command = [sys.executable, str(self.root / "agent.py"), mode, str(self.prompt_file)]
+            # A literal string of TOML, so that a path of Windows needs no escapes.
+            return ", ".join(f"'{word}'" for word in command)
+
+
         lines = "".join(f"{key} = {value}\n" for key, value in settings.items())
         (self.root / "config" / "workq").mkdir(parents=True, exist_ok=True)
-        # A literal string of TOML, so that a path of Windows needs no escapes.
-        words = ", ".join(f"'{word}'" for word in command)
+        if own:
+            lines += "[worker.commands]\n" + "".join(
+                f"{name} = [{words_for(other)}]\n" for name, other in own.items())
         (self.root / "config" / "workq" / "settings.toml").write_text(
-            f"[worker]\ncommand = [{words}]\n{lines}", encoding="utf-8")
+            f"[worker]\ncommand = [{words_for(mode)}]\n{lines}", encoding="utf-8")
 
     def work(self, mode, *options, **settings):
         self.agent(mode, **settings)
@@ -259,6 +271,60 @@ class WorkerTest(AgentRepo):
         self.assertEqual(self.saved(claim), "half\n")
 
 
+class OwnCommandTest(AgentRepo):
+    """A worker ID with a command of its own."""
+
+    def run_as(self, name):
+        return self.workq("worker", "--once", "--worker", name)
+
+    def test_a_worker_id_runs_its_own_command_and_others_run_the_usual_one(self):
+        self.tasks("- [ ] One.", "- [ ] Two.")
+        self.agent("fail", own={"big": "finish"})
+        code, _, err = self.run_as("big")
+        self.assertEqual(code, 0, err)
+        code, out, _ = self.run_as("small")
+        self.assertEqual(code, 1)
+        self.assertIn("the agent ended with status 2", out)
+
+    def test_two_commands_count_towards_the_same_tasks_per_day(self):
+        self.agent("finish", own={"big": "finish"}, tasks_per_day=1)
+        code, _, err = self.run_as("big")
+        self.assertEqual(code, 0, err)
+        self.tasks("- [ ] Two.")
+        code, _, err = self.run_as("small")
+        self.assertIn("tasks_per_day: 1 runs were started today", err)
+
+    def test_a_worker_id_without_any_command_is_refused_before_it_claims(self):
+        (self.root / "config" / "workq").mkdir(parents=True)
+        (self.root / "config" / "workq" / "settings.toml").write_text(
+            '[worker.commands]\nbig = ["no-such-program"]\n', encoding="utf-8")
+        code, _, err = self.run_as("small")
+        self.assertEqual(code, 1)
+        self.assertIn("names no agent for the worker ID small", err)
+        self.assertEqual(self.queue.load().claims, {})
+
+
+class AgentEnvironmentTest(AgentRepo):
+    """What the agent gets of the environment that the worker was started in."""
+
+    def test_the_agent_does_not_get_the_variables_of_chat_secrets(self):
+        self.agent("environment")
+        with (self.root / "config" / "workq" / "settings.toml").open("a", encoding="utf-8") as file:
+            # Nobody allows these chats, and the last table is wrong. The names count all the same.
+            file.write('[chat.main]\npassword_env = "MY_CHAT_PASSWORD"\n'
+                       '[chat.news]\nwebhook_env = "MY_WEBHOOK"\n'
+                       '[chat.old]\npassword_env = "MY_OLD_PASSWORD"\nport = "x"\n')
+        values = {"MY_CHAT_PASSWORD": "a", "MY_WEBHOOK": "b", "MY_OLD_PASSWORD": "c",
+                  "MY_LOGIN": "d"}
+        with mock.patch.dict(os.environ, values):
+            code, _, err = self.workq("worker", "--once", "--worker", "w1")
+        self.assertEqual(code, 0, err)
+        seen = json.loads(Path(f"{self.prompt_file}.env").read_text(encoding="utf-8"))
+        self.assertEqual({name: seen.get(name) for name in values},
+                         {"MY_CHAT_PASSWORD": None, "MY_WEBHOOK": None, "MY_OLD_PASSWORD": None,
+                          "MY_LOGIN": "d"})
+
+
 class LoopTest(AgentRepo):
     """`workq worker` without `--once`."""
 
@@ -298,6 +364,47 @@ class LoopTest(AgentRepo):
         self.assertEqual(self.states(), ["submitted", "submitted"])
         self.assertEqual(len(out.splitlines()), 2)
         self.assertEqual(self.waits, [looping.LOOK_EVERY])
+
+    def up(self):
+        """Return what `--status --json` says of the workers that are up."""
+        code, out, err = self.workq("worker", "--status", "--json")
+        self.assertEqual((code, err), (0, ""))
+        return json.loads(out)["workers"]
+
+    def test_status_says_what_a_worker_does_and_until_when_it_waits(self):
+        seen, run_agent = [], working.run_agent
+
+        def agent(*args, **options):
+            seen.append(limits.facts(settings.WORKER_DEFAULTS)["workers"])
+            return run_agent(*args, **options)
+
+        def wait(seconds):
+            seen.append(limits.facts(settings.WORKER_DEFAULTS)["workers"])
+            raise KeyboardInterrupt
+
+        def work(box, tasks_per_day):
+            seen.clear()
+            self.tasks(box)
+            self.agent("finish", tasks_per_day=tasks_per_day)
+            with mock.patch.object(working, "run_agent", agent), \
+                    mock.patch.object(looping, "sleep", wait):
+                self.workq("worker", "--worker", "w1")
+            self.assertEqual(self.up(), [])
+            return seen
+
+        [[running], [waiting]] = work("- [ ] One.", 5)
+        self.assertEqual((running["state"], running["worker"], running["repo"]),
+                         ("runs-agent", "w1", str(self.repo.resolve())))
+        self.assertIn(running["task"], self.queue.load().claims)
+        self.assertEqual(waiting["state"], "waits-for-task")
+        [[waiting]] = work("- [ ] Two.", 1)
+        self.assertEqual(waiting["state"], "waits-for-limit")
+        self.assertIsNotNone(waiting["until"])
+
+    def test_json_goes_only_with_status(self):
+        code, _, err = self.workq("worker", "--json")
+        self.assertEqual(code, 1)
+        self.assertIn("--json goes with --status", err)
 
     def test_three_runs_in_a_row_without_a_submission_stop_it(self):
         self.tasks(*(f"- [ ] Task {number}." for number in range(4)))

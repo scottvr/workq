@@ -78,11 +78,16 @@ jobs:
       - run: python -m tests.parallel --slowest 20
 
   tests_windows:
-    name: Python 3.x on Windows
+    name: Python 3.x on Windows, part ${{ matrix.part }}
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
+    # Git starts slowly on Windows, and more processes on one machine do not help. More machines do.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -92,7 +97,7 @@ jobs:
           python-version: "3.x"
           check-latest: true
       - run: python --version && git --version
-      - run: python -m tests.parallel --slowest 20 -j 16
+      - run: python -m tests.parallel --slowest 20 -j 16 --part ${{ matrix.part }}/${{ strategy.job-total }}
 
   docs:
     name: Documentation tests

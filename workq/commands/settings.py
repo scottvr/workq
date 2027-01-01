@@ -1,5 +1,6 @@
 """`workq settings`: show the settings that apply in this repo and where they come from."""
 import json
+import re
 import sys
 
 from workq import settings
@@ -21,7 +22,10 @@ def register(subparsers):
                     "repository file and in the operator file. The operator file can also give "
                     "the server, port and tls when the repo leaves them out, and password_env, "
                     "the name of an environment variable that holds the password. Only `workq "
-                    "watch --chat` reads that variable. A chat with password_env can be used "
+                    "watch --chat` reads that variable. A chat with protocol = \"discord\" "
+                    "instead needs webhook_env in the operator file, the name of a variable that "
+                    "holds the webhook's URL; this command says only whether it is set. "
+                    "A chat with password_env can be used "
                     "only if the operator file also gives its server, and if the server, port "
                     "and tls that apply are the ones in that file, where a port left out counts "
                     f"as {settings.TLS_PORT} and a tls left out as true. The command says for each chat "
@@ -44,12 +48,16 @@ def register(subparsers):
                     f"{_WORKER['minutes_per_task']}); hours, in local time and also across "
                     "midnight, such as 22:00-07:00 (default "
                     f"{_WORKER['hours']}, the whole day); and save_every, in minutes (default "
-                    f"{_WORKER['save_every']}). An error in it, such as an unknown key, "
+                    f"{_WORKER['save_every']}). Its table [worker.commands] may give a worker ID a "
+                    "command of its own, which that worker runs in place of command. With presence = "
+                    "true (default false), workq worker also sits in the IRC channel that both "
+                    "files allow, and shows whether it works or waits. An error in it, such as an unknown key, "
                     "turns off only the worker. In the repository file, [worker] is an error and is not used. The command changes nothing "
                     "and sends nothing to chat.")
     parser.add_argument("--json", action="store_true", help="print the same facts as JSON")
     parser.set_defaults(run=run)
     parser.workq_mutates = False
+    parser.workq_glance = []
 
 
 @reporting_errors
@@ -114,6 +122,8 @@ def _render(result):
         print(f"agents started here may use chat.{chat.name}: {_answer(chat, files)}")
         if chat.allowed and chat.speaks_irc():
             _render_command(chat)
+        if chat.allowed and chat.speaks_discord():
+            _render_webhook(chat)
 
 
 def _render_worker(result):
@@ -123,15 +133,33 @@ def _render_worker(result):
         print(f"workq may run an agent for you: no (there is no [worker] in {result.operator_path})")
         return
     for key, value in worker.values.items():
+        if key == "commands":
+            for name, command in value.items():
+                print(f"worker.commands.{_key(name)} = {_value(command)}  "
+                      f"(from {worker.operator_file})")
+            continue
         source = worker.operator_file if worker.sources[key] == "operator" else "default"
         print(f"worker.{key} = {_value(value)}  (from {source})")
-    if worker.allowed:
+    if worker.allowed and worker.values["command"]:
         answer = "yes"
+    elif worker.allowed:
+        answer = ("only as the worker ID " +
+                  " or ".join(_key(name) for name in worker.values["commands"]))
     elif worker.errors:
         answer = f"no (error in {worker.operator_file})"
     else:
         answer = f"no (missing: command (set it in {worker.operator_file}))"
     print(f"workq may run an agent for you: {answer}")
+
+
+def _render_webhook(chat):
+    print(f"  `workq watch --chat {chat.name}` announces there; one for each project is enough")
+    variable = chat.values["webhook_env"]
+    if chat.webhook_set:
+        print(f"  it posts to the webhook whose URL is in the variable {variable}")
+    else:
+        print(f"  missing: the variable {variable} is not set here, and has to hold the webhook's "
+              "URL where you run that")
 
 
 def _render_command(chat):
@@ -165,6 +193,11 @@ def _answer(chat, files):
     reasons += chat.setting_problems()
     answer = f"no ({'; '.join(reasons)})" if reasons else "no"
     return answer + "".join(yeses)
+
+
+def _key(name):
+    """Return `name` as TOML writes it as a key."""
+    return name if re.fullmatch(r"[A-Za-z0-9_-]+", name) else json.dumps(name, ensure_ascii=False)
 
 
 def _value(value):

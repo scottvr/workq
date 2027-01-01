@@ -4,6 +4,7 @@ import sys
 from workq import starting
 from workq.claims import ClaimsError, Queue
 from workq.commands import claim, reporting_errors
+from workq.visibility import say
 
 
 def register(subparsers):
@@ -20,6 +21,7 @@ def register(subparsers):
     claim.add_arguments(parser)
     parser.set_defaults(run=run)
     parser.workq_mutates = True
+    parser.workq_glance = None
 
 
 @reporting_errors
@@ -43,11 +45,11 @@ def run(args):
         except KeyboardInterrupt:
             _note(f"stopped: {stays}")
             return claim.INTERRUPTED
-        print(folder, flush=True)
+        say(folder, flush=True)
         return 0
 
     return claim.take(args, show, check_out)
 
 
 def _note(message):
-    print(message, file=sys.stderr)
+    say(message, file=sys.stderr)

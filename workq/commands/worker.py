@@ -1,14 +1,16 @@
 """`workq worker`: work through the queue with the operator's own agent."""
 import argparse
 import contextlib
+import json
 import os
 import sys
 from datetime import datetime, timedelta, timezone
 
-from workq import (agents, claims, limits, looping, settings, standing, starting, versioning,
-                   working)
+from workq import (agents, claims, limits, looping, presence, settings, standing, starting,
+                   versioning, working)
 from workq.commands import claim, reporting_errors, text
 from workq.github import GitHubError, PullRequests, login
+from workq.visibility import say
 
 OPEN = ("claimed", "submitted", "paused")
 
@@ -18,7 +20,8 @@ def register(subparsers):
         "worker", help="work through the queue with your own agent",
         description="Claim a task, or resume the one the worker ID holds, make its checkout as "
                     "`workq start` does, and run there the command of the [worker] table in your "
-                    "own settings file, with a prompt on its standard input. While it runs, the "
+                    "own settings file, or the one that [worker.commands] gives the worker ID, "
+                    "with a prompt on its standard input. While it runs, the "
                     "work is saved every save_every minutes and the claim renewed; after "
                     "minutes_per_task it is ended. A claim that the agent neither submitted nor "
                     "paused is then paused with the reason. Then it goes on to the next task, and "
@@ -34,47 +37,68 @@ def register(subparsers):
                              f"{claim.NOTHING_ELIGIBLE} if none can be claimed or a limit is "
                              "reached")
     parser.add_argument("--status", action="store_true",
-                        help="show today's runs, the limits and what runs now, and change nothing")
+                        help="show today's runs, the limits, what runs now and which workers are "
+                             "up on this machine, and change nothing")
+    parser.add_argument("--json", action="store_true",
+                        help="with --status, print the same facts as JSON")
     parser.add_argument("--worker", type=text, metavar="ID",
                         help="the worker ID (default: your GitHub login and a random part, kept "
                              "for this clone)")
     parser.set_defaults(run=run)
     parser.workq_mutates = True
+    parser.workq_glance = ["--status"]
+    parser.workq_overview = 3
 
 
 @reporting_errors
 def run(args):
     if args.status:
-        return _status()
+        return _status(args.json)
+    if args.json:
+        raise working.CannotWork("--json goes with --status")
     if agents.ATTEMPT in os.environ:
         raise working.CannotWork(f"{agents.ATTEMPT} is set, so this already runs for an agent, "
                                  "and an agent does not start a worker")
     queue = claims.Queue(".")
     queue.check_clone()
-    worker = working.settings_of(settings.build_settings(queue))
-    command = working.find_program(list(worker.values["command"]))
+    current = settings.build_settings(queue)
+    worker = working.settings_of(current)
     root = starting.project_root(".")
+
+    def command_of(name):
+        return working.find_program(working.command_of(worker, name))
+
+    # Only the worker ID can change the command. Where it cannot, or is given, a missing program
+    # is said before GitHub is asked who you are.
+    known = args.worker is not None or not worker.values["commands"]
+    command = command_of(args.worker) if known else None
 
     def used():
         return {record.worker for record in queue.load().claims.values() if record.state in OPEN}
 
     def runner_for(name):
-        return _Runner(root, name, command, worker, looping.Stop(_note))
+        return _Runner(root, name, command or command_of(name), worker, looping.Stop(_note),
+                       hide=current.chat_secrets)
 
     if args.once:
         try:
             with limits.reserve(worker.values) as counted:
-                with working.worker_id(root, args.worker, login, used) as name:
+                with working.worker_id(root, args.worker, login, used) as name, \
+                        limits.up(name, str(root)) as up, \
+                        presence.of(current, worker.values, name, _note) as there:
                     _note(f"worker {name}")
                     runner = runner_for(name)
-                    runner.counted = counted
+                    runner.counted, runner.up, runner.presence = counted, up, there
                     return runner.once()
         except limits.LimitReached as reached:
             _note(str(reached))
             return claim.NOTHING_ELIGIBLE
-    with working.worker_id(root, args.worker, login, used) as name:
+    with working.worker_id(root, args.worker, login, used) as name, \
+            limits.up(name, str(root)) as up, \
+            presence.of(current, worker.values, name, _note) as there:
         _note(f"worker {name}")
         runner = runner_for(name)
+        runner.up, runner.presence = up, there
         with runner.stop.listening():
             try:
                 stopped = looping.keep_going(runner.step, runner.stop, _note)
@@ -84,7 +108,7 @@ def run(args):
         return 1 if stopped else 0
 
 
-def _status():
+def _status(as_json):
     queue = claims.Queue(".")
     queue.check_clone()
     current = settings.build_settings(queue)
@@ -92,20 +116,26 @@ def _status():
     if worker is not None and worker.errors:
         working.settings_of(current)  # it says what is wrong
     values = worker.values if worker else settings.WORKER_DEFAULTS
-    print("\n".join(limits.status(values)))
+    if as_json:
+        print(json.dumps(limits.facts(values), indent=2, ensure_ascii=False))
+    else:
+        say("\n".join(limits.status(values)))
     return 0
 
 
 class _Runner:
     """What one worker does, one run at a time."""
 
-    def __init__(self, root, name, command, worker, stop):
+    def __init__(self, root, name, command, worker, stop, *, hide=()):
         self.root, self.name, self.command, self.worker = root, name, command, worker
         self.stop = stop
+        self.hide = hide  # the variables with chat secrets, which the agent does not get
         self.tried = set()  # change requests that got a run, whether it answered them or not
         self.said = None
         self.done = None  # (delivered, line) of the last run
         self.counted = None  # the limits.Run of the run at hand
+        self.up = None  # the limits.Up that tells `--status` what this worker does
+        self.presence = None  # the presence.Presence that shows it in the chat
         wanted = argparse.Namespace(
             task=None, worker=name, wait=None, every=None,
             lease=claims.DEFAULT_LEASE.total_seconds() // 60,
@@ -120,8 +150,14 @@ class _Runner:
     def step(self):
         """Do one run, if there is one to do. Return (delivered, line), or None."""
         self.done = None
-        with limits.reserve(self.worker.values) as self.counted:
-            self._look_and_do()
+        try:
+            with limits.reserve(self.worker.values) as self.counted:
+                self._waits()
+                self._look_and_do()
+        except limits.LimitReached as reached:
+            self.up.waits_for_limit(reached.when)
+            self.presence.limited(reached.reason, self.worker.values["hours"])
+            raise
         return self.done
 
     def _look_and_do(self):
@@ -169,9 +205,18 @@ class _Runner:
         minutes = self.worker.values["minutes_per_task"]
         _note(f"{record.task}: the agent works in {folder}; its output goes to {log}")
         self.counted.keep(task=record.task, worker=record.worker, repo=str(self.root))
-        return working.run_agent(
-            self.command, folder, record, text, log, minutes, self.worker.values["save_every"],
-            version=versioning.current_version(), note=_note), log
+        self.up.runs(record.task)
+        self.presence.works(record.task, record.text)
+        try:
+            return working.run_agent(
+                self.command, folder, record, text, log, minutes, self.worker.values["save_every"],
+                version=versioning.current_version(), note=_note, hide=self.hide), log
+        finally:
+            self._waits()
+
+    def _waits(self):
+        self.up.waits_for_task()
+        self.presence.waits()
 
     def _reason(self, outcome):
         return {
@@ -183,7 +228,7 @@ class _Runner:
     def _finish(self, record, ending, outcome, log, delivered, counted=True):
         seconds = outcome.seconds
         took = f"{seconds / 60:.1f} min" if seconds >= 60 else f"{seconds:.0f} s"
-        print(f"{record.task}: {ending}; the agent ran {took}; output: {log}", flush=True)
+        say(f"{record.task}: {ending}; the agent ran {took}; output: {log}", flush=True)
         if counted:
             self.done = delivered, f"{record.task}: {ending}"
         if outcome.ended == "interrupted":
@@ -261,4 +306,4 @@ def _orders(queue):
 
 
 def _note(message):
-    print(f"workq: {message}", file=sys.stderr, flush=True)
+    say(f"workq: {message}", file=sys.stderr, flush=True)

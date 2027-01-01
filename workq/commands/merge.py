@@ -7,6 +7,7 @@ from workq import leads, merging
 from workq.claims import Queue
 from workq.commands import reporting_errors
 from workq.github import PullRequests
+from workq.visibility import say
 
 WARNING = ("With --test COMMAND, runs COMMAND in the merged temporary checkout. This runs the "
            "pull request's code on this machine.")
@@ -38,6 +39,7 @@ def register(subparsers):
                              "squashing; the checks are the same")
     parser.set_defaults(run=run)
     parser.workq_mutates = True
+    parser.workq_glance = None
 
 
 def _number(value):
@@ -58,6 +60,6 @@ def run(args):
     target = merging.merge(
         Queue("."), PullRequests("."), args.pull, args.commit, test_command=args.test,
         merge_commit=args.merge_commit,
-        note=lambda message: print(f"workq: {message}", file=sys.stderr))
-    print(f"Merged PR {args.pull} into {target} at {args.commit}")
+        note=lambda message: say(f"workq: {message}", file=sys.stderr))
+    say(f"Merged PR {args.pull} into {target} at {args.commit}")
     return 0

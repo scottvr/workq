@@ -1,11 +1,13 @@
-"""Run every test in several processes: `python3 -m tests.parallel [-j JOBS]`.
+"""Run every test in several processes: `python3 -m tests.parallel [-j JOBS] [--part 2/4]`.
 
 It finds the same tests as `python3 -m unittest discover -s tests -t .` and succeeds only if each
-of them ran and passed. A skipped test did not run, nor did one whose process died.
+of them ran and passed. A skipped test did not run, nor did one whose process died. With `--part`
+it does the same for one of several parts of the tests, so that several machines can share them.
 """
 import argparse
 import multiprocessing
 import os
+import re
 import sys
 import tempfile
 import time
@@ -30,7 +32,7 @@ def _flatten(suite):
 
 
 def batches(tests):
-    """Group test IDs into units of work.
+    """Group test IDs into units of work, in the order of their names.
 
     Each test is its own, so that long ones spread out, except that tests sharing a class or module
     fixture stay together so that it is set up once.
@@ -45,7 +47,19 @@ def batches(tests):
         else:
             key = test.id()
         groups.setdefault(key, []).append(test.id())
-    return list(groups.values())
+    return [groups[key] for key in sorted(groups)]
+
+
+def select(tests, number, count):
+    """Return the tests in part `number` of `count`, counting from 1.
+
+    The batches are dealt out in turn, by name only, so every machine gets the same parts. Tests
+    beside each other often take about equally long, so the parts do too.
+    """
+    if not 1 <= number <= count:
+        raise ValueError(f"there is no part {number} of {count}")
+    chosen = {name for batch in batches(tests)[number - 1::count] for name in batch}
+    return [test for test in tests if test.id() in chosen]
 
 
 class _Result(unittest.TestResult):
@@ -82,8 +96,11 @@ def run_batch(ids):
     return result.passed, problems, result.timings
 
 
-def run(start, top, jobs, slowest=0):
-    """Run every test below `start`, print what went wrong, and return whether all passed."""
+def run(start, top, jobs, slowest=0, part=(1, 1)):
+    """Run the tests below `start`, print what went wrong, and return whether all passed.
+
+    `part` is which part of the tests to run, and of how many.
+    """
     began = time.monotonic()
     top = os.path.abspath(top)
     if top not in sys.path:
@@ -91,6 +108,7 @@ def run(start, top, jobs, slowest=0):
     tests, errors = discover(start, top)
     for error in errors:
         print(error, file=sys.stderr)
+    tests = select(tests, *part)
     if errors or not tests:
         print("FAILED: " + ("some tests could not be loaded" if errors else "found no tests"),
               file=sys.stderr)
@@ -128,7 +146,8 @@ def run(start, top, jobs, slowest=0):
     for name in unfinished:
         print(f"did not run and pass: {name}", file=sys.stderr)
     ok = not problems and not unfinished
-    print(f"{'OK' if ok else 'FAILED'}: {len(tests) - len(unfinished)} of {len(tests)} tests "
+    which = f" in part {part[0]} of {part[1]}" if part[1] > 1 else ""
+    print(f"{'OK' if ok else 'FAILED'}: {len(tests) - len(unfinished)} of {len(tests)} tests{which} "
           f"passed in {time.monotonic() - began:.1f}s with {jobs} processes", file=sys.stderr)
     if slowest:
         _show_slowest(timings, modules, top, slowest)
@@ -157,20 +176,35 @@ def _show_slowest(timings, modules, top, count):
         print(f"  {seconds:7.2f}s  {name}", file=sys.stderr)
 
 
-def main():
+def _part(text):
+    """Read `2/4` as the second of four parts."""
+    found = re.fullmatch(r"([0-9]+)/([0-9]+)", text)
+    if not found:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a part such as 2/4")
+    number, count = int(found[1]), int(found[2])
+    if not 1 <= number <= count:
+        raise argparse.ArgumentTypeError(f"there is no part {number} of {count}")
+    return number, count
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(prog="python3 -m tests.parallel", description="Run every "
                                      "test in several processes, and fail unless all pass.")
     parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1,
                         help="how many processes to use (default: one per CPU, %(default)s)")
     parser.add_argument("--slowest", type=int, default=0, metavar="N",
                         help="print the N slowest tests and test files with their times")
-    args = parser.parse_args()
+    parser.add_argument("--part", type=_part, default=(1, 1), metavar="N/COUNT",
+                        help="run only one of several parts of the tests, such as 2/4 for the "
+                             "second of four; the parts together are all tests")
+    args = parser.parse_args(argv)
     if args.jobs < 1:
         parser.error("--jobs must be at least 1")
     if args.slowest < 0:
         parser.error("--slowest must be zero or more")
     here = os.path.dirname(os.path.abspath(__file__))
-    return 0 if run(here, os.path.dirname(here), args.jobs, args.slowest) else 1
+    return 0 if run(here, os.path.dirname(here), args.jobs, args.slowest,
+                    args.part) else 1
 
 
 if __name__ == "__main__":

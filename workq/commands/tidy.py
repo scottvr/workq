@@ -7,6 +7,7 @@ from workq.commands import reporting_errors
 from workq.completed import tidy
 from workq.github import PullRequests
 from workq.sprints import check_no_sprint
+from workq.visibility import say
 
 
 def register(subparsers):
@@ -18,6 +19,7 @@ def register(subparsers):
                     "If it fails, run it again to finish.")
     parser.set_defaults(run=run)
     parser.workq_mutates = True
+    parser.workq_glance = None
 
 
 @reporting_errors
@@ -29,15 +31,15 @@ def run(args):
         check_no_sprint(queue, pulls, snapshot, default, _note)
     result = tidy(queue, pulls, check, _note)
     if result.already_open:
-        print(f"PR {result.pr} already moves finished tasks. Merge or close it, then run this "
+        say(f"PR {result.pr} already moves finished tasks. Merge or close it, then run this "
               "again for any that finished later")
     elif result.pr:
-        print(f"PR {result.pr} moves these finished tasks: "
+        say(f"PR {result.pr} moves these finished tasks: "
               f"{', '.join(task.id for task in result.moved)}")
     else:
-        print("no finished tasks to move")
+        say("no finished tasks to move")
     return 0
 
 
 def _note(message):
-    print(message, file=sys.stderr, flush=True)
+    say(message, file=sys.stderr, flush=True)

@@ -9,6 +9,7 @@ from workq.github import PullRequests, Repo
 from workq.sprints import close_sprint, end_sprint, list_sprints, open_sprint, sync_sprint
 from workq.status import BLOCKED, WAITING
 from workq.table import print_table
+from workq.visibility import say
 
 UNFINISHED = 3
 
@@ -29,6 +30,7 @@ def register(subparsers):
                       help="print one line per sprint, cut to the width of a terminal")
     parser.set_defaults(run=run_list, parser=parser, action=None)
     parser.workq_mutates = False
+    parser.workq_glance = ["--table"]
     actions = parser.add_subparsers(title="actions", metavar="ACTION", dest="action")
     opening = actions.add_parser(
         "open", help="start a sprint and send new work to it",
@@ -81,7 +83,7 @@ def run_list(args):
     else:
         _show_sprints(sprints)
     if sprints.github_error:
-        print(f"workq: pull requests were not all checked: {sprints.github_error}",
+        say(f"workq: pull requests were not all checked: {sprints.github_error}",
               file=sys.stderr)
         return 1
     return 0
@@ -92,7 +94,7 @@ def run_open(args):
     _refuse_list_options(args)
     leads.require(Queue("."), "workq sprint open")
     branch = open_sprint(Queue("."), PullRequests("."), Repo("."), args.name, _note)
-    print(f"new work goes to {branch}; publish its tasks in TASKS.md there")
+    say(f"new work goes to {branch}; publish its tasks in TASKS.md there")
     return 0
 
 
@@ -102,19 +104,19 @@ def run_close(args):
     leads.require(Queue("."), "workq sprint close")
     result = close_sprint(Queue("."), PullRequests("."), args.test, _note)
     if result.unfinished:
-        print(f"{result.branch} takes no new claims. Run this again when these have finished:")
+        say(f"{result.branch} takes no new claims. Run this again when these have finished:")
         for claim in result.unfinished:
             _show(claim)
-        print("Once it is delivered, run `workq sprint end` to make the default branch the "
+        say("Once it is delivered, run `workq sprint end` to make the default branch the "
               "target again.")
         return UNFINISHED
     if result.merged:
-        print(f"{result.branch} is closed and was merged as PR {result.pr}")
+        say(f"{result.branch} is closed and was merged as PR {result.pr}")
     elif result.pr:
-        print(f"{result.branch} is ready to review as PR {result.pr}")
+        say(f"{result.branch} is ready to review as PR {result.pr}")
     else:
-        print(f"{result.branch} is closed. It has nothing to deliver")
-    print("Run `workq sprint end` to make the default branch the target again.")
+        say(f"{result.branch} is closed. It has nothing to deliver")
+    say("Run `workq sprint end` to make the default branch the target again.")
     return 0
 
 
@@ -124,7 +126,7 @@ def run_sync(args):
     leads.require(Queue("."), "workq sprint sync")
     number = sync_sprint(Queue("."), PullRequests("."), _note)
     if number:
-        print(f"PR {number} brings the default branch into the open sprint")
+        say(f"PR {number} brings the default branch into the open sprint")
     return 0
 
 
@@ -133,7 +135,7 @@ def run_end(args):
     _refuse_list_options(args)
     leads.require(Queue("."), "workq sprint end")
     branch = end_sprint(Queue("."), PullRequests("."), _note)
-    print(f"new work goes to {branch}")
+    say(f"new work goes to {branch}")
     return 0
 
 
@@ -144,29 +146,29 @@ def _refuse_list_options(args):
 
 def _show_open(sprints):
     if sprints.open:
-        print(f"open: {_opened(sprints.open)}")
-        print(f"  {_counts(sprints.open)}")
+        say(f"open: {_opened(sprints.open)}")
+        say(f"  {_counts(sprints.open)}")
     elif not (sprints.closing or sprints.past):
-        print("there has never been a sprint")
+        say("there has never been a sprint")
     elif sprints.target and not sprints.target.startswith("sprint/") and not sprints.closing:
-        print(f"no sprint is open; new work goes to {sprints.target} (the default branch)")
+        say(f"no sprint is open; new work goes to {sprints.target} (the default branch)")
     else:
-        print("no sprint is open")
+        say("no sprint is open")
 
 
 def _show_sprints(sprints):
     _show_open(sprints)
     if sprints.closing:
-        print(f"\nclosing: {_opened(sprints.closing)}")
+        say(f"\nclosing: {_opened(sprints.closing)}")
         _show_waiting(sprints.closing.waiting)
     for sprint in sprints.delivering:
-        print(f"\ndelivering: {_opened(sprint)}: {_pulls(sprint, sprints)}")
-        print("  waiting for it to be merged, with a merge commit, or closed")
+        say(f"\ndelivering: {_opened(sprint)}: {_pulls(sprint, sprints)}")
+        say("  waiting for it to be merged, with a merge commit, or closed")
     _show_advice(sprints)
     if sprints.past:
-        print("\npast:")
+        say("\npast:")
         for sprint in sprints.past:
-            print(f"  {_opened(sprint)}: {_pulls(sprint, sprints)}")
+            say(f"  {_opened(sprint)}: {_pulls(sprint, sprints)}")
 
 
 def _show_table(sprints):
@@ -179,21 +181,21 @@ def _show_table(sprints):
         _show_open(sprints)
         if not rows:
             return
-        print()
+        say()
     print_table(("STATE", "SPRINT", "OPENED", "PULL REQUESTS"), rows, cut=("PULL REQUESTS",))
     if sprints.open:
-        print(f"\n{sprints.open.branch}: {_counts(sprints.open)}")
+        say(f"\n{sprints.open.branch}: {_counts(sprints.open)}")
     if sprints.closing:
-        print(f"\n{sprints.closing.branch}:")
+        say(f"\n{sprints.closing.branch}:")
         _show_waiting(sprints.closing.waiting)
     _show_advice(sprints)
 
 
 def _show_advice(sprints):
     if sprints.advice:
-        print()
+        say()
     for line in sprints.advice:
-        print(f"to do: {line}")
+        say(f"to do: {line}")
 
 
 def _counts(sprint):
@@ -209,15 +211,15 @@ def _pulls(sprint, sprints):
 
 def _show_waiting(waiting):
     if waiting is None:
-        print("  what it is waiting for is unknown")
+        say("  what it is waiting for is unknown")
     elif waiting.unfinished:
-        print("  waiting for these to finish, then for `workq sprint close` to be run again:")
+        say("  waiting for these to finish, then for `workq sprint close` to be run again:")
         for claim in waiting.unfinished:
             _show(claim)
     elif waiting.pr:
-        print(f"  waiting for PR {waiting.pr} to be merged or closed")
+        say(f"  waiting for PR {waiting.pr} to be merged or closed")
     else:
-        print("  waiting for `workq sprint close` to be run again, to open its pull request")
+        say("  waiting for `workq sprint close` to be run again, to open its pull request")
 
 
 def _opened(sprint):
@@ -233,15 +235,15 @@ def _pull(pull):
 
 def _show(claim):
     if claim.state == "submitted":
-        print(f"  {claim.task}: PR {claim.pr} by {claim.worker} is not merged. If it was closed, "
+        say(f"  {claim.task}: PR {claim.pr} by {claim.worker} is not merged. If it was closed, "
               "release or pause the task")
     elif claim.expired():
-        print(f"  {claim.task}: the claim by {claim.worker} has expired. To give up on it, run "
+        say(f"  {claim.task}: the claim by {claim.worker} has expired. To give up on it, run "
               f"`workq release {claim.task} --maintainer --reason WHY`")
     else:
-        print(f"  {claim.task}: claimed by {claim.worker} until "
+        say(f"  {claim.task}: claimed by {claim.worker} until "
               f"{claim.expires_at.strftime(TIME_FORMAT)}")
 
 
 def _note(message):
-    print(message, file=sys.stderr, flush=True)
+    say(message, file=sys.stderr, flush=True)

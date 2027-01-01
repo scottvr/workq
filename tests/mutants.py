@@ -24,6 +24,16 @@ class Mutation:
 
 
 MUTATIONS = (
+    Mutation("workq/who.py", 'return "rejected", False', 'return "rejected", True',
+             ("tests.test_who.ListTest.test_a_maintainer_is_not_taken_for_the_worker",),
+             "a rejection is not something the worker did"),
+    Mutation("workq/who.py", "own = own and claimed_by.get(claim.attempt, change.email) == change.email",
+             "own = own",
+             ("tests.test_who.ListTest.test_whoever_stopped_a_running_attempt_is_told_by_the_commit",),
+             "a maintainer who pauses a running attempt is not its worker"),
+    Mutation("workq/who.py", 'if "merged" in states:', "if False:",
+             ("tests.test_who.HoldsTest.test_a_merged_result_is_no_longer_held_and_a_closed_one_says_so",),
+             "nobody holds a task whose result was merged"),
     Mutation("workq/merging.py", "if merge_commit and not pulls.allows_merge_commits():",
              "if False:",
              ("tests.test_merge.MergeCommitTest.test_a_repo_without_merge_commits_is_refused",),
@@ -252,6 +262,22 @@ MUTATIONS = (
              ("tests.test_announcing.NewsTest."
               "test_without_a_password_the_repos_address_still_overrules_the_operators",),
              "a chat without a password is not checked against the operator's address"),
+    Mutation("workq/settings.py", 'elif key == "webhook_env" and not operator:',
+             'elif False:',
+             ("tests.test_discord.CommandTest."
+              "test_webhook_env_in_the_repos_file_is_an_error",),
+             "webhook_env in the repo's file says where it belongs"),
+    Mutation("workq/settings.py", "_WEBHOOK.sub(_HIDDEN, text)", "text",
+             ("tests.test_discord.CommandTest."
+              "test_a_webhook_url_in_either_file_is_an_error_and_is_not_repeated",),
+             "a webhook URL in a settings file is not repeated"),
+    Mutation("workq/discord.py", '"allowed_mentions": {"parse": []},', "",
+             ("tests.test_discord.PostTest.test_one_request_that_notifies_nobody",),
+             "a message on Discord notifies nobody"),
+    Mutation("workq/discord.py", "send_at = clock() + seconds", "send_at = clock() + announcing.GAP",
+             ("tests.test_discord.AnnounceTest."
+              "test_it_waits_as_long_as_it_is_told_and_leaves_nothing_out",),
+             "the announcer waits as long as Discord says"),
     Mutation("workq/commands/watch.py", 'if target.password and not target.tls:',
              'if False:',
              ("tests.test_announcing.NewsTest."
@@ -261,7 +287,8 @@ MUTATIONS = (
              ("tests.test_settings.SettingsTest."
               "test_a_name_of_more_than_64_characters_is_an_error_and_is_not_cut",),
              "a default channel name that is too long is an error"),
-    Mutation("workq/settings.py", 'if chat.sources["channel"] == "default" and', "if",
+    Mutation("workq/settings.py", 'chat.speaks_irc() and chat.sources["channel"] == "default"]',
+             "chat.speaks_irc()]",
              ("tests.test_settings.SettingsTest."
               "test_a_channel_in_the_settings_overrides_the_name_of_the_repo",),
              "a channel in the settings overrides the name of the repo"),

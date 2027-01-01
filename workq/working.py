@@ -77,7 +77,11 @@ class CannotWork(ClaimsError):
 
 
 def settings_of(settings):
-    """Return the operator's Worker, or raise CannotWork with what is missing."""
+    """Return the operator's Worker, or raise CannotWork with what is missing.
+
+    It may name a command only for some worker IDs. `command_of` says whether there is one for the
+    ID at hand.
+    """
     worker = settings.worker
     if worker is not None and worker.errors:
         raise CannotWork("the [worker] table of your settings is wrong; `workq settings` says how")
@@ -85,6 +89,15 @@ def settings_of(settings):
         raise CannotWork(f"{settings.operator_path} names no agent: add a table [worker] with "
                          'such a line as command = ["claude", "-p"]')
     return worker
+
+
+def command_of(worker, name):
+    """Return the command that the worker ID `name` runs, or raise CannotWork if there is none."""
+    command = worker.command_for(name)
+    if not command:
+        raise CannotWork(f"{worker.operator_file} names no agent for the worker ID {name}: add "
+                         "command to [worker], or a line for this ID to [worker.commands]")
+    return list(command)
 
 
 def find_program(command):
@@ -330,11 +343,12 @@ def _there(folder, names):
 
 
 def run_agent(command, folder, claim, text, log, minutes, save_every, *, version=None,
-              note=print):
+              note=print, hide=()):
     """Run the agent for the claim, saving as it goes, and return its agents.Outcome."""
     saver = Saver(folder, claim, save_every * MINUTE, version, note)
     return agents.run(command, folder, text, log, claim.attempt, timeout=minutes * MINUTE,
-                      tick=saver, interval=min(LOOK_EVERY, save_every * MINUTE), report=note)
+                      tick=saver, interval=min(LOOK_EVERY, save_every * MINUTE), report=note,
+                      hide=hide)
 
 
 def settle(folder, claim, reason, *, version=None, note=print):

@@ -13,6 +13,7 @@ from workq import floors
 from workq.claims import ClaimsError, Queue
 from workq.github import CheckResult, GitHubError, PullRequests
 from workq.tasks import matching, parse_tasks
+from workq.visibility import visible
 
 _TASK_ID = re.compile(r"wq-[0-9a-f]{8}")
 # How much of a test's output the report shows: the last lines, each cut to a length.
@@ -505,7 +506,7 @@ def _test_lines(test):
     for line in output[-keep:]:
         cut += max(0, len(line) - _LINE_CHARACTERS)
         end = " [cut]" if len(line) > _LINE_CHARACTERS else ""
-        shown.append(f"  {_visible(line[:_LINE_CHARACTERS])}{end}")
+        shown.append(f"  {visible(line[:_LINE_CHARACTERS])}{end}")
     left_out = []
     if len(output) > keep:
         left_out.append(f"{len(output) - keep} earlier lines")
@@ -515,9 +516,3 @@ def _test_lines(test):
     if not output:
         what = "no output"
     return [*lines, f"  ({what}; the whole output is in {test.log})", *shown]
-
-
-def _visible(text):
-    """Return `text` with each control or invisible character written out, except tabs."""
-    return "".join(character if character.isprintable() or character == "\t"
-                   else character.encode("unicode_escape").decode("ascii") for character in text)

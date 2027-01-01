@@ -69,7 +69,7 @@ Settings for workq and agents in this repo live on the default branch in `.workq
 [chat.main]
 enabled = true          # default false
 use = "announce"        # the only value for now
-protocol = "irc"        # default "irc"
+protocol = "irc"        # default "irc"; for "discord" see "Announce on Discord"
 server = "irc.example.org"  # default unset
 tls = true              # default false
 port = 6697             # default 6667, or 6697 with tls = true
@@ -102,11 +102,11 @@ The names must match, while the order of the tables does not matter. A name that
 
 **A password goes only to a server that the operator named.** Otherwise, whoever can change the repo's file could have your password sent to a server of their own. So a chat with `password_env` can be used only if your own file also gives its `server`, and if the repo's file does not say something else about `server`, `port` or `tls`. If your file leaves out `port`, that counts as 6697, and if it leaves out `tls`, as `tls = true`. For a server without TLS, put both `tls = false` and its `port` in your own file; the password then crosses the network as it is. If something is missing or differs, the chat is off, and `workq settings` and `workq watch --chat` name the setting and your file. Before you change your file to match, make sure that the new address is right.
 
-**Never put a password or token in either file.** `password_env` is the name of an environment variable that holds the password, for starting a chat client. Only `workq watch --chat` reads that variable, to sign in. workq accepts the key only in the operator's file.
+**Never put a password, a token or a webhook's URL in either file.** `password_env` is the name of an environment variable that holds the password, for starting a chat client. Only `workq watch --chat` reads that variable, to sign in. workq accepts the key only in the operator's file.
 
 `workq settings` lists every chat and says whether an agent started here may use it. If an agent is not in a chat, look there first: it names whose yes or which setting is missing. A wrong value, or a key that looks like a password or token, turns off only the chat it is in, while a file that is not valid TOML turns off all. Unknown sections and keys only give warnings. Settings directly under a plain `[chat]` are an error, so give that chat a name.
 
-**What is supported is announcements only**, which the lead's side sends with [`workq watch --chat`](#announce-the-queue). Workers are not in the chat: what they do is in the queue already. A lead may join to answer people. Nothing stops an operator from connecting workers too, for example with irc-stdio, but that is at their own risk. Then they should connect with TLS and a client certificate, which on some servers, such as Ergo, can also log the agent in to its NickServ account, so that it needs no password.
+**What is supported is announcements**, which the lead's side sends with [`workq watch --chat`](#announce-the-queue), and [showing which workers are there](#show-your-worker-in-the-chat). Agents are not in the chat: what they do is in the queue already. A lead may join to answer people. Nothing stops an operator from connecting workers too, for example with irc-stdio, but that is at their own risk. Then they should connect with TLS and a client certificate, which on some servers, such as Ergo, can also log the agent in to its NickServ account, so that it needs no password.
 
 **A lead who joins needs a chat client**, and workq includes none. We use [irc-stdio](https://github.com/jmasseo/irc-stdio), a single Python script that an agent can run in a shell. Another IRC client works too. For a client certificate, irc-stdio has `--cert` and `--key`, and [its README](https://github.com/jmasseo/irc-stdio#tls-client-certificate-login) says how to make a key pair and register it. The key stays on that machine and never goes into a repo. This gets it at a commit that we have read, for `sh` or `bash`, with `~/.local/bin` in your `PATH`:
 
@@ -121,7 +121,7 @@ For each IRC chat that an agent may use, `workq settings` shows the command that
 
 ### Say how workq may run an agent for you
 
-A table `[worker]` in the operator's file, `~/.config/workq/settings.toml`, names the agent that workq may run for you and how much it may do. `workq worker --once`, run in your clone, does one task with it: it claims the task, runs your command in the task's checkout, saves the work while it runs, and pauses the claim if nothing was submitted. Without `--once`, it goes on to the next task and looks again every 5 minutes while there is none. A change request on one of its pull requests comes first. Ctrl-C once finishes the task at hand and then stops; twice stops the agent too. Three runs in a row without a submission stop it. The agent has your rights on your machine. It starts no more than `tasks_per_day` runs on one local day, counted for all your workers and repos on this machine, and none outside `hours`. A run that has begun may go on until `minutes_per_task`. `workq worker --status` shows today's runs, the limits and what runs now.
+A table `[worker]` in the operator's file, `~/.config/workq/settings.toml`, names the agent that workq may run for you and how much it may do. `workq worker --once`, run in your clone, does one task with it: it claims the task, runs your command in the task's checkout, saves the work while it runs, and pauses the claim if nothing was submitted. Without `--once`, it goes on to the next task and looks again every 5 minutes while there is none. A change request on one of its pull requests comes first. Ctrl-C once finishes the task at hand and then stops; twice stops the agent too. Three runs in a row without a submission stop it. The agent has your rights on your machine. It starts no more than `tasks_per_day` runs on one local day, counted for all your workers and repos on this machine, and none outside `hours`. A run that has begun may go on until `minutes_per_task`. `workq worker --status` shows today's runs, the limits, what runs now, and each worker that is up on your computer, for all your repos: whether it runs an agent, waits for a task, or waits for a limit and until when. A worker that has ended is not listed, however it ended. Add `--json` for the same facts as JSON.
 
 ```toml
 [worker]
@@ -130,19 +130,47 @@ tasks_per_day = 3           # default 3
 minutes_per_task = 120      # default 120
 hours = "22:00-07:00"       # default "00:00-24:00", the whole day
 save_every = 15             # in minutes, default 15
+presence = false            # default false; true shows the worker in the chat
 ```
 
 - **`command`** is a list: the program, then each of its options as a string of its own.
 - **`hours`** is when a task may be started, in the local time of your computer. An end before the start is on the next day. The start is included and the end is not, and they must differ.
 - The other limits are whole numbers of at least 1.
+- **`presence`** is `true` or `false`; see [Show your worker in the chat](#show-your-worker-in-the-chat).
+
+**A worker ID may have a command of its own**, for example to run a large model and a smaller one side by side. A worker ID with a line in `[worker.commands]` runs that command, and every other ID runs `command`:
+
+```toml
+[worker]
+command = ["claude", "-p", "--model", "sonnet"]
+tasks_per_day = 4
+
+[worker.commands]
+alice-large = ["claude", "-p", "--model", "opus"]
+```
+
+Then `workq worker --worker alice-large` uses the large model and `workq worker --worker alice-1` the smaller one, each in a terminal of its own. To keep a hard task for the large one, claim it first with `workq claim TASK --worker alice-large`. The commands here are cut short: give each one the other options that your agent needs. The limits are not per worker ID, so `tasks_per_day` and `hours` still count for everything on your computer. If you leave out `command`, only the IDs in `[worker.commands]` can run an agent. Versions of workq before this one take `commands` for a mistake and turn the worker off.
 
 **It belongs only in your own file**, because it is your computer and your account. In a repo's `.workq/settings.toml`, `[worker]` is an error, and nothing in it is used.
 
 `workq settings` shows the table with its defaults, and says whether workq may run an agent for you. A wrong value, a key that workq does not know, or one that looks like a password or token, turns off the worker and nothing else. So a misspelled limit cannot go unnoticed. `workq settings` prints `command` as it is, so never put a password or token in it.
 
+### Show your worker in the chat
+
+With `presence = true` in `[worker]`, `workq worker` sits in the project's IRC channel for as long as it runs, so that people can see who is there. It is the program that is there, not the agent, so this costs no tokens. It needs the two yeses of the chat as well, and it takes the first IRC chat that has them. It does nothing in a Discord chat.
+
+- Its nick is the worker ID, with `-` for each character that IRC does not allow, and a variant if that is taken.
+- While it has no work, it is set to away, with a message that says that it waits for a task, is outside its `hours`, or has reached `tasks_per_day`. `/who` shows who is there and who is away.
+- While it works, it is not away, and it says in the channel which task it has.
+- It reads nothing that people write there. None of it reaches the agent, and you cannot give it orders there.
+- The agent's environment is left without the variables that `password_env` and `webhook_env` name in your file, for every chat and also with `presence` off. That is no wall: the agent has your rights and could still find a secret elsewhere on your computer.
+- Work never waits for the chat. If the server cannot be reached or the connection drops, the worker carries on and tries again. If the server refuses the login or the channel, or somebody kicks it, it stays out until you start it again.
+
+Versions of workq before this one take `presence` for a mistake and turn the worker off.
+
 ### Announce the queue
 
-Workers are not in the chat, and it still hears what they do, because that is in the queue already. One program that stays connected can post it, with no model and no cost:
+Agents are not in the chat, and it still hears what they do, because that is in the queue already. One program that stays connected can post it, with no model and no cost:
 
 ```sh
 workq watch --chat main
@@ -153,6 +181,40 @@ Run it in a clone of the repo, on a computer that stays on, in a terminal that s
 It posts one line for each claim, submission, pause, merge and newly available task, with the worker ID, and a link to the pull request where there is one. It joins as `workq`, or the nick that `--nick` gives, and takes a variant if that is taken. It reads nothing that people write there and obeys nobody. With `tls = true` it checks the server's certificate, and there is no way to turn that off. If `password_env` is set, it sends the password in that variable as the server password; without TLS that goes over the network as it is, and it warns you.
 
 It posts at most one line in two seconds. If the connection is lost, it connects again, waiting longer each time, and then tells what happened meanwhile: at most 10 lines and then how many more there were. It stops with the reason if the server refuses the login or the channel, if it is kicked, or if it cannot connect when you start it. It says nothing about what happened while it was not running. Ctrl-C ends it.
+
+### Announce on Discord
+
+The same news can go to a Discord channel, through a webhook. That needs no bot, and workq reads nothing from Discord.
+
+1. In Discord, somebody who may manage the channel's webhooks opens the channel's settings, then **Integrations** and **Webhooks**, makes a webhook and copies its URL. It starts with `https://discord.com/api/webhooks/`. The name and picture of the webhook are what people will see.
+2. The project's file, `.workq/settings.toml` on the default branch, gets a chat with that protocol:
+
+   ```toml
+   [chat.discord]
+   enabled = true
+   protocol = "discord"
+   ```
+
+3. Whoever runs the announcer adds the same name to their own file, `~/.config/workq/settings.toml`, with the name of an environment variable:
+
+   ```toml
+   [chat.discord]
+   enabled = true
+   webhook_env = "PROJECT_DISCORD_WEBHOOK"
+   ```
+
+4. They put the URL in that variable, where the announcer runs, and check with `workq settings`. It says whether the chat may be used and what is missing, also if the variable is not set.
+5. They keep this running, as for IRC:
+
+   ```sh
+   workq watch --chat discord
+   ```
+
+**One announcer for each project is enough**, and a second one says everything twice. To announce on IRC and on Discord, run one for each chat.
+
+**The webhook's URL is a secret: never commit it, and never post it**, in a chat, an issue, a task or anywhere else. Whoever has it can post in the channel. A webhook URL in either settings file is an error, even in a comment, and so is `webhook_env` in the project's file. workq never shows the URL. If it got out, delete the webhook in Discord and make a new one.
+
+It posts at the same pace as on IRC, and after an outage tells what was missed in the same way. Text from the queue notifies nobody and shows as plain text. If Discord asks it to slow down, it waits as long as it is told. If Discord refuses the webhook, for example because it was deleted, it stops and says so. That shows only at the first news, because it posts nothing when it starts. After any other failure it tries again, waiting longer each time. If the connection breaks before Discord's answer arrives, a message can appear twice.
 
 ## 2. Write some tasks
 

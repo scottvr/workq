@@ -8,6 +8,7 @@ from unittest import mock
 from tests import test_choosing
 from tests.repos import commit_file, git, link_program
 from workq import watching
+from workq.claims import Revision
 
 START = datetime(2026, 1, 5, 12, 0, 0, tzinfo=timezone.utc)
 
@@ -102,7 +103,9 @@ class Clock:
             raise KeyboardInterrupt
 
 
-class WatchTest(test_choosing.ChoosingTest):
+class WatchRepo(test_choosing.ChoosingTest):
+    """A repo, a stand-in `gh` and a clock, for `workq watch`."""
+
     def setUp(self):
         super().setUp()
         link_program(self.bin / "gh", WATCH_GH)
@@ -130,6 +133,8 @@ class WatchTest(test_choosing.ChoosingTest):
     def lines(self, out):
         return out.splitlines()
 
+
+class WatchTest(WatchRepo):
     def test_summary_then_a_published_task_and_json(self):
         self.tasks("- [ ] One.")
         clock = Clock({1: lambda: self.tasks("- [ ] One.", "- [ ] Two.")}, interrupt=2)
@@ -711,6 +716,58 @@ class WatchTest(test_choosing.ChoosingTest):
         after = (git(self.repo, "status", "--porcelain"), git(self.repo, "rev-parse", "HEAD"),
                  git(self.remote, "for-each-ref"), (self.bin / "gh.json").read_text())
         self.assertEqual(after, before)
+
+
+class FinishedChangeRequestTest(WatchRepo):
+    """A change request on a pull request that nobody waits on any more."""
+
+    def setUp(self):
+        super().setUp()
+        self.tasks("- [ ] One.")
+        claim = self.hold("One.", worker="w1")
+        self.claim = self.write(claim, state="submitted", pr=7, revise=Revision(
+            id="rv-0000000a", reason="Do better.", requested_at=START, answered=False))
+
+    def reported(self, *options):
+        code, out, err = self.watch(Clock(), *options)
+        # A single look that cannot reach GitHub exits with status 1.
+        self.assertIn(code, (0, 1, 130), err)
+        return "rv-0000000a" in out
+
+    def each_way(self):
+        for worker in ((), ("--worker", "w1")):
+            for once in ((), ("--once",)):
+                for form in ((), ("--json",)):
+                    yield (*worker, *once, *form)
+
+    def test_it_is_reported_while_the_pull_request_is_open(self):
+        self.set_pr(7, state="OPEN")
+        for options in self.each_way():
+            with self.subTest(options=options):
+                self.assertTrue(self.reported(*options))
+
+    def test_it_is_left_out_once_the_pull_request_is_merged_or_closed(self):
+        for state in ("MERGED", "CLOSED"):
+            self.set_pr(7, state=state)
+            for options in self.each_way():
+                with self.subTest(state=state, options=options):
+                    self.assertFalse(self.reported(*options))
+
+    def test_it_is_reported_if_the_pull_request_cannot_be_seen(self):
+        cases = {"not listed": lambda: self.prs(), "no GitHub": (self.bin / "gh.json").unlink}
+        for name, arrange in cases.items():
+            arrange()
+            for options in self.each_way():
+                with self.subTest(case=name, options=options):
+                    self.assertTrue(self.reported(*options))
+
+    def test_a_running_watch_says_nothing_of_a_request_made_after_the_merge(self):
+        self.write(self.claim, revise=None)
+        self.set_pr(7, state="MERGED")
+        clock = Clock({1: lambda: self.write(self.claim)}, interrupt=2)
+        code, out, err = self.watch(clock)
+        self.assertEqual(code, 130, err)
+        self.assertNotIn("rv-0000000a", out)
 
 
 if __name__ == "__main__":

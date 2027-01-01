@@ -8,7 +8,7 @@ FORMAT = 1
 
 
 class CatalogError(ClaimsError):
-    """A command or action does not say whether it can change anything."""
+    """A command or action does not say what the catalog has to tell about it."""
 
 
 def describe(parser=None):
@@ -19,9 +19,23 @@ def describe(parser=None):
     return {
         "version": versioning.current_version(),
         "format": FORMAT,
-        "commands": [_node(name, help_text, sub, name)
+        "commands": [{**_node(name, help_text, sub, name), **_look(sub, name)}
                      for name, help_text, sub in _subcommands(parser)],
     }
+
+
+def _look(parser, name):
+    """Return how to take a quick look at a command, and its place in an overview of the queue.
+
+    A command sets `workq_glance` to the arguments for a look that needs nothing else, ends by
+    itself and changes nothing, or to None if there is none. One of the few looks that show how the
+    queue stands also sets `workq_overview` to its place among them, from 1.
+    """
+    if not hasattr(parser, "workq_glance"):
+        raise CatalogError(f"{name} does not say how to take a look at it")
+    glance = parser.workq_glance
+    return {"glance": None if glance is None else list(glance),
+            "overview": getattr(parser, "workq_overview", None)}
 
 
 def format_text(data):
