@@ -41,13 +41,13 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Why: what workers say in chat is in the queue already. One program that stays connected can announce it without a model, so that workers need no chat at all and nobody can pose as one.
   Not part of this: reading or obeying messages, logging in with a certificate, and services other than IRC.
   Done when:
-  - [ ] `workq watch --chat NAME` connects to the IRC chat of that name in the settings, if both yeses are there, joins the channel and posts one line for each claim, submission, pause, merge and newly available task, with the worker ID and a link where there is one. It needs only the standard library.
-  - [ ] TLS with the certificate checked is used whenever the settings say `tls = true`, and there is no option to skip the check. A password comes only from the variable that `password_env` names, and is never printed.
-  - [ ] It answers PING, ignores every other message, and connects again after a lost connection, waiting longer each time. After that it announces what happened meanwhile, at most 10 lines and then a count.
-  - [ ] Every line fits into an IRC message with the sender's prefix, and text from tasks or pull requests cannot add a line or control characters. Not more than one line is sent in two seconds.
-  - [ ] A nick that is taken gets a variant, and a refused login or channel is an error that says why.
-  - [ ] Without `--chat`, `workq watch` behaves as before. Tests use a local stand-in for the server and need no network.
-  - [ ] `docs/quickstart/README.md` says how to run it, and that one per project is enough.
+  - [x] `workq watch --chat NAME` connects to the IRC chat of that name in the settings, if both yeses are there, joins the channel and posts one line for each claim, submission, pause, merge and newly available task, with the worker ID and a link where there is one. It needs only the standard library.
+  - [x] TLS with the certificate checked is used whenever the settings say `tls = true`, and there is no option to skip the check. A password comes only from the variable that `password_env` names, and is never printed.
+  - [x] It answers PING, ignores every other message, and connects again after a lost connection, waiting longer each time. After that it announces what happened meanwhile, at most 10 lines and then a count.
+  - [x] Every line fits into an IRC message with the sender's prefix, and text from tasks or pull requests cannot add a line or control characters. Not more than one line is sent in two seconds.
+  - [x] A nick that is taken gets a variant, and a refused login or channel is an error that says why.
+  - [x] Without `--chat`, `workq watch` behaves as before. Tests use a local stand-in for the server and need no network.
+  - [x] `docs/quickstart/README.md` says how to run it, and that one per project is enough.
 
 - [ ] (chat-channel-name) Name the chat channel after the repo unless the settings say otherwise.
   Why: a server can serve several projects, and `#OWNER_REPO` needs no agreement.
