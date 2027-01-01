@@ -53,8 +53,8 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Why: the reasons of change requests, pauses, releases and holds are text that somebody else wrote. An escape sequence in one can clear the screen, change what earlier lines say or set the window's title. `workq review` shows such characters in a visible form already, with `_visible` in `workq/reviewing.py`.
   Not part of this: what `--json` prints, which escapes them already, and the text kept on `work-queue`.
   Done when:
-  - [ ] `workq watch`, `workq submit`, `workq status`, `workq show` and the messages of `workq claim` and `workq start` show control characters in such text in the same visible form as `workq review`, with one shared function. Line breaks and tabs stay as they are.
-  - [ ] The pull request names every other command that prints such text, and either covers it or says why not.
-  - [ ] Tests check each of the commands named above with an escape sequence in the text.
+  - [x] `workq watch`, `workq submit`, `workq status`, `workq show` and the messages of `workq claim` and `workq start` show control characters in such text in the same visible form as `workq review`, with one shared function. Line breaks and tabs stay as they are.
+  - [x] The pull request names every other command that prints such text, and either covers it or says why not.
+  - [x] Tests check each of the commands named above with an escape sequence in the text.
 
 <!-- end of tasks -->

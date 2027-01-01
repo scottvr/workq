@@ -48,7 +48,7 @@ class TableTest(unittest.TestCase):
         self.assertEqual(cut_text("\u6f22\u5b57\u6f22\u5b57", 6), "\u6f22...")
 
     def test_control_characters_cannot_break_a_row(self):
-        self.assertEqual(format_table(("A", "B"), [("x\ny\x1b[2J", "z")])[1], "x y [2J  z")
+        self.assertEqual(format_table(("A", "B"), [("x\ny\x1b[2J", "z")])[1], "x y\\x1b[2J  z")
 
     def test_only_a_terminal_limits_the_width(self):
         for out, cut in ((Terminal(), True), (io.StringIO(), False)):

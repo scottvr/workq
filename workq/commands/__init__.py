@@ -10,6 +10,7 @@ import sys
 from workq import leads, versioning
 from workq.claims import MAINTAINER, ClaimsError, LostRace, Queue, retrying
 from workq.github import GitHubError
+from workq.visibility import say
 
 
 def reporting_errors(run):
@@ -19,7 +20,7 @@ def reporting_errors(run):
         try:
             return run(*args)
         except (ClaimsError, GitHubError) as error:
-            print(f"workq: {error}", file=sys.stderr)
+            say(f"workq: {error}", file=sys.stderr)
             return 1
     return wrapped
 

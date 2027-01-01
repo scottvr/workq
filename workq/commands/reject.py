@@ -7,6 +7,7 @@ from workq.claims import Queue
 from workq.commands import reporting_errors, text
 from workq.github import PullRequests
 from workq.rejecting import reject
+from workq.visibility import say
 
 
 def register(subparsers):
@@ -28,7 +29,7 @@ def register(subparsers):
 def run(args):
     leads.require(Queue("."), "workq reject")
     claim = reject(Queue("."), PullRequests("."), args.pr, args.reason, pause=args.pause,
-                   note=lambda message: print(f"workq: {message}", file=sys.stderr))
+                   note=lambda message: say(f"workq: {message}", file=sys.stderr))
     print(claim.to_json(), end="")
     return 0
 

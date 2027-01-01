@@ -9,6 +9,7 @@ from workq import (agents, claims, limits, looping, settings, standing, starting
                    working)
 from workq.commands import claim, reporting_errors, text
 from workq.github import GitHubError, PullRequests, login
+from workq.visibility import say
 
 OPEN = ("claimed", "submitted", "paused")
 
@@ -92,7 +93,7 @@ def _status():
     if worker is not None and worker.errors:
         working.settings_of(current)  # it says what is wrong
     values = worker.values if worker else settings.WORKER_DEFAULTS
-    print("\n".join(limits.status(values)))
+    say("\n".join(limits.status(values)))
     return 0
 
 
@@ -183,7 +184,7 @@ class _Runner:
     def _finish(self, record, ending, outcome, log, delivered, counted=True):
         seconds = outcome.seconds
         took = f"{seconds / 60:.1f} min" if seconds >= 60 else f"{seconds:.0f} s"
-        print(f"{record.task}: {ending}; the agent ran {took}; output: {log}", flush=True)
+        say(f"{record.task}: {ending}; the agent ran {took}; output: {log}", flush=True)
         if counted:
             self.done = delivered, f"{record.task}: {ending}"
         if outcome.ended == "interrupted":
@@ -261,4 +262,4 @@ def _orders(queue):
 
 
 def _note(message):
-    print(f"workq: {message}", file=sys.stderr, flush=True)
+    say(f"workq: {message}", file=sys.stderr, flush=True)

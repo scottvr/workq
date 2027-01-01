@@ -6,6 +6,7 @@ from workq import holds, leads
 from workq.claims import Queue
 from workq.commands import add_minutes, reporting_errors, text
 from workq.tasks import shorten
+from workq.visibility import say
 
 
 def register(subparsers):
@@ -42,19 +43,19 @@ def run(args):
     if not args.end:
         minutes = args.minutes if args.minutes is not None else holds.DEFAULT_MINUTES
         hold = holds.add_hold(Queue("."), args.task, args.for_, minutes)
-        print(f"held {args.task} for {hold.worker} until "
+        say(f"held {args.task} for {hold.worker} until "
               f"{hold.expires_at.strftime('%Y-%m-%dT%H:%M:%SZ')}")
         return 0
     hold = holds.end_hold(Queue("."), args.task)
-    print(f"ended hold on {hold.task or shorten(hold.text)}")
+    say(f"ended hold on {hold.task or shorten(hold.text)}")
     return 0
 
 
 def _list(active):
     if not active:
-        print("no holds")
+        say("no holds")
         return
     for hold in active:
         label = hold.task or shorten(hold.text)
-        print(f"{label}: held for {hold.worker} until "
+        say(f"{label}: held for {hold.worker} until "
               f"{hold.expires_at.strftime('%Y-%m-%dT%H:%M:%SZ')} ({shorten(hold.text)})")
