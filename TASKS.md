@@ -72,9 +72,9 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] `workq claim TASK` takes such a task over, as after `workq handover`. Without a name, `workq claim` and `workq worker` choose one only if the operator's own file has `take_over = true` in `[worker]`, which is off by default.
   - [x] `workq status` and `workq watch` say when a task is on offer, and since when. `docs/CLAIMS.md`, `docs/BOOTSTRAP.md` and the quick start describe it, and say that it is a convention and not a wall.
 
-- [ ] (takeover-pin) Let a task say until when nobody else is to take it over.
+- [x] (takeover-pin) Let a task say until when nobody else is to take it over.
   Needs: offer-idle
   Why: some work is best finished by whoever began it, but no such wish should hold up a project for ever.
-  Done when: a line such as `Takeover: not before 2027-01-20` in a task keeps it from being offered until the start of that day, in UTC. A date is required, so that every pin ends. A line that cannot be read is reported by `workq publish` and `workq status`, and keeps the task from being offered until it is repaired. A lead can still hand the task over. `docs/CLAIMS.md` describes the line.
+  Done when: a line such as `Takeover: not before 2027-01-20` in a task keeps it from being offered until the start of that day, in UTC. A date is required, so that every pin ends. A line that cannot be read is reported by `workq publish` and `workq status`, and keeps the task from being offered until it is repaired. A lead can still hand the task over. `docs/CLAIMS.md` describes the line. <!-- workq:wq-206d2901 -->
 
 <!-- end of tasks -->
