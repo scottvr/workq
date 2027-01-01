@@ -106,7 +106,7 @@ The names must match, while the order of the tables does not matter. A name that
 
 `workq settings` lists every chat and says whether an agent started here may use it. If an agent is not in a chat, look there first: it names whose yes or which setting is missing. A wrong value, or a key that looks like a password or token, turns off only the chat it is in, while a file that is not valid TOML turns off all. Unknown sections and keys only give warnings. Settings directly under a plain `[chat]` are an error, so give that chat a name.
 
-**What is supported is announcements only**, which the lead's side sends with [`workq watch --chat`](#announce-the-queue). Workers are not in the chat: what they do is in the queue already. A lead may join to answer people. Nothing stops an operator from connecting workers too, for example with irc-stdio, but that is at their own risk. Then they should connect with TLS and a client certificate, which on some servers, such as Ergo, can also log the agent in to its NickServ account, so that it needs no password.
+**What is supported is announcements**, which the lead's side sends with [`workq watch --chat`](#announce-the-queue), and [showing which workers are there](#show-your-worker-in-the-chat). Agents are not in the chat: what they do is in the queue already. A lead may join to answer people. Nothing stops an operator from connecting workers too, for example with irc-stdio, but that is at their own risk. Then they should connect with TLS and a client certificate, which on some servers, such as Ergo, can also log the agent in to its NickServ account, so that it needs no password.
 
 **A lead who joins needs a chat client**, and workq includes none. We use [irc-stdio](https://github.com/jmasseo/irc-stdio), a single Python script that an agent can run in a shell. Another IRC client works too. For a client certificate, irc-stdio has `--cert` and `--key`, and [its README](https://github.com/jmasseo/irc-stdio#tls-client-certificate-login) says how to make a key pair and register it. The key stays on that machine and never goes into a repo. This gets it at a commit that we have read, for `sh` or `bash`, with `~/.local/bin` in your `PATH`:
 
@@ -130,11 +130,13 @@ tasks_per_day = 3           # default 3
 minutes_per_task = 120      # default 120
 hours = "22:00-07:00"       # default "00:00-24:00", the whole day
 save_every = 15             # in minutes, default 15
+presence = false            # default false; true shows the worker in the chat
 ```
 
 - **`command`** is a list: the program, then each of its options as a string of its own.
 - **`hours`** is when a task may be started, in the local time of your computer. An end before the start is on the next day. The start is included and the end is not, and they must differ.
 - The other limits are whole numbers of at least 1.
+- **`presence`** is `true` or `false`; see [Show your worker in the chat](#show-your-worker-in-the-chat).
 
 **A worker ID may have a command of its own**, for example to run a large model and a smaller one side by side. A worker ID with a line in `[worker.commands]` runs that command, and every other ID runs `command`:
 
@@ -153,9 +155,21 @@ Then `workq worker --worker alice-large` uses the large model and `workq worker 
 
 `workq settings` shows the table with its defaults, and says whether workq may run an agent for you. A wrong value, a key that workq does not know, or one that looks like a password or token, turns off the worker and nothing else. So a misspelled limit cannot go unnoticed. `workq settings` prints `command` as it is, so never put a password or token in it.
 
+### Show your worker in the chat
+
+With `presence = true` in `[worker]`, `workq worker` sits in the project's IRC channel for as long as it runs, so that people can see who is there. It is the program that is there, not the agent, so this costs no tokens. It needs the two yeses of the chat as well, and it takes the first IRC chat that has them. It does nothing in a Discord chat.
+
+- Its nick is the worker ID, with `-` for each character that IRC does not allow, and a variant if that is taken.
+- While it has no work, it is set to away, with a message that says that it waits for a task, is outside its `hours`, or has reached `tasks_per_day`. `/who` shows who is there and who is away.
+- While it works, it is not away, and it says in the channel which task it has.
+- It reads nothing that people write there. None of it reaches the agent, and you cannot give it orders there.
+- Work never waits for the chat. If the server cannot be reached or the connection drops, the worker carries on and tries again. If the server refuses the login or the channel, or somebody kicks it, it stays out until you start it again.
+
+Versions of workq before this one take `presence` for a mistake and turn the worker off.
+
 ### Announce the queue
 
-Workers are not in the chat, and it still hears what they do, because that is in the queue already. One program that stays connected can post it, with no model and no cost:
+Agents are not in the chat, and it still hears what they do, because that is in the queue already. One program that stays connected can post it, with no model and no cost:
 
 ```sh
 workq watch --chat main

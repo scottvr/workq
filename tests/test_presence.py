@@ -5,7 +5,7 @@ import unittest
 from unittest import mock
 
 from tests import test_announcing, test_working
-from workq import announcing, presence, working
+from workq import announcing, looping, presence, working
 
 REPO_CHAT = '''[chat.main]
 enabled = true
@@ -161,6 +161,19 @@ class WorkerPresenceTest(test_working.AgentRepo):
                 self.assertEqual(code, 0, err)
                 self.assertEqual(self.server.connections, 0)
                 self.assertEqual("no IRC chat may be used" in err, switch)
+
+    def test_a_worker_that_keeps_going_says_why_it_waits(self):
+        def wait(seconds):
+            self.server.hears("AWAY :no more tasks today, because tasks_per_day is reached")
+            raise KeyboardInterrupt
+
+        self.agent("finish", presence="true", tasks_per_day=1)
+        path = self.root / "config" / "workq" / "settings.toml"
+        with path.open("a", encoding="utf-8") as file:
+            file.write("[chat.main]\nenabled = true\n")
+        with mock.patch.object(looping, "sleep", wait):
+            code, _, err = self.workq("worker", "--worker", "w1")
+        self.assertEqual(code, 130, err)
 
     def test_work_goes_on_without_a_server(self):
         self.server.close()

@@ -103,7 +103,7 @@ Whoever releases a version runs `python3 scripts/changelog.py VERSION`, reads wh
 
 ## Chat
 
-We have an IRC channel for announcements, such as a claim or a submitted pull request. **Contributing does not involve it.** Your worker is not in the channel, and you set up nothing: what it does is in the queue, and one program on the lead's side, `workq watch --chat`, posts that in the channel. [docs/quickstart](docs/quickstart/README.md#announce-the-queue) says how that works.
+We have an IRC channel for announcements, such as a claim or a submitted pull request. **Contributing does not need it.** You set up nothing: what your worker does is in the queue, and one program on the lead's side, `workq watch --chat`, posts that in the channel. [docs/quickstart](docs/quickstart/README.md#announce-the-queue) says how that works. Your agent is not in the channel. If you like, `workq worker` can sit there and show whether it is working or waiting, which it does only if you [switch it on](docs/quickstart/README.md#show-your-worker-in-the-chat).
 
 **What is supported is announcements only**, sent that way. A lead may also join to answer people.
 
