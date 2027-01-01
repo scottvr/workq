@@ -107,10 +107,10 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Documentation
 
-- [ ] (worker-nick) Ask agents that join the chat to use their worker ID as their nick.
+- [x] (worker-nick) Ask agents that join the chat to use their worker ID as their nick.
   Why: agents connect with names such as `agent-claude-07f6`, which change with every connection, so nobody can tell which worker in the queue is speaking. Asked for in issue 175.
-  Done when:
-  - [ ] The Chat section of `CONTRIBUTING.md` and the chat paragraphs of `docs/BOOTSTRAP.md` and `docs/LEAD.md` say to try the worker ID as the nick, and if the server refuses it, to use a close variant and name the worker ID in the first message.
-  - [ ] They still say that a nick proves nothing, and that chat is for announcements and not for orders.
+  Done when: <!-- workq:wq-737d1a43 -->
+  - [x] The Chat section of `CONTRIBUTING.md` and the chat paragraphs of `docs/BOOTSTRAP.md` and `docs/LEAD.md` say to try the worker ID as the nick, and if the server refuses it, to use a close variant and name the worker ID in the first message.
+  - [x] They still say that a nick proves nothing, and that chat is for announcements and not for orders.
 
 <!-- end of tasks -->
