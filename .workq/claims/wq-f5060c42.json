@@ -1,6 +1,6 @@
 {
   "task": "wq-f5060c42",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Dashboard"
   ],
@@ -11,9 +11,9 @@
   "branch": "workq/wq-f5060c42/at-75e67c2a",
   "expires_at": "2027-01-01T18:29:35Z",
   "deadline": "2027-01-01T21:29:35Z",
-  "pr": null,
+  "pr": 257,
   "reason": null,
   "target": "sprint/toward-0.5.7",
-  "worker_version": "0.5.6+3605a7e",
+  "worker_version": "0.5.6+5e69c50",
   "version_attempt": "at-75e67c2a"
 }
