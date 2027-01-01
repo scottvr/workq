@@ -21,10 +21,10 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Leading
 
-- [ ] (no-gap) Open the next sprint while the last one is being delivered.
+- [x] (no-gap) Open the next sprint while the last one is being delivered.
   Why: between `workq sprint close` and the merge to the default branch nobody can claim anything, so the merge has to wait for the maintainer, or the workers do. A late fix in the release is treated like any hotfix: it goes into the release, and from there into the next sprint.
   Not part of this: two sprints that take claims at the same time.
-  Done when:
+  Done when: <!-- workq:wq-4e6cf142 -->
   - [x] `workq sprint open NAME` works while the last sprint's delivery pull request is open. The new sprint starts at that pull request's head, unclaimed tasks are in it, and new claims go there at once.
   - [x] Paused tasks, holds and the history of the closed sprint stay as they are, and `workq sprint` shows both the delivery that is waiting and the open sprint.
   - [x] After the delivery is merged, one command opens a pull request that brings the default branch into the open sprint, late fixes included. Run again, it changes nothing. `workq sprint` says when it is needed.
