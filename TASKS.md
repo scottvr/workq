@@ -42,9 +42,9 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Watching
 
-- [ ] (watch-merged-revise) Stop `workq watch` from reporting change requests on finished pull requests.
+- [x] (watch-merged-revise) Stop `workq watch` from reporting change requests on finished pull requests.
   Why: a lead may merge a pull request without waiting for the answer to a change request. The request then stays open in the record, and every start of `workq watch` reports it again, as it does now for PR 198 of this repo.
-  Done when:
+  Done when: <!-- workq:wq-0bf17992 -->
   - [x] An unanswered change request is not reported once its pull request is merged or closed, with and without `--worker`, `--once` and `--json`. On an open pull request it is reported as before.
   - [x] If it cannot be seen whether the pull request is open, the request is reported, so that none is lost.
   - [x] Tests cover each point.
