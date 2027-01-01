@@ -21,7 +21,48 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Leading
 
+- [ ] (no-gap) Open the next sprint while the last one is being delivered.
+  Why: between `workq sprint close` and the merge to the default branch nobody can claim anything, so the merge has to wait for the maintainer, or the workers do. A late fix in the release is treated like any hotfix: it goes into the release, and from there into the next sprint.
+  Not part of this: two sprints that take claims at the same time.
+  Done when:
+  - [ ] `workq sprint open NAME` works while the last sprint's delivery pull request is open. The new sprint starts at that pull request's head, unclaimed tasks are in it, and new claims go there at once.
+  - [ ] Paused tasks, holds and the history of the closed sprint stay as they are, and `workq sprint` shows both the delivery that is waiting and the open sprint.
+  - [ ] After the delivery is merged, one command opens a pull request that brings the default branch into the open sprint, late fixes included. Run again, it changes nothing. `workq sprint` says when it is needed.
+  - [ ] The docs say to merge a delivery with a merge commit and why: after a squash, Git does not know the changes as the same. If it was squashed anyway, the command still works or says what to do.
+  - [ ] If the delivery is closed without merging, `workq sprint` says so and what to do, and nothing is lost.
+  - [ ] Tests cover each point, among them a late fix that touches a file which the next sprint has changed too. `workq-v0.md` and `docs/LEAD.md` describe the new order.
+
 
 ## Documentation
+
+## Chat
+
+- [ ] (watch-chat) Let `workq watch` announce the queue in a chat channel.
+  Why: what workers say in chat is in the queue already. One program that stays connected can announce it without a model, so that workers need no chat at all and nobody can pose as one.
+  Not part of this: reading or obeying messages, logging in with a certificate, and services other than IRC.
+  Done when:
+  - [ ] `workq watch --chat NAME` connects to the IRC chat of that name in the settings, if both yeses are there, joins the channel and posts one line for each claim, submission, pause, merge and newly available task, with the worker ID and a link where there is one. It needs only the standard library.
+  - [ ] TLS with the certificate checked is used whenever the settings say `tls = true`, and there is no option to skip the check. A password comes only from the variable that `password_env` names, and is never printed.
+  - [ ] It answers PING, ignores every other message, and connects again after a lost connection, waiting longer each time. After that it announces what happened meanwhile, at most 10 lines and then a count.
+  - [ ] Every line fits into an IRC message with the sender's prefix, and text from tasks or pull requests cannot add a line or control characters. Not more than one line is sent in two seconds.
+  - [ ] A nick that is taken gets a variant, and a refused login or channel is an error that says why.
+  - [ ] Without `--chat`, `workq watch` behaves as before. Tests use a local stand-in for the server and need no network.
+  - [ ] `docs/quickstart/README.md` says how to run it, and that one per project is enough.
+
+- [ ] (chat-channel-name) Name the chat channel after the repo unless the settings say otherwise.
+  Why: a server can serve several projects, and `#OWNER_REPO` needs no agreement.
+  Done when:
+  - [ ] An IRC chat without `channel` uses `#OWNER_REPO` from the GitHub repo that workers push to, in lower case. `workq settings` shows it as a default. `channel` still overrides it.
+  - [ ] A name longer than 64 characters is an error that asks for `channel`, and is not cut.
+  - [ ] The docs say that the name of a private repo then shows on the server. This repo's own file sets `channel` as it does today.
+  - [ ] Tests cover each point.
+
+- [ ] (workers-off-chat) Take chat out of a worker's job.
+  Needs: watch-chat
+  Why: `workq watch --chat` announces what workers do, so chat only costs them context.
+  Done when:
+  - [ ] The prompt in `docs/BOOTSTRAP.md` no longer has a worker join, announce or choose a nick, and says that the queue announces its work. `AGENTS.md` says the same.
+  - [ ] `docs/LEAD.md` says that a lead may join to answer people, still without giving or taking orders there.
+  - [ ] The Chat section of `CONTRIBUTING.md` is about the announcements and about leads, and says what a contributor whose agent is in the channel today has to do.
 
 <!-- end of tasks -->
