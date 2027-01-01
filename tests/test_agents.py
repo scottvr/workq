@@ -1,6 +1,7 @@
 """Running an agent's command, with small Python programs as the agents."""
 import _thread
 import os
+import signal
 import stat
 import sys
 import tempfile
@@ -153,6 +154,9 @@ class AgentTest(unittest.TestCase):
             if "ready" in self.log.read_text():
                 _thread.interrupt_main()
 
+        # A shell starts what ends in `&` with SIGINT ignored, and then nothing is interrupted.
+        before = signal.signal(signal.SIGINT, signal.default_int_handler)
+        self.addCleanup(signal.signal, signal.SIGINT, before)
         outcome = self.run_agent(POLITE, tick=interrupt_once_ready, interval=0.1)
         self.assertEqual((outcome.ended, outcome.status), ("interrupted", 0))
         self.assertIn("asked", self.log.read_text())
