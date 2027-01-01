@@ -102,7 +102,23 @@ Reported costs are kept only on `work-queue`, never on the default branch or in 
 
 `TASKS.md` is the live list. These are the tasks in the order they can be published. A stage goes into `TASKS.md` when everything it needs has been merged, and individual tasks can go earlier if their own prerequisites are in. Use a fake backend for coordination and spend tests.
 
-**Built so far:** stages 1 and 2, and from stage 3 both API adapters, `submit`, `sprint`, `init`, `reject`, `tidy`, `show` and `COMPLETED.md`. **Not built:** the isolated checkout for a run, local policy, and the worker's own loop and dollar limits. `workq --help` lists the commands there are. Added along the way: `workq ledger`, `workq prices` and `workq check-backend`.
+**Built:** stages 1, 2 and 4, and stage 3 except for the parts below. `workq --help` lists the commands there are.
+
+**Not built, or only in part:**
+
+- **Isolation.** Each attempt has a checkout of its own, which `workq start` and `workq worker` make. But the agent runs with the operator's rights, and only chat secrets are kept out of its environment.
+- **Dollar limits and costs.** The ledger, the prices and both API adapters exist, and only `workq check-backend` uses them. `workq worker` limits tasks, hours and minutes, and does not know what an agent costs. Nobody's costs are reported, so nothing under "Sharing costs" exists yet.
+- **Local policy.** The operator's own settings file has the agent's command and the limits. It has no list of trusted repos or task publishers.
+- **workq's own loop,** which calls a model through an adapter.
+- **The [release exercise](#release-exercise)** with two people.
+
+**Built beyond the first plan,** because using workq showed the need:
+
+- **For the lead:** `workq publish` and task templates, `workq hold`, `workq review`, `workq revise`, `workq merge` with a test of the merged result, standing orders, and a list of leads that keeps a lead's commands to them.
+- **For workers:** `workq start`, `workq save`, and `workq propose` for ideas.
+- **To see what goes on:** `workq watch`, `workq who`, `workq summary`, `workq worker --status`, and `workq commands --json` for programs that show what workq prints.
+- **Around it:** settings files for the repo and the operator, announcements in IRC and Discord, workers that show themselves in the IRC channel, version floors for tasks, and a [guide for forks](docs/FORK.md).
+- **For paid calls:** `workq ledger`, `workq prices` and `workq check-backend`.
 
 **Stage 1: independent pieces.** Read tasks from Markdown. Read and change claim records. Reserve spending before it happens.
 
@@ -122,7 +138,7 @@ Reported costs are kept only on `work-queue`, never on the default branch or in 
 - `workq init`: set up a repo in one step, replacing the manual setup in `docs/quickstart/`. It adds the starter files, creates `work-queue`, and protects both branches, after showing the plan and asking. The files are pushed straight to a default branch that is not protected yet, and go through a pull request otherwise. Existing files and existing protection are left alone. Needs the claim commands.
 - `workq reject PR --reason`: close a result without merging and release or pause its task. Needs the claim commands.
 - `COMPLETED.md` and `workq show`, as described under Finished tasks. Need the sprint commands and the claim commands.
-- Local policy: the owner's trusted repos, task publishers, backend, and caps, read from a file outside any repo. Needs the ledger.
+- Local policy: the owner's trusted repos, task publishers, backend, and caps, read from a file outside any repo. Needs the ledger. Built in part: see above.
 
 **Stage 4: the worker.** `workq worker` runs an agent that the operator already has, such as Claude Code, as the command in `[worker]` of the operator's own settings file.
 
@@ -143,10 +159,8 @@ Reported costs are kept only on `work-queue`, never on the default branch or in 
 
 Ideas that are not published yet, roughly in order. The names are not final. They are here and not in `TASKS.md`, because workers would claim them there.
 
-- `start`: claim a task or resume one, and create its checkout at the claimed base. It also removes the need to set `PYTHONSAFEPATH` and `PYTHONPATH` when working on workq itself.
-- `verify`: try the merge with the target and run the tests on it, and keep the results for the report.
 - `step done`: check a step's box, commit and push.
-- `next --worker ID`: print the one thing to do now. It comes last, because it needs the others.
+- `next --worker ID`: print the one thing to do now.
 
 ## Release exercise
 
