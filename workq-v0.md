@@ -178,6 +178,8 @@ Ideas that are not published yet, roughly in order. The names are not final. The
 
 ## Release exercise
 
+[docs/EXERCISE.md](docs/EXERCISE.md) leads through it step by step.
+
 Building through the queue tests the protocol. This tests the software, with real budgets. Two people run `workq worker` on separate machines, with their own GitHub accounts, agents and limits.
 
 They compete for one task, then take separate tasks. Stop one mid-task, recover its claim, and verify that the returning worker respects the new owner. Let one reach its cap. Merge one result and close another. Check the boxes on the default branch, PR history, claims, and each operator's local records against what happened.
