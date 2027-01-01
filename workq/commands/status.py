@@ -1,5 +1,4 @@
 """`workq status`: show who is working on what, without changing anything."""
-import json
 import math
 import sys
 
@@ -11,7 +10,7 @@ from workq.status import AVAILABLE, CLAIMED, read_status
 from workq.table import print_table
 from workq.tasks import shorten
 from workq.updating import notice as _notice_update
-from workq.visibility import say
+from workq.visibility import say, to_json
 
 
 def register(subparsers):
@@ -41,7 +40,7 @@ def run(args):
     _notice_update()
     status = read_status(Queue("."), PullRequests("."), every_push=args.table)
     if args.json:
-        print(json.dumps(status.to_data(), indent=2, ensure_ascii=False))
+        print(to_json(status.to_data()))
     elif args.table:
         _show_table(status)
     else:

@@ -12,10 +12,10 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Commands
 
-- [ ] (json-plain) Write out control and invisible characters in `--json` output too.
+- [x] (json-plain) Write out control and invisible characters in `--json` output too.
   Why: the text output does it since 0.5.5. `--json` escapes the characters below 32, but prints others as they are, such as U+009B, which some terminals take for the start of an escape sequence, and U+202E, which reverses the text after it.
   Not part of this: the records on `work-queue`, and letters of any language, which stay readable.
-  Done when: every `--json` output writes such characters as JSON escapes, such as `\u202e`, in one shared function that all commands use. A program that reads the JSON gets exactly the same text as before, and a test shows that.
+  Done when: every `--json` output writes such characters as JSON escapes, such as `\u202e`, in one shared function that all commands use. A program that reads the JSON gets exactly the same text as before, and a test shows that. <!-- workq:wq-d24e65d4 -->
 
 - [ ] (plain-ideas) Let `workq propose` take an idea in plain words.
   Why: it refuses a file without checkboxes, so somebody who only wants to say what they miss has to write a finished task, or open the issue by hand. On 2027-01-01 an operator's agent kept adding boxes to its proposals although the operator asked it not to, and the operator rewrote one by hand.

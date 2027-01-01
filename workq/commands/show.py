@@ -1,6 +1,5 @@
 """`workq show`: look up finished tasks, or any one task, without changing anything."""
 import argparse
-import json
 import math
 import re
 import sys
@@ -12,7 +11,7 @@ from workq.github import PullRequests
 from workq.showing import list_finished, show_task
 from workq.table import print_table
 from workq.tasks import shorten
-from workq.visibility import say
+from workq.visibility import say, to_json
 
 
 def register(subparsers):
@@ -49,7 +48,7 @@ def run(args):
     else:
         found = list_finished(queue, pulls, reverse=args.reverse)
     if args.json:
-        print(json.dumps(found.to_data(), indent=2, ensure_ascii=False))
+        print(to_json(found.to_data()))
     elif args.task:
         _show_task(found)
         _show_orders(queue)

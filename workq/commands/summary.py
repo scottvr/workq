@@ -1,6 +1,5 @@
 """`workq summary`: count finished tasks and attempts by worker or model."""
 import argparse
-import json
 import sys
 from datetime import datetime
 
@@ -9,7 +8,7 @@ from workq.commands import reporting_errors
 from workq.github import PullRequests
 from workq.summary import build_summary
 from workq.table import print_table
-from workq.visibility import say
+from workq.visibility import say, to_json
 
 
 def register(subparsers):
@@ -51,7 +50,7 @@ def run(args):
     summary = build_summary(Queue("."), PullRequests("."), by=args.by, sprint=args.sprint,
                             since=args.since)
     if args.json:
-        print(json.dumps(summary.to_data(), indent=2, ensure_ascii=False))
+        print(to_json(summary.to_data()))
     else:
         _render(summary, table=args.table)
     if summary.github_error:

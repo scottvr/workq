@@ -1,8 +1,8 @@
 """`workq check-setup`: show what a worker needs to start, without changing anything."""
-import json
 
 from workq import checking
 from workq.commands import reporting_errors
+from workq.visibility import to_json
 
 
 def register(subparsers):
@@ -25,7 +25,7 @@ def register(subparsers):
 def run(args):
     checks = checking.check_setup(".")
     if args.json:
-        print(json.dumps(checking.to_data(checks), indent=2, ensure_ascii=False))
+        print(to_json(checking.to_data(checks)))
     else:
         for check in checks:
             print(check.line())

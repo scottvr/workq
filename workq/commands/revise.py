@@ -4,6 +4,7 @@ import argparse
 from workq import leads, revising
 from workq.claims import Queue
 from workq.commands import reporting_errors, text
+from workq.visibility import escaped
 
 
 def register(subparsers):
@@ -36,5 +37,5 @@ def _number(value):
 def run(args):
     leads.require(Queue("."), "workq revise")
     claim = revising.revise(".", args.pr, args.reason)
-    print(claim.to_json(), end="")
+    print(escaped(claim.to_json()), end="")
     return 0
