@@ -20,6 +20,6 @@
     "id": "rv-30787a95",
     "reason": "test_ctrl_c_ends_it fails whenever the tests are started with SIGINT ignored, as a shell does for a command with &. Let the test set signal.default_int_handler for SIGINT itself and restore the old handler, and check it in the background. workq/agents.py needs no change. Details are in my comment on the PR.",
     "requested_at": "2027-01-01T03:33:45Z",
-    "answered": false
+    "answered": true
   }
 }
