@@ -123,23 +123,23 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Needs: worker-once
   Why: a contributor should start it once. While it waits, nothing runs that costs tokens.
   Done when:
-  - [ ] Without `--once`, it goes on to the next task, and while there is none it looks again every few minutes. Each task gets a new run of the agent.
-  - [ ] A change request on a pull request of this worker comes before a new task. It runs the agent on that attempt, with the request in the prompt, and answers it only if the agent did.
-  - [ ] Ctrl-C once finishes the task at hand and then stops. Twice stops the agent, saves the work and pauses the claim.
-  - [ ] After a crash or a restart of the machine, the same command goes on with what it holds.
-  - [ ] Three tasks in a row that end without a submission stop it, with the reasons. So does an agent that cannot be started. A network that is down does not.
-  - [ ] Tests cover each point without waiting in real time.
+  - [x] Without `--once`, it goes on to the next task, and while there is none it looks again every few minutes. Each task gets a new run of the agent.
+  - [x] A change request on a pull request of this worker comes before a new task. It runs the agent on that attempt, with the request in the prompt, and answers it only if the agent did.
+  - [x] Ctrl-C once finishes the task at hand and then stops. Twice stops the agent, saves the work and pauses the claim.
+  - [x] After a crash or a restart of the machine, the same command goes on with what it holds.
+  - [x] Three tasks in a row that end without a submission stop it, with the reasons. So does an agent that cannot be started. A network that is down does not.
+  - [x] Tests cover each point without waiting in real time.
 
-- [ ] (worker-limits) Keep `workq worker` within its operator's limits.
+- [x] (worker-limits) Keep `workq worker` within its operator's limits.
   Needs: worker-once
   Why: the plan or account belongs to the operator, and so does the decision how much of it a project gets.
   Not part of this: limits in dollars or tokens, which an agent does not report in a common way.
-  Done when:
-  - [ ] It starts no more than `tasks_per_day` runs on one local day, change requests included. They are counted on this machine, for all workers and all repos of this user together, also across restarts and for two workers that start at the same time.
-  - [ ] It starts a run only within `hours`. A run that has begun may finish, up to `minutes_per_task`.
-  - [ ] When a limit is reached, it says which one and when it goes on. With `--once` it ends instead.
-  - [ ] `workq worker --status` shows today's runs, the limits, and what is running now, and changes nothing.
-  - [ ] Tests cover each point, among them midnight and a change to summer time.
+  Done when: <!-- workq:wq-5b87d9e8 -->
+  - [x] It starts no more than `tasks_per_day` runs on one local day, change requests included. They are counted on this machine, for all workers and all repos of this user together, also across restarts and for two workers that start at the same time.
+  - [x] It starts a run only within `hours`. A run that has begun may finish, up to `minutes_per_task`.
+  - [x] When a limit is reached, it says which one and when it goes on. With `--once` it ends instead.
+  - [x] `workq worker --status` shows today's runs, the limits, and what is running now, and changes nothing.
+  - [x] Tests cover each point, among them midnight and a change to summer time.
 
 - [ ] (worker-docs) Describe how to contribute with `workq worker`.
   Needs: worker-loop, worker-limits

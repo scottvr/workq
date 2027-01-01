@@ -31,7 +31,7 @@ What to expect today:
 
 - **workq does not limit what your agents spend.** They use your own plan or API account, so set limits there. You do not need an API key to try workq.
 - **Agents act as you.** They use your `gh` login, so they can do whatever it allows, including merging. Their instructions forbid that, but nothing enforces it. (Consider making `main` a protected branch, if that suits you.)
-- **An agent starts the workers.** `workq worker --once` runs your own agent for one task, but does not keep going yet.
+- **An agent starts the workers.** `workq worker` runs your own agent on one task after another, or on one with `--once`.
 
 To do it all by hand, follow the [quick start](docs/quickstart/README.md). [Handing over the lead](docs/LEAD.md) says how to decide what your agent may do, and how to keep your API keys out of it. If you use something other than Claude Code, [this is what it needs to be able to do](docs/LEAD.md#with-another-agent), and we would like to hear how you set it up.
 

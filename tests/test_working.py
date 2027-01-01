@@ -217,6 +217,25 @@ class WorkerTest(AgentRepo):
         self.assertGreater(self.claim().expires_at, soon + timedelta(minutes=30))
         self.assertFalse(self.queue.has_branch(claim.branch))
 
+    def test_a_limit_ends_it_and_status_shows_the_run(self):
+        code, _, err = self.work("finish", tasks_per_day=1)
+        self.assertEqual(code, 0, err)
+        self.tasks("- [ ] One.", "- [ ] Two.")
+        code, out, err = self.work("finish", tasks_per_day=1)
+        self.assertEqual((code, out), (3, ""), err)
+        self.assertIn("tasks_per_day: 1 runs were started today", err)
+        self.assertEqual(len(self.queue.load().claims), 1)
+        code, out, err = self.workq("worker", "--status")
+        self.assertEqual(code, 0, err)
+        self.assertIn("runs today: 1 of 1", out)
+        self.assertIn(f"{self.claim().task}  w1", out)
+
+    def test_nothing_to_claim_is_not_counted(self):
+        self.hold("One.", worker="bob")
+        self.work("finish", tasks_per_day=1)
+        _, out, _ = self.workq("worker", "--status")
+        self.assertIn("runs today: 0 of 1", out)
+
     def test_the_command_in_the_prompt_runs_this_copy_of_workq(self):
         result = working.subprocess.run(f"{working.own_command()} --version", shell=True,
                                         cwd=self.root, capture_output=True, encoding="utf-8")
@@ -351,6 +370,21 @@ class LoopTest(AgentRepo):
         code, _, err = self.loop("finish")
         self.assertEqual(code, 130, err)
         self.assertEqual((self.claim().attempt, self.claim().state), (held.attempt, "submitted"))
+
+    def test_a_limit_makes_it_wait_and_not_stop(self):
+        self.tasks("- [ ] One.", "- [ ] Two.")
+        self.agent("finish", tasks_per_day=1)
+        code, _, err = self.workq("worker", "--worker", "w1")
+        self.assertEqual(code, 130, err)
+        self.assertIn("tasks_per_day: 1 runs were started today", err)
+        self.assertEqual(self.states(), ["submitted"])
+        self.assertEqual(self.waits, [looping.LOOK_EVERY])
+
+    def test_looking_and_finding_nothing_is_not_counted(self):
+        self.hold("One.", worker="bob")
+        self.loop("finish")
+        _, out, _ = self.workq("worker", "--status")
+        self.assertIn("runs today: 0 of 3", out)
 
     def interrupted(self, mode, times):
         """Run the loop, and press Ctrl-C `times` while the agent runs."""

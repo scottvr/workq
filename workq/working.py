@@ -14,7 +14,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from workq import agents, starting
+from workq import agents, limits, starting
 from workq.claims import DEFAULT_LEASE, ClaimsError, GitError, NotOwner, Queue, retrying
 from workq.github import GitHubError
 from workq.saving import save_work
@@ -122,35 +122,16 @@ def worker_id(root, given, login, used):
         yield picked
 
 
-@contextlib.contextmanager
 def _lock(root, worker):
-    """Yield whether this process now holds the worker's lock. The system frees it at the end."""
+    """Return the lock of the worker's ID, which one run at a time holds."""
     folder = root / starting.WORKERS / worker
     folder.mkdir(parents=True, exist_ok=True)
-    handle = os.open(folder / "lock", os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        try:
-            if os.name == "nt":
-                import msvcrt
-                msvcrt.locking(handle, msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            yield False
-        else:
-            yield True
-    finally:
-        os.close(handle)
+    return limits.locked(folder / "lock")
 
 
 def log_path(attempt, env=os.environ):
     """Return a new file for an agent's output, in the operator's own part of the machine."""
-    name, fallback = (("LOCALAPPDATA", Path("AppData", "Local")) if os.name == "nt"
-                      else ("XDG_STATE_HOME", Path(".local", "state")))
-    base = env.get(name, "")
-    root = Path(base) if os.path.isabs(base) else Path.home() / fallback
-    folder = root / "workq" / "logs"
+    folder = limits.state_dir(env) / "logs"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
     return folder / f"{attempt}-{stamp}-{secrets.token_hex(2)}.log"

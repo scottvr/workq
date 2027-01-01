@@ -5,7 +5,8 @@ import os
 import sys
 from datetime import datetime, timedelta, timezone
 
-from workq import agents, claims, looping, settings, standing, starting, versioning, working
+from workq import (agents, claims, limits, looping, settings, standing, starting, versioning,
+                   working)
 from workq.commands import claim, reporting_errors, text
 from workq.github import GitHubError, PullRequests, login
 
@@ -25,10 +26,15 @@ def register(subparsers):
                     "of its pull requests comes before a new task. Ctrl-C once finishes the task "
                     "at hand and then stops; twice stops the agent too. Three runs in a row "
                     "without a submission stop it. The agent has your rights on this machine: "
-                    "nothing isolates it. tasks_per_day and hours are not applied yet.")
+                    "nothing isolates it. No more than tasks_per_day runs start on one local day, "
+                    "counted for all your workers and repos on this machine, and none outside "
+                    "hours: then it says so and waits, or with --once it ends.")
     parser.add_argument("--once", action="store_true",
                         help="do one task, then stop; exit with status "
-                             f"{claim.NOTHING_ELIGIBLE} if none can be claimed")
+                             f"{claim.NOTHING_ELIGIBLE} if none can be claimed or a limit is "
+                             "reached")
+    parser.add_argument("--status", action="store_true",
+                        help="show today's runs, the limits and what runs now, and change nothing")
     parser.add_argument("--worker", type=text, metavar="ID",
                         help="the worker ID (default: your GitHub login and a random part, kept "
                              "for this clone)")
@@ -38,6 +44,8 @@ def register(subparsers):
 
 @reporting_errors
 def run(args):
+    if args.status:
+        return _status()
     if agents.ATTEMPT in os.environ:
         raise working.CannotWork(f"{agents.ATTEMPT} is set, so this already runs for an agent, "
                                  "and an agent does not start a worker")
@@ -50,11 +58,23 @@ def run(args):
     def used():
         return {record.worker for record in queue.load().claims.values() if record.state in OPEN}
 
+    def runner_for(name):
+        return _Runner(root, name, command, worker, looping.Stop(_note))
+
+    if args.once:
+        try:
+            with limits.reserve(worker.values) as counted:
+                with working.worker_id(root, args.worker, login, used) as name:
+                    _note(f"worker {name}")
+                    runner = runner_for(name)
+                    runner.counted = counted
+                    return runner.once()
+        except limits.LimitReached as reached:
+            _note(str(reached))
+            return claim.NOTHING_ELIGIBLE
     with working.worker_id(root, args.worker, login, used) as name:
         _note(f"worker {name}")
-        runner = _Runner(root, name, command, worker, looping.Stop(_note))
-        if args.once:
-            return runner.once()
+        runner = runner_for(name)
         with runner.stop.listening():
             try:
                 stopped = looping.keep_going(runner.step, runner.stop, _note)
@@ -62,6 +82,18 @@ def run(args):
                 _note("stopped")
                 return claim.INTERRUPTED
         return 1 if stopped else 0
+
+
+def _status():
+    queue = claims.Queue(".")
+    queue.check_clone()
+    current = settings.build_settings(queue)
+    worker = current.worker
+    if worker is not None and worker.errors:
+        working.settings_of(current)  # it says what is wrong
+    values = worker.values if worker else settings.WORKER_DEFAULTS
+    print("\n".join(limits.status(values)))
+    return 0
 
 
 class _Runner:
@@ -73,6 +105,7 @@ class _Runner:
         self.tried = set()  # change requests that got a run, whether it answered them or not
         self.said = None
         self.done = None  # (delivered, line) of the last run
+        self.counted = None  # the limits.Run of the run at hand
         wanted = argparse.Namespace(
             task=None, worker=name, wait=None, every=None,
             lease=claims.DEFAULT_LEASE.total_seconds() // 60,
@@ -87,6 +120,11 @@ class _Runner:
     def step(self):
         """Do one run, if there is one to do. Return (delivered, line), or None."""
         self.done = None
+        with limits.reserve(self.worker.values) as self.counted:
+            self._look_and_do()
+        return self.done
+
+    def _look_and_do(self):
         if request := self._change_request():
             self._answer(*request)
         else:
@@ -100,7 +138,6 @@ class _Runner:
             elif reason != self.said:
                 look.report(messages)
                 self.said = reason
-        return self.done
 
     def _change_request(self):
         """Return (queue, claim) for an open change request, unless a held task comes first."""
@@ -131,6 +168,7 @@ class _Runner:
         log = working.log_path(record.attempt)
         minutes = self.worker.values["minutes_per_task"]
         _note(f"{record.task}: the agent works in {folder}; its output goes to {log}")
+        self.counted.keep(task=record.task, worker=record.worker, repo=str(self.root))
         return working.run_agent(
             self.command, folder, record, text, log, minutes, self.worker.values["save_every"],
             version=versioning.current_version(), note=_note), log
