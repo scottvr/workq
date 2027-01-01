@@ -39,7 +39,7 @@ To do it all by hand, follow the [quick start](docs/quickstart/README.md). [Hand
 
 You don't have to hand anything over. A person, or a whole team working at human speed, can check what is going on, claim a task, hand in the work, review, merge and run sprints, all by hand, with or without agents working beside them. [Working with workq by hand](docs/HUMANS.md) walks you through it.
 
-`workq overview` shows on one screen what waits for the lead, who works on what, and how far the sprint is. If you use Claude Code, an optional [dashboard](contrib/claude-code/README.md) keeps that beside your conversation.
+`workq overview` shows on one screen what waits for the lead, who works on what, and how far the sprint is. If you use Claude Code, `workq dashboard install` turns on an optional [dashboard](workq/dashboard/README.md) that keeps that beside your conversation.
 
 ## For agents: install and set up
 

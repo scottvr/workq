@@ -46,12 +46,12 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Why: it began as an extra in `contrib/` and is now one of the main ways to see how a project stands. Whoever installed workq without a clone does not have it, and installing or updating it takes several commands.
   Not part of this: what the views show and how they look, and dashboards for other programs.
   Done when:
-  - [ ] Its files are in `workq/dashboard/` and come with an installed workq, `contrib/` is gone, and the README and the tests name the new place. workq itself still needs only Python, `git` and `gh`.
-  - [ ] `workq dashboard` shows whether the dashboard is installed in Claude Code and whether it is the version that came with this workq, and changes nothing. Without Claude Code it says so.
-  - [ ] `workq dashboard install` installs it or brings it up to date with one command, says what it will run before it does, and can be run again after a failure. `workq dashboard remove` takes it out again.
-  - [ ] The plugin and its marketplace no longer have `contrib` in their names. `install` replaces a `workq-pane@workq-contrib` that is already there, so that nobody has two.
-  - [ ] It works from a clone, from `uv tool install` and from `pip install`, on macOS, Linux and Windows. The tests use a stand-in for `claude`, and the pull request says on which systems the real one was tried.
-  - [ ] `docs/HUMANS.md` or `docs/LEAD.md` says how to turn it on.
+  - [x] Its files are in `workq/dashboard/` and come with an installed workq, `contrib/` is gone, and the README and the tests name the new place. workq itself still needs only Python, `git` and `gh`.
+  - [x] `workq dashboard` shows whether the dashboard is installed in Claude Code and whether it is the version that came with this workq, and changes nothing. Without Claude Code it says so.
+  - [x] `workq dashboard install` installs it or brings it up to date with one command, says what it will run before it does, and can be run again after a failure. `workq dashboard remove` takes it out again.
+  - [x] The plugin and its marketplace no longer have `contrib` in their names. `install` replaces a `workq-pane@workq-contrib` that is already there, so that nobody has two.
+  - [x] It works from a clone, from `uv tool install` and from `pip install`, on macOS, Linux and Windows. The tests use a stand-in for `claude`, and the pull request says on which systems the real one was tried.
+  - [x] `docs/HUMANS.md` or `docs/LEAD.md` says how to turn it on.
 
 - [ ] (archetypes) Describe the views of the dashboard instead of programming each one.
   Needs: dashboard-home

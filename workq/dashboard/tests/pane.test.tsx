@@ -1,4 +1,4 @@
-// Run with `claude plugin test contrib/claude-code`. It makes no model call and runs no workq.
+// Run with `claude plugin test workq/dashboard`. It makes no model call and runs no workq.
 import { expect, mock, test } from 'claude-code/testing'
 
 import { fields } from './fields'

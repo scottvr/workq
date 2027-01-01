@@ -168,8 +168,10 @@ def log_path(attempt, env=os.environ):
 
 def own_command():
     """Return the command that runs this copy of workq, and not one of the branch at hand."""
-    root = Path(__file__).resolve().parent.parent
-    run = (f"import sys; sys.path.insert(0, {root.as_posix()!r}); "
+    # In single quotes whatever the path has in it, because the whole goes in double ones.
+    root = Path(__file__).resolve().parent.parent.as_posix()
+    root = root.replace("\\", r"\x5c").replace("'", r"\x27")
+    run = (f"import sys; sys.path.insert(0, '{root}'); "
            "from workq.cli import main; sys.exit(main())")
     return f'"{Path(sys.executable).as_posix()}" -I -c "{run}"'
 

@@ -108,7 +108,7 @@ The agent sets up what is missing, helps you write tasks, starts the workers and
 
 Workers in Claude Code spend from the same plan or API account as the session that starts them.
 
-To take the lead back, say so. Everything is in the repo. Start looking with `workq overview`, which shows on one screen what waits for you, who works on what, how far the sprint is and what has just happened. `workq status` shows every task in progress and `workq show` what is finished.
+To take the lead back, say so. Everything is in the repo. Start looking with `workq overview`, which shows on one screen what waits for you, who works on what, how far the sprint is and what has just happened. `workq status` shows every task in progress and `workq show` what is finished. If you use Claude Code, `workq dashboard install` puts all this [beside your conversation](HUMANS.md#see-what-is-going-on).
 
 ### With another agent
 

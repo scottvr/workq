@@ -1,5 +1,0 @@
-{
-  "name": "workq-contrib",
-  "owner": { "name": "workq contributors" },
-  "plugins": [{ "name": "workq-pane", "source": "./", "description": "A pane that shows what workq prints, and nothing else" }]
-}

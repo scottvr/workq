@@ -22,24 +22,25 @@ Latest show ›
 5m      ▶ lead-1 claimed (dashboard) Turn the pane for Claude…
 ```
 
-You need Claude Code, and a workq whose `workq commands --json` has `glance` and `data`.
+You need Claude Code. The dashboard comes with workq, however you installed that.
 
 ## Turn it on
 
-Cloning this repo does not turn it on. To try it in one session, start Claude Code like this, in the clone of the project whose queue you want to see:
-
 ```sh
-claude --plugin-dir PATH/TO/workq/contrib/claude-code
+workq dashboard install
 ```
 
-To have it in every session, install it from a shell, in a clone of workq:
+In a clone of workq, type `python3 -m workq` for `workq`. It shows the `claude` commands that are needed and runs them, so that you have the dashboard in every new session of Claude Code. It replaces the earlier `workq-pane@workq-contrib`. If it fails, run it again.
+
+`workq dashboard` shows whether the dashboard is installed and whether it is the version that came with this workq. It changes nothing.
+
+Claude Code reads the dashboard from the folder of the workq that installed it, and the dashboard runs that workq. So both are updated together, and if you delete or move that workq, run `workq dashboard install` with another one. If you had set yourself how the dashboard runs workq, `install` sets it again.
+
+To try a change in one session without installing it, start Claude Code like this, in the clone of the project whose queue you want to see. This runs the `workq` on your path, unless you have set another:
 
 ```sh
-claude plugin marketplace add ./contrib/claude-code
-claude plugin install workq-pane@workq-contrib
+claude --plugin-dir PATH/TO/workq/workq/dashboard
 ```
-
-It runs `workq`, which has to be on your path. If you run workq in another way, say so when you install it, for example with `--config "workq=python3 -m workq"`, which works in a clone of workq.
 
 ## Use it
 
@@ -55,11 +56,10 @@ Only the look on screen runs, at most once a minute, and only while the pane is 
 Close the pane, and nothing runs. To remove it:
 
 ```sh
-claude plugin uninstall workq-pane@workq-contrib
-claude plugin marketplace remove workq-contrib
+workq dashboard remove
 ```
 
-`claude plugin disable workq-pane@workq-contrib` turns it off and keeps it installed.
+`claude plugin disable workq-pane@workq` turns it off and keeps it installed.
 
 ## Change it
 
@@ -80,7 +80,7 @@ Plain is the same code for every look. A look without a function is always drawn
 The tests need Claude Code, so GitHub does not run them. They use neither a model nor your queue. Run them after a change, and look at the result in a narrow and in a wide pane:
 
 ```sh
-claude plugin test contrib/claude-code
+claude plugin test workq/dashboard
 ```
 
-It depends on a feature of Claude Code that might change: plugins that draw with a hooks module. It was written for Claude Code 2.1.358. Nothing else in this repo needs this folder.
+It depends on a feature of Claude Code that might change: plugins that draw with a hooks module. It was written for Claude Code 2.1.358. Only `workq dashboard` needs this folder.
