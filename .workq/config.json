@@ -1,14 +1,3 @@
 {
-  "target": "sprint/toward-0.6.0",
-  "holds": [
-    {
-      "task": null,
-      "heading": [
-        "Project"
-      ],
-      "text": "(claude-pane) Add an optional Claude Code pane that shows what workq prints, and nothing else. Needs: glance Why: I want to see the queue beside the conversation instead of having an agent tell me that my worker is still waiting. The pane must not become a second place that decides what the queue means, or go stale while the CLI grows. So it asks `workq commands --json`, where `glance` says how to look at a command and `overview` which few to show first, and shows the text as printed. A new command appears in it without an edit. I have tried this on my machine, with one code file of about 115 lines. Not part of this: colours, counts or filters of its own, buttons that act on the queue, starting workers, and panes for other agents. What the pane lacks is proposed as output of workq first. Done when: - [ ] It is in a folder of its own, `contrib/claude-code/`, and is not in the installed package. Nothing in `workq/` knows about it, and deleting the folder breaks nothing else. - [ ] The only command of workq that it names is `workq commands --json`. It runs only what has a `glance`, and with exactly those arguments. - [ ] `/workq` shows the overview: only the commands that have a number in `overview`, in that order, each open. `/workq --all` adds the others that have a `glance` below them, closed. A click on a heading opens or closes it, and the choice is kept. - [ ] Each heading is the command that it shows. Below it are the time of the last look and the text as printed, cut only to the width of the pane. If a command fails, its error takes the place of the old text, so nothing old passes for new. - [ ] Cloning the repo does not turn it on. It runs only the commands that are open, at most once a minute each, and makes no model call. - [ ] It has a test of its own, which needs Claude Code and so does not run on GitHub. The pull request says how it was run and what it showed. - [ ] A short README in the folder says how to turn it on and off, and that it depends on a feature of Claude Code that may change. If that breaks it and nobody repairs it, the folder can go.",
-      "for": "pgeorgopoulos",
-      "expires_at": "2027-01-02T08:44:25Z"
-    }
-  ]
+  "target": "sprint/toward-0.6.0"
 }
