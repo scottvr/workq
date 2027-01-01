@@ -8,10 +8,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from workq.claims import ClaimsError, Queue
+from workq.github import pushed_repo
 
 REPO_PATH = ".workq/settings.toml"
 TLS_PORT = 6697
-# With `tls` on, the default port is TLS_PORT.
+# With `tls` on, the default port is TLS_PORT. The default channel of an IRC chat is named after the
+# GitHub repo, as `_repo_channel` does it.
 DEFAULTS = {
     "enabled": False,
     "use": "announce",
@@ -227,14 +229,16 @@ def build_settings(queue, *, env=None):
     unmatched = [] if repo.unreadable else [
         f"{op_label}: [chat.{name}] allows nothing, because {repo_label} has no [chat.{name}]"
         for name in orphans]
+    chats = [_resolve(name, repo, operator, repo_label, op_label)
+             for name in [*repo.chats, *orphans]]
+    _name_channels(chats, queue)
     return Settings(
         default_branch=branch,
         repo_present=repo_present,
         lead=repo.lead,
         operator_present=op_present,
         operator_path=op_label,
-        chats=[_resolve(name, repo, operator, repo_label, op_label)
-               for name in [*repo.chats, *orphans]],
+        chats=chats,
         warnings=repo.warnings + operator.warnings + unmatched,
         errors=repo.errors + operator.errors,
     )
@@ -264,6 +268,21 @@ def _resolve(name, repo, operator, repo_label, op_label):
         repo_file=repo_label,
         operator_file=op_label,
     )
+
+
+def _name_channels(chats, queue):
+    """Give each IRC chat without a channel the one named after the GitHub repo, if there is one."""
+    unnamed = [chat for chat in chats
+               if chat.sources["channel"] == "default" and chat.speaks_irc()]
+    channel = _repo_channel(queue) if unnamed else ""
+    for chat in unnamed:
+        chat.values["channel"] = channel
+
+
+def _repo_channel(queue):
+    """Return `#OWNER_REPO` in lower case, or "" if the clone does not push to a GitHub repo."""
+    names = pushed_repo(queue.repo, queue.remote)
+    return f"#{'_'.join(names)}".lower() if names else ""
 
 
 def _parse_file(text, display, *, operator):
