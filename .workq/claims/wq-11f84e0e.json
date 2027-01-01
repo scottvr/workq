@@ -1,0 +1,19 @@
+{
+  "task": "wq-11f84e0e",
+  "state": "claimed",
+  "heading": [
+    "Watching"
+  ],
+  "text": "(visible-controls) Show control characters in text from the queue instead of sending them to the terminal. Why: the reasons of change requests, pauses, releases and holds are text that somebody else wrote. An escape sequence in one can clear the screen, change what earlier lines say or set the window's title. `workq review` shows such characters in a visible form already, with `_visible` in `workq/reviewing.py`. Not part of this: what `--json` prints, which escapes them already, and the text kept on `work-queue`. Done when: - [ ] `workq watch`, `workq submit`, `workq status`, `workq show` and the messages of `workq claim` and `workq start` show control characters in such text in the same visible form as `workq review`, with one shared function. Line breaks and tabs stay as they are. - [ ] The pull request names every other command that prints such text, and either covers it or says why not. - [ ] Tests check each of the commands named above with an escape sequence in the text.",
+  "base": "414bae6710a0f5477c0c0d24b73a87d210e69d46",
+  "worker": "jmasseo-1",
+  "attempt": "at-12d22ae6",
+  "branch": "workq/wq-11f84e0e/at-12d22ae6",
+  "expires_at": "2027-01-01T07:49:52Z",
+  "deadline": "2027-01-01T10:49:52Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.6.0",
+  "worker_version": "0.5.0+abea844",
+  "version_attempt": "at-12d22ae6"
+}
