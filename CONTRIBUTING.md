@@ -64,7 +64,7 @@ It takes one task at random, works in `.workers/alice-1/`, and finishes with a p
    tasks_per_day = 3
    ```
 
-   For [opencode](https://opencode.ai) 2, with the permissions file from the [quick start](docs/quickstart/README.md#with-workq-worker):
+   For [opencode](https://opencode.ai) 2, with the permissions file from the [quick start](docs/quickstart/README.md#with-workq-worker). These opencode settings were checked against opencode's documentation, but have not been tried with a real agent yet. Try them in a throwaway repo first.
 
    ```toml
    [worker]

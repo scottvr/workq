@@ -268,7 +268,9 @@ Instead of starting each worker yourself, you can have `workq worker` run your a
 
    In auto mode, Claude Code checks each action and refuses what looks risky, without asking you. It needs a model that has the mode. The next two options keep the repo's own Claude Code settings, hooks and MCP servers out of the run. The last one names what is refused in any case: starting other agents, fetching web pages, merging and force pushes. Such a rule matches how a command is written, so it catches a mistake and is no wall. With an API key, a `"--max-budget-usd", "5"` after `"-p"` caps what one run may spend.
 
-   For [opencode](https://opencode.ai) 2:
+   Claude Code takes your default model, which may be the largest one; add `"--model", "NAME"` after `"-p"` to choose another.
+
+   For [opencode](https://opencode.ai) 2. These opencode settings were checked against opencode's documentation, but have not been tried with a real agent yet. Try them in a throwaway repo first.
 
    ```toml
    [worker]
