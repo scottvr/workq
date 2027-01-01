@@ -52,6 +52,9 @@ function world(on: any, { commands = COMMANDS, format = 1, styles = DESIGNED }: 
 const start = ($: any) => $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 const workq = ($: any, args = '') => $.command.run({ command: 'workq', args })
 const texts = async (ui: any) => (await ui.findAll({ type: 'Text' })).map((one: any) => one.text).join('\n')
+/** The names in the switch as they stand in a row, with the chosen one in brackets. */
+const switched = async (ui: any) => (await ui.findAll({ type: 'Button' }))
+  .filter((one: any) => String(one.key).startsWith('style ')).map((one: any) => one.text).join('')
 const buttons = async (ui: any) => (await ui.findAll({ type: 'Button' })).map((one: any) => one.text.trim())
 
 /** Open a look and give back all its text, on `surface` in a pane of `columns`. */
@@ -144,7 +147,7 @@ test('without a choice, the main looks start designed and the rest plain', async
     await workq($, name)
     await it.clock.advance(1500)
     const ui = await $.ui.mount({ ...pane(), surface: 'terminal' })
-    const text = (await ui.find({ key: 'style' }))?.text.trim()
+    const text = (await switched(ui)).trim()
     await ui.unmount()
     return text
   }
@@ -155,10 +158,10 @@ test('without a choice, the main looks start designed and the rest plain', async
   expect(await style('commands')).toBe(choice('checklist', 'checklist cards table plain'))
   expect(await style('summary')).toBe(choice('plain', 'bars cards checklist table plain'))
   expect(await style('hold')).toBe(choice('plain', 'cards checklist table plain'))  // all in one state, and no value
-  expect(await style('future')).toBe(undefined)  // there is no design to switch to
+  expect(await style('future')).toBe('')  // there is no design to switch to
 })
 
-test('a press goes through the archetypes that fit and plain, and the choice is kept', async ($, on) => {
+test('a press on a name chooses that style, whichever is next, and the choice is kept', async ($, on) => {
   const it = world(on, { styles: null })
   await start($)
   await workq($, 'summary')
@@ -166,18 +169,20 @@ test('a press goes through the archetypes that fit and plain, and the choice is 
   const ui = await $.ui.mount({ ...pane(), surface: 'terminal' })
   expect(await texts(ui)).not.toContain('█')
   const ran = it.ran.length
-  await ui.press({ key: 'style' })
+  await ui.press({ key: 'style bars' })
   expect(await texts(ui)).toContain('█')
   expect(it.ran.length).toBe(ran)  // it draws the same facts again
-  await ui.press({ key: 'style' })
+  await ui.press({ key: 'style table' })  // two further on
+  expect(await switched(ui)).toBe(' bars  cards  checklist [table] plain ')
+  await ui.press({ key: 'style cards' })  // and back
   expect(await texts(ui)).toContain('6 finished')
   expect(await texts(ui)).not.toContain('█')
   await ui.unmount()
   await workq($, 'summary')  // reads the choices from the store, as a new session does
   const again = await $.ui.mount({ ...pane(), surface: 'terminal' })
-  expect((await again.find({ key: 'style' }))?.text).toBe(' bars [cards] checklist  table  plain ')
-  for (const _ of ['checklist', 'table', 'plain']) await again.press({ key: 'style' })
-  expect((await again.find({ key: 'style' }))?.text).toBe(' bars  cards  checklist  table [plain]')
+  expect(await switched(again)).toBe(' bars [cards] checklist  table  plain ')
+  await again.press({ key: 'style plain' })
+  expect(await switched(again)).toBe(' bars  cards  checklist  table [plain]')
   await again.unmount()
 })
 

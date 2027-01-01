@@ -47,7 +47,7 @@ claude --plugin-dir PATH/TO/workq/workq/dashboard
 - `/workq` opens the overview.
 - `/workq LOOK`, such as `/workq prices`, opens that one.
 - Click a name at the top, or one with `›` behind it, to go to another look. `more ›` lists all commands, and those that can be looked at can be clicked.
-- Click the names under the looks, such as `[board] cards  bars  checklist  table  plain`, to see the same facts in the next of these ways. The first is how the look was designed, and `plain` shows every fact. Only those that fit the look are there, and the overview has one design. The main looks start as designed, the others plain. Your choice is kept for each look, also for later sessions.
+- Click a name in the row under the looks, such as `table` in `[board] cards  bars  checklist  table  plain`, to see the same facts in that way. The first is how the look was designed, and `plain` shows every fact. Only those that fit the look are there, and the overview has one design. The main looks start as designed, the others plain. Your choice is kept for each look, also for later sessions.
 
 Only the look on screen runs, at most once a minute, and only while the pane is on screen. Until new facts are there the last ones stay, and the line under the names says how old they are. After you update workq, type `/workq` again to read its list of commands again.
 

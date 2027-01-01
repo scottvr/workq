@@ -120,8 +120,8 @@ export const register: Register = (on, options) => {
     const time = await read($, now)
     const ways = stylesOf(name)
     const style = styleOf(name, (await read($, styles))[name])
-    const restyle = async () => {
-      const chosen = { ...await read($, styles), [name]: ways[(ways.indexOf(style) + 1) % ways.length]! }
+    const restyle = async (to: string) => {
+      const chosen = { ...await read($, styles), [name]: to }
       await update($, styles, () => chosen)
       await $.store.set('styles', chosen)
     }
@@ -145,12 +145,14 @@ export const register: Register = (on, options) => {
           {tabs.map(tab)}
           {more && <Button key="more" plain dimColor onPress={more}>{' more ›'}</Button>}
         </Box>
-        {!list.error && <Box flexDirection="row" gap={2}>
-          <Text dimColor>{!seen.at ? seen.error ? 'nothing to show' : 'looking…'
-            : age < MINUTE ? 'up to date' : `from ${span(age)} ago`}</Text>
-          {seen.facts && ways.length > 1 && <Button key="style" plain dimColor onPress={restyle}>
-            {ways.map(one => one === style ? `[${one}]` : ` ${one} `).join('')}
-          </Button>}
+        {!list.error && <Box flexDirection="row" flexWrap="wrap">
+          <Box marginRight={2}><Text dimColor>{!seen.at ? seen.error ? 'nothing to show' : 'looking…'
+            : age < MINUTE ? 'up to date' : `from ${span(age)} ago`}</Text></Box>
+          {seen.facts && ways.length > 1 && ways.map(one => (
+            <Button key={`style ${one}`} plain dimColor={one !== style} onPress={() => restyle(one)}>
+              {one === style ? `[${one}]` : ` ${one} `}
+            </Button>
+          ))}
         </Box>}
         {seen.error && <Text color="warning" wrap="wrap" maxLines={4}>{`! ${seen.error}`}</Text>}
         <Text> </Text>
