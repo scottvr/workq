@@ -11,7 +11,8 @@ A task's text is the whole list item, including indented paragraphs, plain bulle
 beneath it. Each step's box is written as unchecked, so checking one does not change the text.
 
 A task can start with a name in parentheses, and a line of it that starts with "Needs:" lists the
-tasks it waits for. Both are part of its text. `workq/needs.py` says what they mean.
+tasks it waits for. Both are part of its text. `workq/needs.py` says what they mean. A line that
+starts with "Workq:" sets the oldest version that may take it, as `workq/floors.py` says.
 
 The editing functions take the whole text and return it changed, with everything else as it was.
 Read and write the file as bytes, or with `newline=""`, or Python will change its line endings.
@@ -41,6 +42,7 @@ _SPAN_OR_COMMENT = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)|<!--.*?-->", re.
 _TASK_ID = re.compile(r"wq-[0-9a-f]{8}")
 _NAME = re.compile(r"\(([A-Za-z0-9-]+)\)")
 _NEEDS = re.compile(r"[ \t]*Needs:")
+_FLOOR = re.compile(r"[ \t]*Workq:")
 # Lines that a trailing comment would turn into something else: rules, underlines, table rows, link
 # definitions, and hard line breaks made with a backslash.
 _FRAGILE = re.compile(r"[-=*_+|: \t]*$|[ \t]*(?:\||\[[^\]]+\]:)|.*\\$")
@@ -58,6 +60,7 @@ class Step:
     checked: bool
     id: str | None = None  # a step should not have one
     line: int = field(default=0, compare=False)
+    box_text: str = field(default="", compare=False)  # as a task's
 
 
 @dataclass(frozen=True)
@@ -80,6 +83,8 @@ class Task:
     needs: tuple[str, ...] = field(default=(), compare=False)
     # The text of the box's own paragraph, after the box, which `Needs:` must not be on.
     box_text: str = field(default="", compare=False)
+    # What follows "Workq:" on each such line, as (line, text as written).
+    floors: tuple[tuple[int, str], ...] = field(default=(), compare=False)
 
     @property
     def name(self):
@@ -121,7 +126,9 @@ class _Box:
     outer: "_Box | None"  # the box it is nested in
     chunks: list[tuple[str, list]] = field(default_factory=list)  # (kind, lines or the step's box)
     prose: list[int] = field(default_factory=list)  # lines of its own text, outside code
-    needs: list[tuple[int, int]] = field(default_factory=list)  # each as (chunk, line in it)
+    # Lines that start with "Needs:" or "Workq:", each as (chunk, line in it, line in the file).
+    needs: list[tuple[int, int, int]] = field(default_factory=list)
+    floors: list[tuple[int, int, int]] = field(default_factory=list)
     hidden: list[int] = field(default_factory=list)  # lines that look like a box and are not
     end: int = 0  # last line of the list item, including any boxes nested in it
     task: Task | None = None  # what it reads as, once it is finished
@@ -153,7 +160,8 @@ class _Box:
                     steps += reversed(step.steps)
                 else:
                     parts.append(f"{box.marker} [ ] {step.text}")
-                    steps.append(Step(step.text, step.checked, step.id, step.line))
+                    steps.append(Step(step.text, step.checked, step.id, step.line,
+                                      step.box_text))
                     nested += [inner.line for inner in step.steps]
                 continue
             part = "\n".join(lines)
@@ -169,12 +177,29 @@ class _Box:
         text, own_text = (_collapse("\n".join(reversed(some))) for some in (parts, own))
         self.task = Task(self.heading, text, self.checked, task_id, self.line,
                          tuple(reversed(steps)), own_text, tuple(sorted(nested)),
-                         tuple(sorted(hidden)), self._needs(), box_text=first)
+                         tuple(sorted(hidden)), self._needs(), box_text=first,
+                         floors=self._floors())
 
     def _needs(self):
         """Return what its own lines and those of its steps say that the task needs."""
-        found = []
-        for chunk, index in self.needs:
+        found = [entry.strip() for _, rest in self._labelled(self.needs, _NEEDS)
+                 for entry in rest.split(",")]
+        for kind, lines in self.chunks:
+            if kind == "step":
+                found += lines[0].task.needs
+        return tuple(dict.fromkeys(found))
+
+    def _floors(self):
+        """Return the "Workq:" lines among its own and those of its steps."""
+        found = [(number, rest.strip()) for number, rest in self._labelled(self.floors, _FLOOR)]
+        for kind, lines in self.chunks:
+            if kind == "step":
+                found += lines[0].task.floors
+        return tuple(sorted(found))
+
+    def _labelled(self, places, label):
+        """Yield the line number of each place that counts, and what follows `label` there."""
+        for chunk, index, number in places:
             lines = self.chunks[chunk][1]
             part = "\n".join(lines)
             start = sum(len(line) + 1 for line in lines[:index])
@@ -185,11 +210,7 @@ class _Box:
                 if span.start() >= start and span.group().startswith("<!--"):
                     part = part[:span.start()] + part[span.end():]
             line = part[start:].split("\n")[0]
-            found += [entry.strip() for entry in line[_NEEDS.match(line).end():].split(",")]
-        for kind, lines in self.chunks:
-            if kind == "step":
-                found += lines[0].task.needs
-        return tuple(dict.fromkeys(found))
+            yield number, line[label.match(line).end():]
 
 
 def parse_tasks(source):
@@ -408,9 +429,12 @@ def _read(source):
     def add(kind, line, new=False):
         if owner():
             owner().add(kind, line, number, new)
+            chunks = owner().chunks
+            place = (len(chunks) - 1, len(chunks[-1][1]) - 1, number)
             if kind == "text" and _NEEDS.match(raw):
-                chunks = owner().chunks
-                owner().needs.append((len(chunks) - 1, len(chunks[-1][1]) - 1))
+                owner().needs.append(place)
+            elif kind == "text" and _FLOOR.match(raw):
+                owner().floors.append(place)
         for _, box in items:
             if box:
                 box.end = number

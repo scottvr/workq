@@ -36,6 +36,8 @@ The worker, which is not built yet, polls GitHub, picks an eligible task at rand
 
 **Tasks that need others.** Every eligible task can be worked on by itself, in any order. One that depends on others lists them on a line that starts with `Needs:`, by the name in parentheses at the start of their text or by ID. It is waiting, a state of its own beside those above, and becomes eligible when all of them are finished on the target branch, whoever did them. The rules are in [docs/CLAIMS.md](docs/CLAIMS.md#tasks-that-need-other-tasks).
 
+**Tasks that need a newer workq.** A line that starts with `Workq:`, such as `Workq: 0.5.0 or later`, keeps older copies from claiming a task. Versions from before this line existed ignore it, so a claim by an older or unknown version gives a warning, also at the merge, and is not refused. The rules are in [docs/CLAIMS.md](docs/CLAIMS.md#tasks-that-need-a-newer-workq).
+
 **One command per job.** When a person has to take several steps to start or finish something in workq, those steps belong in a single command where possible. It checks what it needs before changing anything, and running it again after a failure finishes the job without repeating work.
 
 **A bare command shows the state.** A command that has actions, such as `workq prices` or `workq sprint`, shows how things stand when it is run without one. Only its actions change anything.

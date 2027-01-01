@@ -27,7 +27,8 @@ def register(subparsers):
                     "task whose ID, name in parentheses, or the start of its text matches it, as "
                     "long as only one does. If you already hold a task, renew that claim if its "
                     "deadline allows and print it, instead of taking another; a named claim for a "
-                    "different task is refused without changing anything. If the task cannot be "
+                    "different task is refused without changing anything. A task that asks for a "
+                    "newer workq is passed over, or refused if you named it. If the task cannot be "
                     f"claimed or nothing is eligible, say why and exit with status "
                     f"{NOTHING_ELIGIBLE}. With --wait, keep looking first. If the default branch "
                     f"has {standing.PATH}, print these standing orders on standard error after "
@@ -121,7 +122,10 @@ class _Look:
             on_refused=refusals.append, worker_version=self.worker_version, queue=self.queue)
         self.unsure = self.claim is not None
         # Without a survey, the worker holds a task, and will until it does something about it.
-        self.settled = self.claim is not None or found is None
+        # A named task that needs a newer workq needs it at the next look too.
+        named = choosing.named(found, args.task) if found and args.task else []
+        self.settled = (self.claim is not None or found is None
+                        or len(named) == 1 and named[0].line in found.too_old)
         problems = [f"for the maintainer: {problem}" for problem in found.problems] if found else []
         return refusals + problems + ([] if self.claim or refusals else _nothing(found))
 

@@ -120,6 +120,26 @@ A name means the task in `TASKS.md` that has it, finished or not. If none does, 
 
 Needs matter only when a task is claimed. Whoever holds a task keeps it, and may renew and submit it, whatever happens to the tasks it needed.
 
+## Tasks that need a newer workq
+
+A task can ask for a minimum version of workq, when it needs a command or a rule that older ones lack:
+
+```markdown
+- [ ] Describe the new command in the guide.
+  Workq: 0.5.0 or later
+```
+
+Without this line, every version may take the task. **Versions of workq from before this line existed do not know it and ignore it**, so it holds only for copies that are new enough to read it. What they claim anyway is shown by the warnings below.
+
+- **`Workq:`** starts a line of its own in the task, after any indentation, with a capital W. After it come a version and `or later`, and nothing else but a comment. Like `Needs:`, it does not count behind the box itself or behind a bullet, or in code or a comment. One in a step counts for the whole task. Of several such lines, the highest version counts.
+- **Versions are compared as numbers**, part by part: 0.10.0 is later than 0.9.0, and 0.5 is the same as 0.5.0. What follows `+` in the output of `workq --version` does not count, so a clone counts as the version it says even if it has newer commits.
+- **An older copy** passes over the task when it picks at random. If the task was named, `workq claim` and `workq start` refuse it, and say which version it needs and how to update.
+- **Whoever holds a task keeps it**, and may renew and submit it with any version.
+- **A line that cannot be read** stops claims of its task until it is fixed, and of no other task. `workq publish` and `workq propose` refuse such a line, and one on the line of a box, where it would be ignored.
+- The line is part of the task's `text`, so changing it changes the task.
+
+`workq status` and `workq show` name the minimum. They, `workq review` and `workq merge` warn if the claim's `worker_version` is older, missing, or left by another attempt. That is only a warning: the result can still be merged.
+
 ## Holds
 
 A maintainer can reserve an unclaimed task for a worker without claiming it. `workq hold TASK
@@ -184,16 +204,17 @@ A worker holds one task at a time. Before choosing, look for a record that is `c
 
 When `workq claim` picks at random, it skips a task if this worker ID paused it or was rejected on an earlier attempt at it, and lists that as the reason instead. Another worker can still take it, and this worker can still get it by naming it with `workq claim TASK`, as when the maintainer has changed something and wants it tried again. An earlier attempt that only expired does not count. This is read from the history of the claim record; it stores nothing new.
 
-`workq claim --wait MINUTES`, with or without `TASK`, applies the same rules again every 10 minutes, or as often as `--every MINUTES` says, until it has claimed a task or the time is up. While it waits, it also keeps trying if the remote or GitHub cannot be reached. It stops at once if waiting cannot help: the remote refuses the push, a record cannot be read, or the worker holds a different task than `TASK`. After Ctrl-C it prints the record if it had just claimed a task, and the worker then holds that task.
+`workq claim --wait MINUTES`, with or without `TASK`, applies the same rules again every 10 minutes, or as often as `--every MINUTES` says, until it has claimed a task or the time is up. While it waits, it also keeps trying if the remote or GitHub cannot be reached. It stops at once if waiting cannot help: the remote refuses the push, a record cannot be read, the worker holds a different task than `TASK`, or `TASK` needs a newer workq. After Ctrl-C it prints the record if it had just claimed a task, and the worker then holds that task.
 
 Every eligible task can be worked on by itself, in any order. A task that depends on another says so, as described under [Tasks that need other tasks](#tasks-that-need-other-tasks), and is not eligible until that one is finished. A box is any list item GitHub would show with a checkbox. The boxes to choose from are those of tasks, never [steps](#tasks-and-steps). Ignore boxes inside code, HTML comments and block quotes.
 
 1. A checked box is finished.
 2. Find the box's record by its ID comment. If the box has no ID comment, find the record whose `heading` and `text` match exactly.
-3. No record, or `released`: eligible, unless step 6 says otherwise. Reuse the ID if there is one.
+3. No record, or `released`: eligible, unless step 6 or 7 says otherwise. Reuse the ID if there is one.
 4. `submitted`, `paused`, or `claimed` with time left: not eligible.
-5. `claimed` and expired: look for a pull request from any `workq/<task>/` branch. An open one reserves the task. Otherwise it is eligible as a new attempt under the same ID, unless step 6 says otherwise.
+5. `claimed` and expired: look for a pull request from any `workq/<task>/` branch. An open one reserves the task. Otherwise it is eligible as a new attempt under the same ID, unless step 6 or 7 says otherwise.
 6. Look for `Needs:` lines in the task. Look up each name or ID on them, in `TASKS.md` and then in `COMPLETED.md`, both from the same commit of the target branch. If any of those tasks is not finished, this one is waiting: not eligible.
+7. Look for a [`Workq:` line](#tasks-that-need-a-newer-workq) in the task. If it asks for a later version than your `workq --version`, the task is not eligible for you.
 
 Some situations need the maintainer. Report them and do not guess:
 
@@ -205,6 +226,7 @@ Some situations need the maintainer. Report them and do not guess:
 - **A box nested in a step.** The task is not eligible.
 - **Text in a task that looks like a box but is indented too far to be one.** The task is not eligible, because a step may be missing. This does not apply to fenced code blocks, so put examples in those.
 - **A task that needs something unclear.** It needs a name or ID that no task has, or that several boxes in `TASKS.md` share, checked or not, or its `Needs:` line is not a list of names and IDs. The task is not eligible. The boxes that share the name are not affected.
+- **A `Workq:` line that cannot be read.** The task is not eligible, for any version.
 - **Tasks that need each other in a circle**, or a task that needs itself. None of those in the circle is eligible.
 - **A record that cannot be read.** Claim nothing until it is fixed.
 - **A record that has lost its box.** It is `claimed`, `submitted` or `paused`, no box on its own target or the current one carries its ID or matches its locator, it is not a step's own record as above, its pull request has not been merged, and its ID is not in [`COMPLETED.md`](#finished-tasks) on the current target (or on the default branch, if the target is `null`). Someone probably edited the task. Until that is settled, claim only boxes that have an ID or an existing matching record.

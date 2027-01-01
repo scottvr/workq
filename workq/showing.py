@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from workq import versioning
+from workq import floors, versioning
 from workq.choosing import describe_lost
 from workq.claims import TIME_FORMAT, Claim, ClaimsError, NotAvailable
 from workq.github import GitHubError, Result
@@ -108,6 +108,12 @@ class Details:
     attempts: list[Attempt] = field(default_factory=list)
     unreadable: int = 0  # versions of its record that could not be read
     github_error: str | None = None
+    version_warning: str | None = None  # if the latest attempt's workq is older than asked for
+
+    @property
+    def minimum(self):
+        """The oldest version of workq that may take the task, or None if any may or no box says."""
+        return floors.minimum(self.box.task) if self.box else None
 
     def to_data(self):
         done = self.finished
@@ -115,6 +121,7 @@ class Details:
                 "heading": self.heading, "text": self.text, "box": _box_data(self.box),
                 "steps": [{"text": step.text, "checked": step.checked}
                           for step in (self.box.task.steps if self.box else ())],
+                "minimum_version": self.minimum, "version_warning": self.version_warning,
                 "pr": done and done.pr, "worker": done and done.worker,
                 "merged_at": done and _time(done.merged_at),
                 "attempts": [attempt.to_data() for attempt in self.attempts],
@@ -160,6 +167,7 @@ def show_task(queue, pulls, task_id, *, reverse=False):
     details = Details(task_id, FINISHED, look.heading(task_id, box),
                       source.text if source else "", box, attempts=attempts,
                       unreadable=unreadable, github_error=look.github_error)
+    details.version_warning = floors.warning(details.minimum, claim)
     if box.task.checked if box else look.merged(task_id):
         details.finished = look.finished(task_id, box)
         return details
@@ -169,6 +177,7 @@ def show_task(queue, pulls, task_id, *, reverse=False):
     for entry in status.tasks + status.elsewhere:
         if task_id in (entry.task.id, entry.claim and entry.claim.task):
             details.state, details.reason = entry.state, entry.reason
+            details.version_warning = entry.version_warning
             return details
     if box:
         details.state = NOT_OFFERED

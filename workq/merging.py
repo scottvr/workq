@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from workq import reviewing
+from workq import floors, reviewing
 from workq import tasks as tasklib
 from workq.claims import ClaimsError
 from workq.github import GitHubError
@@ -85,6 +85,10 @@ def merge(queue, pulls, number, commit, *, test_command=None, merge_commit=False
         problem = _tasks_problem(base_tasks, head_tasks, claim)
         if problem:
             raise CannotMerge(problem)
+        own, _, _ = _own(list(tasklib._read(base_tasks)), claim, "target")
+        warning = floors.warning(floors.minimum(own), claim)
+        if warning:
+            note(f"warning: {warning}")
 
         code, _, err = reviewing._git(directory, "checkout", "--quiet", "--detach",
                                       "review-target")

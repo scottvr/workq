@@ -97,13 +97,13 @@ def _after_a_step(task, offset):
 
 
 def _content(body):
-    """What a label's part says, without comments, list markers, or `Needs:` lines.
+    """What a label's part says, without comments, list markers, or `Needs:` and `Workq:` lines.
 
-    A `Needs:` line is for workq to read, so it ends the part. Only steps below it still count.
+    Those lines are for workq to read, so one ends the part. Only steps below it still count.
     """
     lines = _without_comments(body).split("\n")
     for number, line in enumerate(lines):
-        if number and tasklib._NEEDS.match(line):
+        if number and (tasklib._NEEDS.match(line) or tasklib._FLOOR.match(line)):
             steps = [step for step in lines[number + 1:] if _BOX_MARK.match(step)]
             lines = lines[:number] + steps
             break

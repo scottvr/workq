@@ -9,6 +9,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from workq import floors
 from workq.claims import ClaimsError, Queue
 from workq.github import CheckResult, GitHubError, PullRequests
 from workq.tasks import matching, parse_tasks
@@ -177,6 +178,8 @@ def review(repo, pull, *, diff=False, test_command=None):
             result.files = git["files"]
         if git["tasks_warning"]:
             result.warnings.append("changes boxes in TASKS.md other than its own")
+        if git["version_warning"]:
+            result.warnings.append(git["version_warning"])
         files_for_warnings = result.files or []
         _file_warnings(files_for_warnings, result.warnings)
     elif diff or test_command is not None:
@@ -243,7 +246,7 @@ def _file_warnings(files, warnings):
 def _inspect_git(repo, result, claim, want_diff, test_command, fork=False):
     """Fetch and merge the PR in a temporary checkout, and return what was found."""
     info = {"merge": Merge(), "target_moved": None, "diff": None, "test": None,
-            "tasks_warning": False, "files": None, "errors": []}
+            "tasks_warning": False, "version_warning": None, "files": None, "errors": []}
     code, remote, err = _git(repo, "remote", "get-url", "origin")
     if code != 0:
         info["errors"].append(f"merge: no origin remote: {_clean(err)}")
@@ -266,7 +269,9 @@ def _inspect_git(repo, result, claim, want_diff, test_command, fork=False):
             info["files"] = _lines(names)
 
         info["target_moved"] = _target_moved(directory, result.checks)
-        info["tasks_warning"] = _tasks_warning(directory, claim)
+        base = _tasks_at(directory, _base_ref(directory))
+        info["tasks_warning"] = _tasks_warning(directory, claim, base)
+        info["version_warning"] = _version_warning(claim, base)
 
         if want_diff:
             code, out, err = _git(directory, "diff", "review-target...review-head")
@@ -362,10 +367,21 @@ def _earliest_check_start(checks):
     return min(times) if times else None
 
 
-def _tasks_warning(directory, claim):
+def _base_ref(directory):
+    """Return the commit that the pull request started from, or else its target."""
     code, out, _ = _git(directory, "merge-base", "review-target", "review-head")
-    base_ref = out.strip() if code == 0 and out.strip() else "review-target"
-    base = _tasks_at(directory, base_ref)
+    return out.strip() if code == 0 and out.strip() else "review-target"
+
+
+def _version_warning(claim, base):
+    """Say if the claim's workq is older than its task asks for. Only TASKS.md has the line."""
+    if claim is None:
+        return None
+    own = matching(base, claim.task, list(claim.heading), claim.text)
+    return floors.warning(floors.minimum(own[0]), claim) if own else None
+
+
+def _tasks_warning(directory, claim, base):
     head = _tasks_at(directory, "review-head")
     if claim is not None:
         base = _without_own(base, claim)

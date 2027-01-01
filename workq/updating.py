@@ -189,9 +189,14 @@ def _remember(key, now):
 
 
 def _message(url=None, installer=None):
+    return f"workq: this copy is behind its remote; update with `{_update_command(url, installer)}`"
+
+
+def _update_command(url=None, installer=None):
+    """Return the command that updates a copy installed from `url`, or without one, a clone."""
     if url is None:
-        return "workq: this copy is behind its remote; update with `git pull`"
+        return "git pull"
     source = url if url.startswith("git+") else f"git+{url}"
     # `pip install -U` keeps the installed copy if the version number is still the same.
     command = "pip install --force-reinstall" if installer == "pip" else "uv tool install --reinstall"
-    return f"workq: this copy is behind its remote; update with `{command} {source}`"
+    return f"{command} {source}"

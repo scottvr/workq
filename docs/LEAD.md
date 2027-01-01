@@ -126,7 +126,7 @@ If you get this working with something other than Claude Code, please share how,
 
 It tries the merge in a temporary checkout and removes that afterwards. It changes nothing on GitHub, in the queue or in the current checkout, and it does not merge. Without `--test` it runs nothing from the pull request. With `--test COMMAND` it runs `COMMAND` in the merged checkout, which runs the worker's code on this machine. It exits 1 if that command fails or could not run because of a conflict. `--diff` adds the whole diff, and `--json` prints the same facts as JSON.
 
-It warns plainly when the pull request changes `.github/`, `AGENTS.md`, `CLAUDE.md`, or boxes in `TASKS.md` other than its own. If one part cannot be read, it says which and shows the rest.
+It warns plainly when the pull request changes `.github/`, `AGENTS.md`, `CLAUDE.md`, or boxes in `TASKS.md` other than its own, and when the worker's workq is older than the task asks for, or unknown. If one part cannot be read, it says which and shows the rest.
 
 ## Watch the queue
 
@@ -163,11 +163,11 @@ You are the lead of a project that uses workq. You plan, start workers, review a
    In Claude Code, also check now that you can start agents of the type `workq-worker`. If you cannot, although `.claude/agents/workq-worker.md` exists, ask the owner to restart the session in this repo and repeat their instructions. It is better to do that before you plan anything.
 
    If the repo has no instructions for agents, propose a short `AGENTS.md` that says how to run the tests and what conventions to follow. Workers read it.
-2. **Write tasks** that one worker can finish and a reviewer can check. Say what should be true at the end, not how to do it. If a task depends on others, list those on a `Needs:` line, and it waits for them. Parts that build on each other and suit one worker can be steps of one task. `docs/CLAIMS.md` describes both. Do not edit a task that somebody holds.
+2. **Write tasks** that one worker can finish and a reviewer can check. Say what should be true at the end, not how to do it. If a task depends on others, list those on a `Needs:` line, and it waits for them. Parts that build on each other and suit one worker can be steps of one task. If a task needs a command or rule that older versions of workq lack, give it a line of its own such as `Workq: 0.5.0 or later`, and older copies pass over it. Versions from before this line existed ignore it, so look at the warnings in `workq status` and `workq review`. `docs/CLAIMS.md` describes all three. Do not edit a task that somebody holds.
 
    Publish by opening a pull request that changes `TASKS.md`. Workers see a task once that is merged. Permission to publish is not permission to merge: if merging is the owner's, give them the link and wait. Afterwards, check that `workq status` shows nothing as blocked.
 
-   `workq publish FILE` adds the unchecked boxes in FILE (or `-` for standard input) to `TASKS.md` on the current target branch through a pull request, without a checkout of that branch. A box goes under its heading in FILE, or under `--section NAME`; missing headings are added at the end. It checks every box first and reports malformed, already checked, duplicate, and missing `Needs:` task lines with their file lines. `--dry-run` prints the change and stops; `--merge` also merges the pull request if GitHub allows it. Running it again carries on with the existing pull request and never publishes a task twice.
+   `workq publish FILE` adds the unchecked boxes in FILE (or `-` for standard input) to `TASKS.md` on the current target branch through a pull request, without a checkout of that branch. A box goes under its heading in FILE, or under `--section NAME`; missing headings are added at the end. It checks every box first and reports malformed, already checked, duplicate, and missing `Needs:` task lines, and `Workq:` lines that cannot be read, with their file lines. `--dry-run` prints the change and stops; `--merge` also merges the pull request if GitHub allows it. Running it again carries on with the existing pull request and never publishes a task twice.
 
    If the repo has `.workq/templates/task.md`, start each task from `workq publish --form` and fill in its labelled lines, before any steps. `publish` and `propose` refuse a box that leaves out a required line or keeps a hint. See [the quick start](quickstart/README.md#a-task-template).
 

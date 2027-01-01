@@ -156,8 +156,40 @@ MUTATIONS = (
              "deadline=deadline, take_expired=False, now=now,",
              ("tests.test_choosing.ClaimCommandTest.test_an_expired_claim_is_retaken_under_the_same_id",),
              "the caller may take an expired claim after checking for an open PR"),
+    # Minimum versions.
+    Mutation("workq/floors.py", '_numbers(release) >= _numbers(floor)',
+             'release >= floor',
+             ("tests.test_floors.ComparingTest."
+              "test_versions_are_compared_as_numbers",),
+             'versions are compared as numbers, not as text'),
+    Mutation("workq/versioning.py", 'or claim.version_attempt != claim.attempt):',
+             'or False):',
+             ("tests.test_floors.ComparingTest."
+              "test_only_a_version_of_this_attempt_counts",),
+             'a version that another attempt reported does not count'),
+    Mutation("workq/choosing.py", '        _apply_floors(found, worker_version)\n',
+             '',
+             ("tests.test_floors.ClaimingTest."
+              "test_an_older_copy_passes_over_it_and_a_newer_one_takes_it",),
+             'an older copy may not claim a task that asks for a newer one'),
+    Mutation("workq/choosing.py", '[unmet.get(task.line), *unread]',
+             '[unmet.get(task.line)]',
+             ("tests.test_floors.ClaimingTest."
+              "test_an_unreadable_line_stops_claims_of_that_task_only",),
+             'a line that cannot be read stops claims of its task'),
+    Mutation("workq/merging.py", '            note(f"warning: {warning}")',
+             '            raise CannotMerge(warning)',
+             ("tests.test_floors.MergeTest."
+              "test_an_older_worker_gives_a_warning_and_the_merge_goes_through",),
+             'an older worker gives a warning and does not stop a merge'),
+    Mutation("workq/publishing.py", 'in floors.unreadable(task) + floors.misplaced(task)]',
+             'in ()]',
+             ("tests.test_floors.PublishTest."
+              "test_lines_that_do_not_work_are_named_and_a_good_one_is_published",),
+             'a line that would not work is not published'),
     # Publishing rules.
-    Mutation("workq/templates.py", "if number and tasklib._NEEDS.match(line):", "if False:",
+    Mutation("workq/templates.py", "if number and (tasklib._NEEDS.match(line) or tasklib._FLOOR.match(line)):",
+             "if False:",
              ("tests.test_templates.TemplatePublishTest."
               "test_a_needs_line_is_not_what_follows_a_label",),
              "a Needs line does not fill in the label above it"),
