@@ -1,4 +1,5 @@
 """`workq start`: claim a task, or resume the one held, and give it a checkout."""
+import os
 import sys
 
 from workq import starting
@@ -45,10 +46,19 @@ def run(args):
         except KeyboardInterrupt:
             _note(f"stopped: {stays}")
             return claim.INTERRUPTED
-        say(folder, flush=True)
+        _print_folder(folder)
         return 0
 
     return claim.take(args, show, check_out)
+
+
+def _print_folder(folder):
+    """Print the folder as it is, for a script to use, unlike what is written for a person."""
+    try:
+        print(folder, flush=True)
+    except UnicodeEncodeError:  # the output's encoding cannot say it, so give the system's bytes
+        sys.stdout.buffer.write(os.fsencode(folder) + b"\n")
+        sys.stdout.buffer.flush()
 
 
 def _note(message):

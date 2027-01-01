@@ -12,9 +12,9 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Commands
 
-- [ ] (raw-folder) Print the folder of `workq start` exactly as it is.
+- [x] (raw-folder) Print the folder of `workq start` exactly as it is.
   Why: since 0.5.5, control and invisible characters are written out in what it prints. The folder on standard output is there for scripts, which then cannot find a folder that has such a character in its name.
-  Done when: `cd "$(workq start --worker ID)"` works for such a folder, which a test shows, and the messages on standard error are still written out safely.
+  Done when: `cd "$(workq start --worker ID)"` works for such a folder, which a test shows, and the messages on standard error are still written out safely. <!-- workq:wq-9ad3a094 -->
 
 
 ## Project

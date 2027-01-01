@@ -1,4 +1,6 @@
 """`workq start`: claim or resume a task, and give it a checkout under `.workers/`."""
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -11,6 +13,7 @@ from unittest import mock
 from tests import test_choosing
 from tests.repos import clone as make_clone
 from tests.repos import git
+from workq import cli
 from workq import choosing
 
 
@@ -44,6 +47,28 @@ class StartTest(test_choosing.ChoosingTest):
 
     def claims(self):
         return list(self.queue.load().claims.values())
+
+    def test_the_folder_is_printed_exactly_as_it_is(self):
+        # A zero width space and a no-break space, which messages write out.
+        self.repo = self.repo.rename(self.root / "a\u200bclone\u00a0here")
+        code, out, err = self.start()
+        self.assertEqual(code, 0, err)
+        folder = out.removesuffix("\n")
+        self.assertIn("a\u200bclone\u00a0here", folder)
+        self.assertTrue(os.path.isdir(folder), folder)
+        # An output that cannot encode the name gets the bytes that the system knows it by.
+        raw = io.BytesIO()
+        with (contextlib.chdir(self.repo), contextlib.redirect_stderr(io.StringIO()),
+              contextlib.redirect_stdout(io.TextIOWrapper(raw, encoding="ascii")) as output):
+            self.assertEqual(cli.main(["start", "--worker", "alice"]), 0)
+            output.flush()
+        self.assertEqual(raw.getvalue(), os.fsencode(folder) + b"\n")
+        # What is written for a person still has such characters written out.
+        (Path(folder) / ".git").unlink()
+        code, out, err = self.start()
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("a\\u200bclone", err)
+        self.assertNotIn("\u200b", err)
 
     def assert_at(self, folder, path):
         self.assertTrue(os.path.samefile(folder, path), f"{folder} is not {path}")
