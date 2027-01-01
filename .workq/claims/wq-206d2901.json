@@ -1,0 +1,19 @@
+{
+  "task": "wq-206d2901",
+  "state": "claimed",
+  "heading": [
+    "Taking over"
+  ],
+  "text": "(takeover-pin) Let a task say until when nobody else is to take it over. Needs: offer-idle Why: some work is best finished by whoever began it, but no such wish should hold up a project for ever. Done when: a line such as `Takeover: not before 2027-01-20` in a task keeps it from being offered until the start of that day, in UTC. A date is required, so that every pin ends. A line that cannot be read is reported by `workq publish` and `workq status`, and keeps the task from being offered until it is repaired. A lead can still hand the task over. `docs/CLAIMS.md` describes the line.",
+  "base": "52699a4e77ffa903d109445cccd5d85f06d2bb8d",
+  "worker": "jmasseo-1",
+  "attempt": "at-484e0ce8",
+  "branch": "workq/wq-206d2901/at-484e0ce8",
+  "expires_at": "2027-01-01T18:24:55Z",
+  "deadline": "2027-01-01T21:24:55Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.5.7",
+  "worker_version": "0.5.5+ebc45f9",
+  "version_attempt": "at-484e0ce8"
+}
