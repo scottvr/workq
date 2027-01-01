@@ -33,13 +33,13 @@ def run(args):
 
     def show(record):
         print(escaped(record.to_json()), end="", file=sys.stderr, flush=True)
-        continued = handing_over.describe(record)
-        if continued:
-            say(continued, file=sys.stderr, flush=True)
 
     def check_out(queue, record):
         stays = f"the claim on {record.task} stays; run the same command again to carry on"
         try:
+            continued = handing_over.describe(queue, record)
+            if continued:
+                say(continued, file=sys.stderr, flush=True)
             claim.show_orders(queue)
             folder = starting.make_checkout(queue, root, record, note=_note)
         except (ClaimsError, OSError) as error:

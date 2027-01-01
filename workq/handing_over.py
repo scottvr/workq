@@ -82,15 +82,19 @@ def _comment(task, reason, worker):
             f"this pull request{held}. It stays open until the next one is open.")
 
 
-def describe(claim):
+def describe(queue, claim):
     """Say what an attempt that continues another one has to know, or return None."""
     handover = claim.continues
     if handover is None:
         return None
+    if queue.earlier_ref(claim) is None:
+        work = ("Its work can no longer be fetched, so your branch does not have it. Start from "
+                "the task.")
+    else:
+        work = ("`workq start` merges its work into yours. Steps that are already checked were "
+                "checked by somebody else: check each before you rely on it.")
     text = (f"This task continues PR #{handover.pr}, by {handover.worker} ({handover.attempt}), "
-            f"which {handover.by} handed over: {handover.reason}\n"
-            "`workq start` merges its branch into yours. Steps that are already checked were "
-            "checked by somebody else: check each before you rely on it.")
+            f"which {handover.by} handed over: {handover.reason}\n{work}")
     if handover.changes:
         text += f"\nThe request for changes that is still open:\n\n{handover.changes}"
     return text

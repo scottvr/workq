@@ -91,17 +91,19 @@ def _merge_earlier(queue, folder, claim, note):
     if (head.returncode or os.fsdecode(head.stdout).strip() != claim.base
             or status.returncode or status.stdout.strip()):
         return
-    branch = f"workq/{claim.task}/{handover.attempt}"
-    if not queue.has_branch(branch):
-        raise CannotStart(f"{branch}, the work of PR {handover.pr} to continue, is not on the "
-                          "remote")
-    commit = queue.fetch_branch(branch, fresh=True)
+    ref = queue.earlier_ref(claim)
+    if ref is None:
+        note(f"the work of PR {handover.pr} cannot be fetched: its branch was deleted, and "
+             "the remote has no other copy. The checkout is at the base, without it")
+        return
+    branch = ref.removeprefix("refs/heads/")
+    commit = queue.fetch_ref(ref)
     merged = _run(folder, "merge", "--ff", "--no-edit", "-m",
                   f"Continue PR #{handover.pr} ({handover.attempt})", commit)
     if not merged.returncode:
         return
-    unmerged = _run(folder, "diff", "--name-only", "--diff-filter=U")
-    paths = os.fsdecode(unmerged.stdout).split()
+    unmerged = _run(folder, "diff", "--name-only", "--diff-filter=U", "-z")
+    paths = [path for path in os.fsdecode(unmerged.stdout).split("\0") if path]
     if not paths:
         raise CannotStart(f"cannot merge {branch} into {folder}: {_error(merged)}")
     note(f"merging {branch} conflicts in {', '.join(paths)}: the merge is left for you. Resolve "

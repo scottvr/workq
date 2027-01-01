@@ -651,6 +651,19 @@ class Queue:
         """Whether the remote has `branch` now."""
         return bool(self._git("ls-remote", self.remote, f"refs/heads/{branch}"))
 
+    def earlier_ref(self, claim):
+        """Return the ref of the remote that still has the work that `claim` continues, or None.
+
+        That is the attempt's branch or, if it was deleted, where GitHub keeps the commits of its
+        pull request.
+        """
+        handover = claim.continues
+        for ref in (f"refs/heads/workq/{claim.task}/{handover.attempt}",
+                    f"refs/pull/{handover.pr}/head"):
+            if self._git("ls-remote", self.remote, ref):
+                return ref
+        return None
+
     def changed_at(self, snapshot, task):
         """Return when the record of `task` last changed, by the clock of whoever changed it."""
         return self._commit_time(snapshot.tip, "--", _path(task))
@@ -883,6 +896,21 @@ class Queue:
         return self._publish(snapshot, claim, f"Hand over {claim.task} ({claim.attempt})",
                              extra)
 
+    def withdraw_handover(self, task, attempt, pr, reason, *, pause=False):
+        """Turn down work that was handed over and that nobody has claimed since.
+
+        Raises NotOwner if somebody has, so after LostRace it can be called again.
+        """
+        snapshot = self.load()
+        claim = snapshot.claims.get(task)
+        if claim is None or not claim.handed_over or (claim.attempt, claim.continues.pr) != (
+                attempt, pr):
+            raise NotOwner(f"{task} is no longer handed over from PR {pr}; its record was not "
+                           "changed")
+        claim = stopped_record(replace(claim, continues=None),
+                               "paused" if pause else "released", reason)
+        return self._publish(snapshot, claim, f"Reject PR {pr} of {claim.task} ({claim.attempt})")
+
     def reject(self, task, attempt, pr, reason, *, pause=False):
         """Release or pause a task whose submitted result, `pr`, the maintainer turned down.
 
@@ -1022,15 +1050,20 @@ class Queue:
         seconds = self._git("log", "-1", "--no-show-signature", "--format=%ct", *args)
         return datetime.fromtimestamp(int(seconds), timezone.utc)
 
-    def _fetch(self, branch, kept):
+    def fetch_ref(self, ref):
+        """Fetch the full ref `ref` and return its commit."""
+        return self._fetch(None, _TARGET_REF, ref=ref)
+
+    def _fetch(self, branch, kept, *, ref=None):
         """Fetch `branch` and return its latest commit, whatever other commands do in the clone.
 
         The commit goes to a ref that only this call uses, so nobody else can lock or move it. An
         empty refmap keeps Git from updating the remote-tracking branch, which others may lock.
         """
         own = f"refs/workq/fetch/{uuid.uuid4().hex}"
+        ref = ref or f"refs/heads/{branch}"
         result = self._run("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=",
-                           self.remote, f"+refs/heads/{branch}:{own}")
+                           self.remote, f"+{ref}:{own}")
         if result.returncode != 0:
             self._update_refs([("delete", own)])
             raise GitError(f"git fetch failed: {_text(result.stderr)}")
@@ -1039,7 +1072,7 @@ class Queue:
         commit = found.get(own)
         if commit is None:
             self._update_refs([("delete", own)])
-            raise GitError(f"git fetch failed: {self.remote} did not fetch refs/heads/{branch}")
+            raise GitError(f"git fetch failed: {self.remote} did not fetch {ref}")
         if found.get(kept) != commit:
             self._update_refs([("update", kept, commit)])
         self._update_refs([("delete", own)])

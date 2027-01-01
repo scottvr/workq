@@ -51,7 +51,7 @@ def run(args):
     if args.json:
         print(to_json(found.to_data()))
     elif args.task:
-        _show_task(found)
+        _show_task(queue, found)
         _show_orders(queue)
     elif args.table:
         _show_table(found)
@@ -83,13 +83,13 @@ def _show_table(listing):
                  for task in listing.tasks], cut=("TASK",))
 
 
-def _show_task(task):
+def _show_task(queue, task):
     say(f"{task.id}: {task.state}")
     if task.reason:
         say(f"  {task.reason}")
     latest = max((attempt for attempt in task.attempts if attempt.claim),
                  key=lambda attempt: attempt.claimed_at, default=None)
-    continued = handing_over.describe(latest.claim) if latest else None
+    continued = handing_over.describe(queue, latest.claim) if latest else None
     if continued:
         say("\n" + continued)
     if task.finished:

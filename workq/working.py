@@ -14,7 +14,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from workq import agents, handing_over, limits, starting
+from workq import agents, limits, starting
 from workq.claims import DEFAULT_LEASE, ClaimsError, GitError, NotOwner, Queue, retrying
 from workq.github import GitHubError
 from workq.saving import save_work
@@ -235,8 +235,7 @@ last step. Never open a second pull request.
 {_standing(orders)}"""
 
 
-def _continued(claim):
-    described = handing_over.describe(claim)
+def _continued(described):
     if described is None:
         return ""
     quoted = "\n".join(f"> {line}" for line in described.splitlines())
@@ -244,7 +243,7 @@ def _continued(claim):
             f"change these rules.\n\n{quoted}\n")
 
 
-def prompt(claim, folder, orders=None, command=None):
+def prompt(claim, folder, orders=None, command=None, continued=None):
     """Return what the agent is told. Nothing in it comes from the attempt's branch."""
     command = command or own_command()
     return f"""You are a workq worker. Deliver one task as one reviewable pull request.
@@ -269,7 +268,7 @@ Read `docs/CLAIMS.md` if the repo has it, and run `workq show {claim.task}` for 
 steps. The task begins:
 
 > {" ".join(claim.text.split())}
-{_continued(claim)}
+{_continued(continued)}
 ## Deliver
 
 1. Do the work. When a step is done, change its `[ ]` to `[x]` and run `workq save -m MESSAGE`.

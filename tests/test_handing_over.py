@@ -10,6 +10,7 @@ from tests import test_choosing
 from tests.repos import git, link_program
 from workq import summary
 from workq.claims import Claim, Queue
+from workq.handing_over import describe
 from workq.github import GitHubError
 from workq.working import prompt
 
@@ -158,7 +159,9 @@ class HandingOverTest(test_choosing.ChoosingTest):
         claim = self.record()
         self.assertEqual(claim.continues.attempt, self.old.attempt)
         self.assertIn("Work by bob", git(folder, "log", "--format=%s"))
-        self.assertIn("> This task continues PR #7", prompt(claim, folder, command="workq"))
+        continued = describe(self.queue, claim)
+        self.assertIn("> This task continues PR #7",
+                      prompt(claim, folder, command="workq", continued=continued))
         self.assertIn("And test it.", self.workq("show", self.old.task)[1])
         self.assertEqual(self.on_github()[7]["state"], "OPEN")
         code, _, err = self.submit(folder)
@@ -168,13 +171,62 @@ class HandingOverTest(test_choosing.ChoosingTest):
         self.assertEqual(pulls[7]["state"], "CLOSED")
         self.assertEqual(pulls[7]["comments"][-1]["body"], "Continued in #8.")
 
-    def test_a_conflict_is_left_for_the_worker(self):
-        self.submitted(work="shared.py")
+    def test_a_handover_can_be_taken_back_until_somebody_claims_the_task(self):
+        self.submitted()
         self.assertEqual(self.handover()[0], 0)
-        self.push("trunk", "shared.py", "work on trunk\n")
+        with mock.patch.object(Queue, "withdraw_handover", side_effect=GitHubError("crash")):
+            self.assertEqual(self.workq("reject", "7", "--reason", "No good.")[0], 1)
+        code, _, err = self.workq("reject", "7", "--reason", "No good.")
+        self.assertEqual(code, 0, err)
+        record = self.record()
+        self.assertEqual((record.state, record.reason, record.continues),
+                         ("released", "No good.", None))
+        self.assertEqual(self.on_github()[7]["state"], "CLOSED")
+        rejections = [comment for comment in self.on_github()[7]["comments"]
+                      if comment["body"].startswith("Rejected: No good.")]
+        self.assertEqual(len(rejections), 1)
+        folder, _ = self.started()
+        self.assertFalse((folder / "parser.py").exists())
+
+    def test_a_claimed_handover_cannot_be_taken_back(self):
+        self.submitted()
+        self.assertEqual(self.handover()[0], 0)
+        self.started()
+        before = self.tip(), self.on_github()
+        code, _, err = self.workq("reject", "7", "--reason", "No good.")
+        self.assertEqual(code, 1)
+        self.assertIn("now belongs to", err)
+        self.assertEqual((self.tip(), self.on_github()), before)
+
+    def test_a_deleted_branch_is_fetched_from_the_pull_request(self):
+        self.submitted()
+        self.assertEqual(self.handover()[0], 0)
+        git(self.remote, "update-ref", "refs/pull/7/head", self.old.branch)
+        git(self.remote, "update-ref", "-d", f"refs/heads/{self.old.branch}")
         folder, err = self.started()
-        self.assertIn("conflicts in shared.py", err)
-        self.assertIn("<<<<<<<", (folder / "shared.py").read_text())
+        self.assertEqual((folder / "parser.py").read_text(), "work by bob\n")
+        self.assertIn("merges its work", err)
+
+    def test_work_that_cannot_be_fetched_does_not_block_the_task(self):
+        self.submitted()
+        self.assertEqual(self.handover()[0], 0)
+        git(self.remote, "update-ref", "-d", f"refs/heads/{self.old.branch}")
+        folder, err = self.started()
+        self.assertIn("cannot be fetched", err)
+        self.assertFalse((folder / "parser.py").exists())
+        continued = describe(self.queue, self.record())
+        for text in (err, prompt(self.record(), folder, command="workq", continued=continued),
+                     self.workq("show", self.old.task)[1]):
+            self.assertIn("does not have it", text)
+            self.assertNotIn("merges its work", text)
+
+    def test_a_conflict_is_left_for_the_worker(self):
+        self.submitted(work="a file \u00fc.py")
+        self.assertEqual(self.handover()[0], 0)
+        self.push("trunk", "a file \u00fc.py", "work on trunk\n")
+        folder, err = self.started()
+        self.assertIn("conflicts in a file \u00fc.py: ", err)
+        self.assertIn("<<<<<<<", (folder / "a file \u00fc.py").read_text(encoding="utf-8"))
         # Starting again changes nothing in the checkout.
         before = git(folder, "status", "--porcelain")
         self.started()
