@@ -234,6 +234,22 @@ class RevisingTest(test_submitting.SubmittingTest):
         self.assertEqual(code, 0)
         self.assertIn("already submitted", err)
 
+    def test_an_older_id_does_not_answer_a_newer_request(self):
+        self.start_submitted()
+        self.assertEqual(self.revise("First change.")[0], 0)
+        first = self.record().revise.id
+        self.assertEqual(self.revise("Second change.")[0], 0)  # the worker has only seen the first
+        second = self.record().revise.id
+        self.work("first.py")
+        err = self.assert_refused("Second change.", "--answers", first)
+        self.assertIn(f"'{first}' is not the open change request", err)
+        self.assertIn(f"--answers {second}", err)
+
+        self.assertEqual(self.submit("", "--answers", second)[0], 0)
+        self.assertEqual(self.revise("Third change.")[0], 0)
+        self.assert_refused("Third change.", "--answers", second)  # answered, and now older
+        self.assertFalse(self.record().revise.answered)
+
     def test_answering_a_request_that_was_never_made_is_refused(self):
         claim = self.start()
         self.assert_refused("has no change request 'rv-00000000'", "--answers", "rv-00000000")
@@ -371,6 +387,8 @@ class RevisingTest(test_submitting.SubmittingTest):
         self.assertEqual(code, 0)
         self.assertIn("still pending", err)
         record = self.record()
+        self.assertIn("Second change during push.", err)
+        self.assertIn(f"--answers {record.revise.id}", err)
         self.assertEqual(record.state, "submitted")
         self.assertFalse(record.revise.answered)
         self.assertNotEqual(record.revise.id, first_id)

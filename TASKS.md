@@ -45,7 +45,7 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Why: on PR 172, a submit for an unrelated fix answered a review that the worker had not read. The request vanished from `workq watch`, and the lead had to ask again. Proposed in issue 174.
   Done when:
   - [x] With an open change request on the attempt, `workq submit` prints the request and its ID, changes nothing and exits with an error, unless an option such as `--answers rv-9b94a850` names that request.
-  - [ ] A request that arrives between looking and submitting stays open, and an older ID does not answer a newer request.
+  - [x] A request that arrives between looking and submitting stays open, and an older ID does not answer a newer request.
   - [ ] `docs/BOOTSTRAP.md` and the message itself say what to type. Tests cover each point.
 
 
