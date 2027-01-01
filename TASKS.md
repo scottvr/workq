@@ -96,7 +96,7 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] The operator's `workq/settings.toml` may have a table `[worker]` with `command`, a list such as `["claude", "-p"]`, and the limits `tasks_per_day`, `minutes_per_task`, `hours`, such as `"22:00-07:00"` in local time and also across midnight, and `save_every` in minutes. Each has a default that the help names, except `command`.
   - [x] `[worker]` in a repo's file is an error that says whose file it belongs in, and nothing in it is used.
   - [x] `workq settings` shows the table with its defaults. A wrong value or a key that looks like a secret is an error that turns the worker off, and no other part of the settings.
-  - [ ] Tests cover each point, and the quickstart describes the table.
+  - [x] Tests cover each point, and the quickstart describes the table.
 
 - [ ] (agent-run) Run an agent's command for one attempt, with a time limit.
   Why: a program that hangs, or leaves others running, must not hold a claim or a machine for ever. This is a module with tests, which `workq worker` will use. It has no command of its own.

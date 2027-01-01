@@ -144,7 +144,9 @@ class WorkerSettingsTest(test_choosing.ChoosingTest):
 
     def test_the_help_names_every_default(self):
         out = io.StringIO()
-        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+        # A narrow terminal would break a line within the hours.
+        with (mock.patch.dict(os.environ, {"COLUMNS": "10000"}),
+              contextlib.redirect_stdout(out), self.assertRaises(SystemExit)):
             cli.build_parser().parse_args(["settings", "--help"])
         words = " ".join(out.getvalue().split())
         for key, value in DEFAULTS.items():
