@@ -200,6 +200,14 @@ MUTATIONS = (
              ("tests.test_leads.LeadTest."
               "test_a_lead_is_let_through_whatever_the_case",),
              "logins are compared without regard to case"),
+    Mutation("workq/settings.py", "if len(channel) <= CHANNEL_LIMIT:", "if True:",
+             ("tests.test_settings.SettingsTest."
+              "test_a_name_of_more_than_64_characters_is_an_error_and_is_not_cut",),
+             "a default channel name that is too long is an error"),
+    Mutation("workq/settings.py", 'if chat.sources["channel"] == "default" and', "if",
+             ("tests.test_settings.SettingsTest."
+              "test_a_channel_in_the_settings_overrides_the_name_of_the_repo",),
+             "a channel in the settings overrides the name of the repo"),
     Mutation("workq/publishing.py", "if merged_pull:", "if False:",
              ("tests.test_publishing.PublishTest."
               "test_merge_merges_the_pull_request_or_leaves_it_open_on_refusal",),
