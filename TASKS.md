@@ -69,10 +69,10 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Why: a pending check is refused, so a lead writes a loop around the command, and each loop has its own mistakes.
   Done when: `workq merge PR --commit SHA --wait` waits until every check is done and then goes on as without it, and stops at once if a check fails, the head changes or the branch conflicts. `workq publish FILE --wait` merges its own pull request in the same way. Both say what they wait for, and end after a time that can be set. <!-- workq:wq-a11ed208 -->
 
-- [ ] (sprint-deliver) Finish a closed sprint with one command.
+- [x] (sprint-deliver) Finish a closed sprint with one command.
   Needs: wait-merge
   Why: after `workq sprint close`, a lead merges the pull request by hand, checks that the default branch has what was tested, runs `workq sprint sync` and merges that too. Each step can be forgotten.
-  Done when: `workq sprint deliver` shows what it will merge and into which branch, and without `--yes` does no more. With `--yes` it waits for the checks, merges with a merge commit, checks that the default branch has exactly the tested files, and brings it back into the open sprint. It can be run again after a failure. Only leads can run it. `docs/LEAD.md` describes it.
+  Done when: `workq sprint deliver` shows what it will merge and into which branch, and without `--yes` does no more. With `--yes` it waits for the checks, merges with a merge commit, checks that the default branch has exactly the tested files, and brings it back into the open sprint. It can be run again after a failure. Only leads can run it. `docs/LEAD.md` describes it. <!-- workq:wq-cc4b42f0 -->
 
 - [ ] (release-script) Release workq with one command.
   Needs: sprint-deliver
