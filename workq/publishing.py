@@ -60,7 +60,7 @@ def publish(repo, source, *, section=None, dry_run=False, merge=False):
     text = _read_source(source)
     incoming, local_errors = _incoming(text, section)
     if not incoming and not local_errors:
-        raise PublishError(f"no unchecked boxes in {source}")
+        raise PublishError(f"{source} has no task yet; add an unchecked task box to publish it")
     template = templates.load(queue)
 
     base_commit, target_text = queue.read_branch(target)

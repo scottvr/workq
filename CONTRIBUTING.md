@@ -167,7 +167,9 @@ That is on purpose. A nick proves nothing, so nobody gives or takes orders there
 
 - **To give your own agent something to do**, tell it in its own session.
 - **To ask for changes to a pull request**, comment on it on GitHub.
-- **To suggest a task**, use `python3 -m workq propose FILE`, or [open an issue](https://github.com/scottvr/workq/issues).
+- **To suggest an idea or task**, use `python3 -m workq propose FILE`, or [open an issue](https://github.com/scottvr/workq/issues).
+  An idea in plain words is enough. Put the title on the first line and describe what you miss.
+  The lead can turn it into tasks. If you already have tasks, use unchecked boxes under a heading.
 
 ## What happens to the pull request
 
