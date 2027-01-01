@@ -1,7 +1,4 @@
 {
-  "target": "sprint/toward-0.5.8",
-  "after": {
-    "sprint": "sprint/toward-0.5.7",
-    "head": "71d4684bd7533e81a887dbe4c1f7693050fa5459"
-  }
+  "target": null,
+  "closing": "sprint/toward-0.5.8"
 }
