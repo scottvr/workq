@@ -79,9 +79,9 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Why: only the lead's private scripts know all the steps.
   Not part of this: releases of other projects, which have their own ways.
   Done when:
-  - [ ] `python3 scripts/release.py VERSION` shows where the release stands and the next step, and changes nothing.
-  - [ ] With `--prepare` it makes the pull request with the changelog and the version. With `--publish`, after the sprint is delivered, it tags the tested commit and makes the GitHub release with the entry of the changelog, with links that work there.
-  - [ ] It refuses if the tests did not pass on that very commit, and can be run again after a failure.
-  - [ ] `CONTRIBUTING.md` lists the steps of a release, so that another lead can do one.
+  - [x] `python3 scripts/release.py VERSION` shows where the release stands and the next step, and changes nothing.
+  - [x] With `--prepare` it makes the pull request with the changelog and the version. With `--publish`, after the sprint is delivered, it tags the tested commit and makes the GitHub release with the entry of the changelog, with links that work there.
+  - [x] It refuses if the tests did not pass on that very commit, and can be run again after a failure.
+  - [x] `CONTRIBUTING.md` lists the steps of a release, so that another lead can do one.
 
 <!-- end of tasks -->
