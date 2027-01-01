@@ -7,13 +7,15 @@
 - Run the tests from the repo root: `python3 -m tests.parallel`. It uses one process per CPU, or as
   many as `-j` says, and fails unless every test runs and passes, so it also fails on a skipped
   test. When other workers share the machine, pass `-j` with at most half its CPUs. `python3 -m unittest discover -s tests -t .` runs the same tests in one process.
+  Add `--part 2/4` to run only the second of four parts. The parts are the same on every machine,
+  and together they are all tests.
 - Run `python3 -m tests.mutants -j 2` after changing claim, choosing, hold, submission, publishing,
   sprint, review, or watch rules or their tests. It first runs the focused tests without mutations,
   then checks that each deliberate mutation is caught. Add `--file FILE` to check only the named
   file, for example `--file workq/sprints.py`.
 - GitHub runs the tests too, on Linux with the oldest and the newest Python and on Windows with the
   newest, for every pull request to `main` or a sprint and every push to those branches:
-  `.github/workflows/tests.yml`. A pull request that changes only Markdown files gets only the tests
+  `.github/workflows/tests.yml`. On Windows, four jobs run one part each. A pull request that changes only Markdown files gets only the tests
   that read Markdown files, on Linux. If you add a test module that reads a Markdown file of this
   repo, add it to the `docs` job in the workflow; nothing else will run it for those pull requests.
   If a test fails only there, fix the cause and do not skip the test.
