@@ -5,7 +5,7 @@ Eligibility comes from `workq/choosing.py`, so this never disagrees with `workq 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from workq import versioning
+from workq import floors, versioning
 from workq.choosing import describe_lost, survey, without_box
 from workq.claims import TIME_FORMAT, Claim
 from workq.completed import TASKS
@@ -34,6 +34,16 @@ class Entry:
     unrecorded_pr: int | None = None  # open from the claim's own branch, but not in its record
     steps_done: int | None = 0  # None if the result branch no longer has the task as claimed
     steps_on_branch: bool = False  # whether they were counted there, not on the target
+
+    @property
+    def minimum(self):
+        """The oldest version of workq that may take the task, or None."""
+        return floors.minimum(self.task)
+
+    @property
+    def version_warning(self):
+        """What to say if the attempt's workq is older than that, or None."""
+        return None if self.state == AVAILABLE else floors.warning(self.minimum, self.claim)
 
 
 @dataclass
@@ -103,6 +113,7 @@ def read_status(queue, pulls, now=None, snapshot=None, *, every_push=False):
         for label in misplaced_needs(task, labels(found.tasks)):
             status.problems.append(f"line {task.line}: its box line has \"Needs: {label}\", which "
                                    "is ignored there; put \"Needs:\" on a line of its own")
+        status.problems += [f"line {line}: {message}" for line, message in floors.misplaced(task)]
     # The survey may have reported some of these already, and twin boxes share a record.
     status.problems = list(dict.fromkeys(status.problems))
     running = [entry for entry in status.tasks + status.elsewhere
@@ -202,7 +213,8 @@ def _entry_data(entry):
     data = {"state": entry.state, "reason": entry.reason, "task": claim.task if claim else task.id,
             "heading": task.heading, "text": task.text, "line": task.line,
             "steps": len(task.steps), "steps_done": entry.steps_done,
-            "steps_on_branch": entry.steps_on_branch, "claim": None}
+            "steps_on_branch": entry.steps_on_branch, "minimum_version": entry.minimum,
+            "version_warning": entry.version_warning, "claim": None}
     if claim:
         label = versioning.reported_version(claim)
         data["claim"] = {

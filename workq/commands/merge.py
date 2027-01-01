@@ -25,7 +25,8 @@ def register(subparsers):
                     "ID. Also refuse if the target has moved since the checks ran, unless "
                     f"--test COMMAND passes on the merged result and the target has not moved "
                     f"again meanwhile. Skipped checks count as passed, and a repo without checks "
-                    f"is told so, not refused. {WARNING}")
+                    f"is told so, not refused. A worker's workq that is older than the task "
+                    f"asks for, or unknown, gives a warning only. {WARNING}")
     parser.add_argument("pull", metavar="PR", type=_number, help="the pull request's number")
     parser.add_argument("--commit", required=True, type=_commit, metavar="SHA",
                         help="the exact head commit SHA you tested")
