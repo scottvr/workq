@@ -101,7 +101,41 @@ Start with one worker, and add another when the first has delivered. If it stops
 
 A change that people who use workq will notice gets an entry, as a file of its own in [changelog/](changelog/README.md), named after its task. Two pull requests then do not conflict, as they did when every change added a line to `CHANGELOG.md`.
 
-Whoever releases a version runs `python3 scripts/changelog.py VERSION`, reads what it shows, and runs it again with `--write` to put the entries into `CHANGELOG.md` and remove them.
+A [release](#releases) puts the entries into `CHANGELOG.md` and removes them.
+
+## Releases
+
+A lead releases workq with `scripts/release.py`, in a clone with `gh` logged in. `VERSION` is a number such as 0.6.0; [CHANGELOG.md](CHANGELOG.md) says how to choose it. At any point, this shows where the release stands and what to do next, and changes nothing:
+
+```sh
+python3 scripts/release.py VERSION
+```
+
+1. **Prepare it**, while the sprint that it ships is open and its tasks are merged:
+
+   ```sh
+   python3 scripts/release.py VERSION --prepare --summary "You can now ..."
+   ```
+
+   This opens a pull request into the sprint, or into `main` if none is open, that moves the entries of `changelog/` into `CHANGELOG.md` and sets the version. `--summary` is what the release brings, in a sentence or two. `--date` sets another day than today.
+2. **Read the new section** of `CHANGELOG.md` on the pull request's branch, `release/VERSION`. It becomes the text of the release, so join what the entries say twice and put what readers have to do first. Then merge the pull request. A task merged after this is not in the section, so merge the release last.
+3. **Deliver the sprint**, if there is one. Close it, then look at what delivering would do and run that. Once `sprint close` has opened the delivery pull request, the next sprint can be opened right away with `python3 -m workq sprint open NAME`, so nobody has to wait for the delivery:
+
+   ```sh
+   python3 -m workq sprint close --test "python3 -m tests.parallel -j 2"
+   python3 -m workq sprint deliver
+   python3 -m workq sprint deliver --yes
+   ```
+
+4. **Publish it**, once the tests on GitHub have passed for the push to `main`:
+
+   ```sh
+   python3 scripts/release.py VERSION --publish
+   ```
+
+   This tags the commit that brought the version to `main` as `vVERSION` and makes the GitHub release from its section of `CHANGELOG.md`, with the links pointing at the tag. It refuses if the tests did not pass on that very commit, or if a link leads nowhere.
+
+Every step can be run again after a failure. If the tests failed on the delivered commit by bad luck, run them again on GitHub, then publish. If they fail for a real reason, fix it and release the next version instead.
 
 ## Chat
 

@@ -8,14 +8,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests import test_choosing
+from tests import test_check_wait, test_choosing
 from tests.repos import git, link_program
 from workq.github import PullRequests
 from workq.claims import Queue
 from workq.tasks import ensure_end_marker, parse_tasks
 
 FAKE_GH = f"""#!{sys.executable} -IS
-import json, pathlib, sys
+import json, pathlib, subprocess, sys
 here = pathlib.Path(__file__).parent
 state_path = here / "gh.json"
 args = sys.argv[1:]
@@ -64,6 +64,14 @@ elif args[:2] == ["pr", "create"]:
                            "body": body, "isCrossRepository": False, "mergedAt": None}})
     save()
     print(f"https://example.invalid/o/r/pull/{{number}}")
+elif args[:2] == ["pr", "view"]:
+    pull = next(p for p in state["pulls"] if p["number"] == int(args[2]))
+    repo = args[args.index("--repo") + 1]
+    head = subprocess.run(["git", "-C", repo, "rev-parse", "refs/heads/" + pull["headRefName"]],
+                          check=True, capture_output=True, text=True).stdout.strip()
+    print(json.dumps({{"state": pull["state"], "baseRefName": pull["baseRefName"],
+                      "headRefOid": head, "mergeable": "MERGEABLE",
+                      "statusCheckRollup": state.get("checks", [])}}))
 elif args[:2] == ["pr", "merge"]:
     number = int(args[2])
     if state.get("merge_error"):
@@ -413,6 +421,33 @@ class PublishTest(test_choosing.ChoosingTest):
         self.assertEqual((code, err), (0, ""))
         self.assertIn("already published", out)
         self.assertEqual(len(self.github()["pulls"]), 1)
+
+    def test_wait_merges_once_the_checks_are_done_or_leaves_the_pull_request_open(self):
+        self.tasks("- [ ] Existing.")
+        path = self.input("## Work\n\n- [ ] New task.\n")
+        check = {"name": "tests", "status": "COMPLETED", "conclusion": "FAILURE"}
+        self.save_pulls([], checks=[check])
+        with test_check_wait.Clock().running():
+            code, _, err = self.publish(path, "--wait")
+        self.assertEqual(code, 1)
+        self.assertIn("failed check: tests is FAILURE", err)
+        self.assertIn("running this again carries on", err)
+        [pull] = self.github()["pulls"]
+        self.assertEqual(pull["state"], "OPEN")
+
+        self.save_pulls([pull], checks=[{**check, "status": "IN_PROGRESS", "conclusion": None}])
+        def pass_the_check():
+            if self.github()["pulls"][0]["state"] == "OPEN":
+                self.save_pulls([pull], checks=[{**check, "conclusion": "SUCCESS"}])
+        with test_check_wait.Clock(pass_the_check).running():
+            code, out, err = self.publish(path, "--wait")
+        self.assertEqual(code, 0, err)
+        self.assertIn("waiting for PR 100: tests is IN_PROGRESS", err)
+        self.assertIn("and merged it", out)
+        [merged] = self.github()["pulls"]
+        self.assertEqual(merged["state"], "MERGED")
+        merge = [call for call in self.gh_calls() if call[:2] == ["pr", "merge"]][-1]
+        self.assertIn("--match-head-commit", merge)
 
     def test_a_failure_at_each_stage_carries_on_without_a_second_publication(self):
         for owner, name, after in (

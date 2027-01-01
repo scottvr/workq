@@ -1,7 +1,7 @@
-"""workq gives every field that the dashboard in `contrib/claude-code` reads.
+"""workq gives every field that the dashboard in `workq/dashboard` reads.
 
 The dashboard's own tests need Claude Code and keep the list of those fields, in
-`contrib/claude-code/tests/fields.ts`. This fills what each look prints, without a repo.
+`workq/dashboard/tests/fields.ts`. This fills what each look prints, without a repo.
 """
 import json
 import tempfile
@@ -19,7 +19,7 @@ from workq.github import Result
 from workq.showing import FINISHED
 from workq.tasks import parse_tasks
 
-FIELDS = Path(__file__).parent.parent / "contrib" / "claude-code" / "tests" / "fields.ts"
+FIELDS = Path(__file__).parent.parent / "workq" / "dashboard" / "tests" / "fields.ts"
 NOW = datetime(2027, 1, 1, 12, tzinfo=timezone.utc)
 [TASK] = parse_tasks("- [ ] Do it.\n  - [ ] A step.\n")
 CLAIM = Claim("wq-00000001", "submitted", ("Work",), "Do it.", "0" * 40, "ann", "at-00000001",
@@ -119,7 +119,7 @@ class DashboardTest(unittest.TestCase):
                 self.assertEqual(
                     sorted(set(wanted) - paths(LOOKS[name]())), [],
                     f"the dashboard reads these fields of `workq {name} --json`. Keep them, or "
-                    "change contrib/claude-code/hooks/views.tsx and its tests/fields.ts with them")
+                    "change workq/dashboard/hooks/looks.ts (views.tsx for the overview) and its tests/fields.ts with them")
 
 
 if __name__ == "__main__":

@@ -1,8 +1,10 @@
-// Run with `claude plugin test contrib/claude-code`. It makes no model call and runs no workq.
+// Run with `claude plugin test workq/dashboard`. It makes no model call and runs no workq.
 import { expect, mock, test } from 'claude-code/testing'
 
 import { fields } from './fields'
-import { draw } from '../hooks/views'
+import { fieldsOf, textOf } from '../hooks/describe'
+import { LOOKS } from '../hooks/looks'
+import { design, stylesOf } from '../hooks/views'
 import { FACTS, SPECIAL } from './facts'
 
 const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
@@ -50,6 +52,9 @@ function world(on: any, { commands = COMMANDS, format = 1, styles = DESIGNED }: 
 const start = ($: any) => $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 const workq = ($: any, args = '') => $.command.run({ command: 'workq', args })
 const texts = async (ui: any) => (await ui.findAll({ type: 'Text' })).map((one: any) => one.text).join('\n')
+/** The names in the switch as they stand in a row, with the chosen one in brackets. */
+const switched = async (ui: any) => (await ui.findAll({ type: 'Button' }))
+  .filter((one: any) => String(one.key).startsWith('style ')).map((one: any) => one.text).join('')
 const buttons = async (ui: any) => (await ui.findAll({ type: 'Button' })).map((one: any) => one.text.trim())
 
 /** Open a look and give back all its text, on `surface` in a pane of `columns`. */
@@ -92,8 +97,8 @@ const SAYS: Record<string, string[]> = {
   show: ['Finished tasks', '(lexer) Split words.', 'bob', '#6', '01-01'],
   summary: ['Finished tasks by worker', 'ann', '4 without changes', '1 rejected', 'median 1h 5m'],
   propose: ['#8', 'Faster tests', 'no write access', 'workq propose --show 8'],
-  hold: ['(docs) Write a guide.', 'for bob, until 2027-01-02 10:00 UTC'],
-  worker: ['ann', 'waits for limit until 2027-01-02 08:00', 'bob', 'wq-2', '1 of 3 tasks', 'outside the hours', 'next: 2027-01-02 08:00'],
+  hold: ['(docs) Write a guide.', 'for bob · until 2027-01-02 10:00 UTC'],
+  worker: ['ann', 'waits for limit until 2027-01-02 08:00', 'bob', 'wq-2', '1/3', 'outside the hours', 'next: 2027-01-02 08:00'],
   settings: ['you are a lead, as @ann-login', 'main: irc #room', 'allowed here', 'on offer after 12 hours', '3 tasks a day', 'a typo'],
   'check-setup': ['Something is missing', 'gh-login', 'not logged in', 'gh auth login', 'write-access'],
   prices: ['acme', 'big-1', 'small-1', 'EXPIRED', 'USD per million tokens'],
@@ -142,16 +147,21 @@ test('without a choice, the main looks start designed and the rest plain', async
     await workq($, name)
     await it.clock.advance(1500)
     const ui = await $.ui.mount({ ...pane(), surface: 'terminal' })
-    const text = (await ui.find({ key: 'style' }))?.text.trim()
+    const text = (await switched(ui)).trim()
     await ui.unmount()
     return text
   }
-  for (const name of ['overview', 'status', 'who', 'commands']) expect(await style(name)).toBe('[designed] plain')
-  for (const name of ['summary', 'prices', 'sprint']) expect(await style(name)).toBe('designed [plain]')
-  expect(await style('future')).toBe(undefined)  // there is no design to switch to
+  const choice = (chosen: string, all: string) => all.split(' ').map(one => one === chosen ? `[${one}]` : ` ${one} `).join('').trim()
+  expect(await style('overview')).toBe('[designed] plain')
+  expect(await style('status')).toBe(choice('board', 'board cards bars checklist table plain'))
+  expect(await style('who')).toBe(choice('cards', 'cards board checklist table plain'))
+  expect(await style('commands')).toBe(choice('checklist', 'checklist cards table plain'))
+  expect(await style('summary')).toBe(choice('plain', 'bars cards checklist table plain'))
+  expect(await style('hold')).toBe(choice('plain', 'cards checklist table plain'))  // all in one state, and no value
+  expect(await style('future')).toBe('')  // there is no design to switch to
 })
 
-test('a press switches one look between designed and plain, and the choice is kept', async ($, on) => {
+test('a press on a name chooses that style, whichever is next, and the choice is kept', async ($, on) => {
   const it = world(on, { styles: null })
   await start($)
   await workq($, 'summary')
@@ -159,13 +169,20 @@ test('a press switches one look between designed and plain, and the choice is ke
   const ui = await $.ui.mount({ ...pane(), surface: 'terminal' })
   expect(await texts(ui)).not.toContain('█')
   const ran = it.ran.length
-  await ui.press({ key: 'style' })
+  await ui.press({ key: 'style bars' })
   expect(await texts(ui)).toContain('█')
   expect(it.ran.length).toBe(ran)  // it draws the same facts again
+  await ui.press({ key: 'style table' })  // two further on
+  expect(await switched(ui)).toBe(' bars  cards  checklist [table] plain ')
+  await ui.press({ key: 'style cards' })  // and back
+  expect(await texts(ui)).toContain('6 finished')
+  expect(await texts(ui)).not.toContain('█')
   await ui.unmount()
   await workq($, 'summary')  // reads the choices from the store, as a new session does
   const again = await $.ui.mount({ ...pane(), surface: 'terminal' })
-  expect((await again.find({ key: 'style' }))?.text.trim()).toBe('[designed] plain')
+  expect(await switched(again)).toBe(' bars [cards] checklist  table  plain ')
+  await again.press({ key: 'style plain' })
+  expect(await switched(again)).toBe(' bars  cards  checklist  table [plain]')
   await again.unmount()
 })
 
@@ -183,21 +200,66 @@ function watched(facts: any, read: Set<string>, path = ''): any {
   })
 }
 
-// tests/test_dashboard.py checks that workq gives each of these fields.
-test('fields.ts lists every field that a design reads, and no other', async () => {
-  const found: Record<string, string[]> = {}
-  const ui = new Proxy({}, { get: (_, key) => String(key) })
-  for (const name of Object.keys(FACTS).filter(name => name !== 'future')) {
-    const read = new Set<string>()
-    const facts = name === 'commands' ? { version: '9.9', commands: COMMANDS } : FACTS[name]
-    for (const one of [facts, SPECIAL[name]].filter(Boolean)) {
-      draw(name, 'designed', watched(one, read), { ui, columns: 80, at: 0, go: () => () => {} })
+const LOOKED = Object.keys(FACTS).filter(name => name !== 'future')
+const BARE = new Proxy({}, { get: (_, key) => String(key) })
+
+/** Draw a look in every style but plain and in any width, and give back the fields that this reads. */
+function readBy(name: string): string[] {
+  const read = new Set<string>()
+  const facts = name === 'commands' ? { version: '9.9', commands: COMMANDS } : FACTS[name]
+  for (const one of [facts, SPECIAL[name]].filter(Boolean)) {
+    for (const style of stylesOf(name).filter(each => each !== 'plain')) {
+      for (const columns of [20, 80, 200]) {
+        // Unlike `draw`, this fails if the facts cannot be drawn.
+        design(name, style, watched(one, read), { ui: BARE, columns, at: 0, go: () => () => {} })
+      }
     }
-    found[name] = [...read].sort()
   }
-  if (JSON.stringify(found) !== JSON.stringify(fields)) {
-    throw new Error(`fields.ts should be:\n${JSON.stringify(found, null, 2)}`)
+  return [...read].sort()
+}
+
+// tests/test_dashboard.py checks that workq gives each of these fields. Those of a look with a
+// description come from it, and those of `overview` are the ones that it reads.
+test('fields.ts lists the fields of each description and those that the overview reads', async () => {
+  const made = Object.fromEntries(LOOKED.map(name => [name, LOOKS[name] ? fieldsOf(LOOKS[name]!) : readBy(name)]))
+  if (JSON.stringify(made) !== JSON.stringify(fields)) {
+    throw new Error(`fields.ts should be:\n${JSON.stringify(made, null, 2)}`)
   }
+})
+
+test('every archetype that fits a look draws it, and reads only the fields of its description', async () => {
+  for (const name of Object.keys(LOOKS)) {
+    const known = fieldsOf(LOOKS[name]!)
+    expect(readBy(name).filter(path => !known.includes(path))).toEqual([])
+  }
+})
+
+test('a text is left out if a field has nothing or a condition is not met', () => {
+  const record = { name: 'ann', none: null, zero: 0, no: false, empty: [], names: ['a', 'b'], deep: [{ n: 1 }], odd: { a: 1 } }
+  const say = (text: string | string[]) => textOf(text, { facts: { top: 'T', by: { k: 5 } }, record, name: 'k' }, 0)
+  const SAID: [string | string[], string][] = [
+    ['by {name}', 'by ann'], ['by {none}', ''], ['by {none.deeper}', ''], ['{zero} done', '0 done'], ['{no}', 'no'],
+    ['{zero?}{zero} done', ''], ['{empty?}some', ''], ['{empty!}none', 'none'], ['{names}', 'a, b'],
+    ['{name=ann}yes', 'yes'], ['{name!=ann}yes', ''], ['{no=false}denied', 'denied'], ['{none=false}denied', ''],
+    ['{deep[0].n}', '1'], ['{^top} {*} {^by.*}', 'T k 5'], [['{none}', '{name}', 'other'], 'ann'],
+  ]
+  for (const [text, said] of SAID) expect([text, say(text)]).toEqual([text, said])
+  expect(() => say('{odd}')).toThrow('odd is not a text')
+})
+
+test('a long list ends with how many more there are', async ($, on) => {
+  const it = world(on)
+  await start($)
+  it.answer = () => ok(JSON.stringify({ tasks: Array(43).fill({ text: 'Do it.' }) }))
+  expect(await shown($, it, 'show')).toContain('and 3 more: workq show')
+})
+
+test('a choice is kept, also one from an earlier version, and one that is unknown is the design', async ($, on) => {
+  const it = world(on, { styles: { summary: 'cards', status: 'nonsense', show: 'designed' } })
+  await start($)
+  expect(await shown($, it, 'summary')).toContain('6 finished')
+  expect(await shown($, it, 'status')).toContain('Awaiting review')
+  expect(await shown($, it, 'show')).toContain('bob · #6')
 })
 
 test('facts that are not as expected are shown plainly', async ($, on) => {

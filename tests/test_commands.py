@@ -62,7 +62,7 @@ class CommandsTest(unittest.TestCase):
         sprint = commands["sprint"]
         self.assertFalse(sprint["mutates"])
         self.assertEqual({action["name"]: action["mutates"] for action in sprint["actions"]},
-                         {"open": True, "close": True, "sync": True, "end": True})
+                         {"open": True, "close": True, "deliver": True, "sync": True, "end": True})
         close_options = {action["name"]: action for action in sprint["actions"]}["close"][
             "options"]
         self.assertEqual({option["name"]: option["required"] for option in close_options},

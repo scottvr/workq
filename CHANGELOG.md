@@ -6,6 +6,26 @@ workq follows [Semantic Versioning](https://semver.org). Until 1.0.0, any new ve
 
 What is not released yet is in [changelog/](changelog/), one small file for each change. Read those files to see what the next version will bring, and what you will have to do.
 
+## 0.5.8
+
+Released on 2027-01-01. The dashboard for Claude Code now comes with workq and shows the same facts in several layouts, and leads can merge and deliver without watching the checks.
+
+**What you have to do:**
+
+- **If you contribute to workq itself:** run `git pull` in your clone and start a new agent session.
+- **If you use workq in your own repo:** update workq with `uv tool install --reinstall git+https://github.com/scottvr/workq`, or in its virtual environment with `pip install --force-reinstall git+https://github.com/scottvr/workq`. The documents that you copied have not changed.
+- **If you run `workq worker`:** stop it with Ctrl-C and start it again after you have updated.
+- **If you have the dashboard for Claude Code:** update workq first, then run `workq dashboard install` and start Claude Code again. This replaces `workq-pane@workq-contrib`, whose folder is gone. The layouts that you had chosen are forgotten.
+
+**What is new:**
+
+- **The dashboard comes with workq:** the dashboard for Claude Code is now in every installed workq, and not only in a clone. `workq dashboard install` installs it or brings it up to date, `workq dashboard` shows how it stands, and `workq dashboard remove` takes it out. It runs the workq that installed it, so that does not have to be on your path.
+- **More ways to see a look:** the switch in the dashboard now offers each layout that fits the look on screen, out of board, cards, bars, checklist and table, and plain. Click a name to choose it. Your choice is kept for each look.
+- **Waiting for checks:** `workq merge PR --commit SHA --wait` waits until every check is done and then merges as without it, and `workq publish FILE --wait` merges its own pull request in the same way. Both say what they wait for, stop at once if a check fails, the head changes or the branch conflicts, and give up after 60 minutes, or as many as `--timeout MINUTES` says.
+- **Delivering a sprint:** `workq sprint deliver` shows what delivering a closed sprint would merge, and changes nothing. With `--yes` it waits for the checks, merges, verifies that the default branch has exactly the tested files, and brings it back into the next open sprint. Only leads can run it.
+
+Claim format: unchanged.
+
 ## 0.5.7
 
 Released on 2027-01-01. You see at a glance how the project stands, in the terminal and beside your conversation in Claude Code, and work that somebody left behind no longer blocks the rest.
@@ -22,7 +42,7 @@ Released on 2027-01-01. You see at a glance how the project stands, in the termi
 **What is new:**
 
 - **One screen:** `workq overview` shows what waits for a lead, who works on what and for how long, how far the open sprint is, and what happened in the last 24 hours. `--json` prints the same facts, uncut. `workq commands --json` lists it first among the looks at the queue.
-- **A dashboard in Claude Code:** the pane in `contrib/claude-code` now opens on what waits for you, who is at work, how far the sprint is and what just happened, and has a view for every other command that can be looked at. `/workq LOOK` opens one of them, and `/workq --all` is gone. Each view can be switched between its design and a plain table. Its [README](https://github.com/scottvr/workq/blob/main/contrib/claude-code/README.md) says how to turn it on.
+- **A dashboard in Claude Code:** the pane in `contrib/claude-code` now opens on what waits for you, who is at work, how far the sprint is and what just happened, and has a view for every other command that can be looked at. `/workq LOOK` opens one of them, and `/workq --all` is gone. Each view can be switched between its design and a plain table. Its [README](https://github.com/scottvr/workq/blob/1a719c3/contrib/claude-code/README.md) says how to turn it on.
 - **Handing a task over:** `workq handover PR --reason WHY` frees a submitted task for another worker, who continues the work. With `--for ID` it is held for that worker. `workq start` merges the earlier branch, and `workq submit` closes the earlier pull request. It is not counted as a rejection.
 - **Tasks on offer:** with `takeover_after` in a `[takeover]` table of the repo's settings, a pull request whose request for changes is not answered in time is put on offer. `workq claim TASK` takes it over and continues the work. With `take_over = true` in `[worker]`, a claim without a name and `workq worker` do so too. `workq status` and `workq watch` say since when a task is on offer.
 - **Takeover pins:** a line such as `Takeover: not before 2027-01-20` in a task keeps it from being offered to another worker until the start of that day in UTC. A lead can still hand it over. A line that cannot be read is reported by `workq publish` and `workq status`, and keeps the task from being offered.
