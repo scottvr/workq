@@ -20,6 +20,7 @@ from workq.claims import ClaimsError
 from workq.settings import parse_hours, within_hours
 
 _KEPT = timedelta(days=3)  # older entries say nothing about any local day that is still to come
+_RECHECK = 0.005  # seconds, which is longer than a look holds a lock that it checks
 
 
 class CannotCount(ClaimsError):
@@ -221,11 +222,16 @@ def running(folder, entries):
 
 
 def _held(path):
+    """Return whether somebody keeps the lock on `path`. Another look takes a free lock for a moment
+    to check it, so one that is found held is checked again."""
     try:
         handle = os.open(path, os.O_RDWR)
     except OSError:
         return False
     try:
+        if _try_lock(handle):
+            return False
+        time.sleep(_RECHECK)
         return not _try_lock(handle)
     finally:
         os.close(handle)

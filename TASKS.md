@@ -49,9 +49,9 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [x] `look_every` in `[worker]` of the operator's own settings file says how many minutes lie between two looks for work, as a whole number from 1. It is 5 if it is not set, and nothing changes for anyone who does not set it. Any other value is an error that names the key, as for the other keys.
   - [x] `workq worker --help`, `workq settings` and the quick start say so. The changelog entry says that earlier versions turn the worker off when they find the key.
 
-- [ ] (up-for-sure) Do not list a worker that has crashed as up.
+- [x] (up-for-sure) Do not list a worker that has crashed as up.
   Why: when several `workq worker --status` run at the same moment, one can hold the lock of a crashed worker for an instant while it checks it, and another then takes that worker for one that is up. It was seen in 101 of 1800 looks that ran without a pause, never in single ones.
-  Done when: a lock that is found held is checked again a few milliseconds later before the worker counts as up, and a test shows that one short hold by another look does not list a crashed worker. A worker that is up is still always listed.
+  Done when: a lock that is found held is checked again a few milliseconds later before the worker counts as up, and a test shows that one short hold by another look does not list a crashed worker. A worker that is up is still always listed. <!-- workq:wq-06a06d6d -->
 
 
 ## Checks
