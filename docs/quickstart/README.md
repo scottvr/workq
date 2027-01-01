@@ -125,6 +125,15 @@ If a task depends on others, give those a name in parentheses, and list the name
 
 Two workers can do the first two at the same time. The third waits until you have merged both. `workq status` shows what each waiting task waits for, and tells you about a name that no task has, one that several tasks share, and tasks that need each other in a circle. Nobody can claim those until you fix them. The exact rules are in [CLAIMS.md](../CLAIMS.md#tasks-that-need-other-tasks).
 
+If a task needs something that only newer versions of workq have, say so on a line of its own:
+
+```markdown
+- [ ] Describe the new command in the guide.
+  Workq: 0.5.0 or later
+```
+
+Older copies then pass over the task, and say how to update if somebody asks for it by name. Versions from before this line existed ignore it. `workq status`, `workq show`, `workq review` and `workq merge` warn if the worker's version is older or unknown. More is in [CLAIMS.md](../CLAIMS.md#tasks-that-need-a-newer-workq).
+
 ### How to split up work
 
 Boxes nested in another box are the steps of one task. One worker does all of them, from top to bottom, and delivers them in one pull request:

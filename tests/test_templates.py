@@ -59,6 +59,12 @@ class TemplatePublishTest(test_choosing.ChoosingTest):
             "  - [ ] It works.\n"))
         self.assertEqual((code, err), (0, ""))
 
+    def test_a_workq_line_is_not_what_follows_a_label(self):
+        self.tasks("- [ ] Existing.")
+        self.template()
+        self.refused("## Work\n\n- [ ] One.\n  Why: a.\n  Done when:\n  Workq: 0.5.0 or later\n",
+                     "line 5: `Done when:` has nothing after it")
+
     def test_the_hint_of_the_box_itself_may_not_stay(self):
         self.tasks("- [ ] Existing.")
         self.template()
