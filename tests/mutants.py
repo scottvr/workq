@@ -265,6 +265,20 @@ MUTATIONS = (
              ("tests.test_settings.SettingsTest."
               "test_a_channel_in_the_settings_overrides_the_name_of_the_repo",),
              "a channel in the settings overrides the name of the repo"),
+    Mutation("workq/settings.py", "_worker(display, {} if errors else values, errors)",
+             "_worker(display, values, errors)",
+             ("tests.test_worker_settings.ParsingTest."
+              "test_a_wrong_value_is_an_error_and_leaves_no_command",),
+             "a wrong [worker] leaves no command"),
+    Mutation("workq/settings.py", "            if operator:\n                _parse_worker(",
+             "            if True:\n                _parse_worker(",
+             ("tests.test_worker_settings.WorkerSettingsTest."
+              "test_a_table_in_the_repos_file_is_an_error_and_is_not_used",),
+             "[worker] in a repo's file is an error"),
+    Mutation("workq/settings.py", "if start < end else now >= start or now < end", "",
+             ("tests.test_worker_settings.ParsingTest."
+              "test_hours_include_their_start_and_not_their_end_also_across_midnight",),
+             "hours can go across midnight"),
     Mutation("workq/publishing.py", "if merged_pull:", "if False:",
              ("tests.test_publishing.PublishTest."
               "test_merge_merges_the_pull_request_or_leaves_it_open_on_refusal",),

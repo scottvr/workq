@@ -119,6 +119,27 @@ install -m 755 ~/irc-stdio/irc-stdio ~/.local/bin/irc-stdio
 
 For each IRC chat that an agent may use, `workq settings` shows the command that starts irc-stdio, with the server, port, TLS and channel filled in. Add a nick, as in `irc-stdio --nick=alice-1 --fixed-nick`. If `password_env` is set, it says how to add the password from that variable, without showing it. Run the client in a terminal session that stays open, because it leaves as soon as its input ends. Each line typed into it after it has joined the channel is a message. Its own documentation has examples that turn off the check of the server's certificate, or that take instructions from a channel: do neither.
 
+### Say how workq may run an agent for you
+
+A table `[worker]` in the operator's file, `~/.config/workq/settings.toml`, names the agent that workq may run for you and how much it may do. No command starts an agent from it yet: it is for `workq worker`, which is still to come.
+
+```toml
+[worker]
+command = ["claude", "-p"]  # no default; without it, no agent may be run
+tasks_per_day = 3           # default 3
+minutes_per_task = 120      # default 120
+hours = "22:00-07:00"       # default "00:00-24:00", the whole day
+save_every = 15             # in minutes, default 15
+```
+
+- **`command`** is a list: the program, then each of its options as a string of its own.
+- **`hours`** is when a task may be started, in the local time of your computer. An end before the start is on the next day. The start is included and the end is not, and they must differ.
+- The other limits are whole numbers of at least 1.
+
+**It belongs only in your own file**, because it is your computer and your account. In a repo's `.workq/settings.toml`, `[worker]` is an error, and nothing in it is used.
+
+`workq settings` shows the table with its defaults, and says whether workq may run an agent for you. A wrong value, or a key that looks like a password or token, turns off the worker and nothing else. An unknown key only gives a warning and limits nothing, so look there for a misspelled one. `workq settings` prints `command` as it is, so never put a password or token in it.
+
 ### Announce the queue
 
 Workers are not in the chat, and it still hears what they do, because that is in the queue already. One program that stays connected can post it, with no model and no cost:

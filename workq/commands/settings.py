@@ -7,6 +7,8 @@ from workq.claims import Queue
 from workq.commands import reporting_errors
 from workq.github import GitHubError, login
 
+_WORKER = settings.WORKER_DEFAULTS
+
 
 def register(subparsers):
     parser = subparsers.add_parser(
@@ -34,7 +36,16 @@ def register(subparsers):
                     "that turns off only the chat it is in, while a file that is not valid TOML "
                     "turns off all. The exit status is 1 if there is any error, even if another "
                     "chat is allowed. If the repo's file has a [lead] table, it also shows the leads "
-                    "and whether the login of gh may run their commands. It changes nothing "
+                    "and whether the login of gh may run their commands. "
+                    "The operator file may have a table [worker], which says how workq may run an "
+                    "agent for its owner: command, a list with the program and its options, which "
+                    "has no default; tasks_per_day (default "
+                    f"{_WORKER['tasks_per_day']}); minutes_per_task (default "
+                    f"{_WORKER['minutes_per_task']}); hours, in local time and also across "
+                    "midnight, such as 22:00-07:00 (default "
+                    f"{_WORKER['hours']}, the whole day); and save_every, in minutes (default "
+                    f"{_WORKER['save_every']}). An error in it turns off only the worker. In the "
+                    "repository file, [worker] is an error and is not used. The command changes nothing "
                     "and sends nothing to chat.")
     parser.add_argument("--json", action="store_true", help="print the same facts as JSON")
     parser.set_defaults(run=run)
@@ -49,6 +60,7 @@ def run(args):
         print(json.dumps({**result.to_data(), "lead": lead}, indent=2, ensure_ascii=False))
     else:
         _render(result)
+        _render_worker(result)
         if lead is not None:
             _render_lead(lead)
     for warning in result.warnings:
@@ -104,6 +116,24 @@ def _render(result):
             _render_command(chat)
 
 
+def _render_worker(result):
+    print()
+    worker = result.worker
+    if worker is None:
+        print(f"workq may run an agent for you: no (there is no [worker] in {result.operator_path})")
+        return
+    for key, value in worker.values.items():
+        source = worker.operator_file if worker.sources[key] == "operator" else "default"
+        print(f"worker.{key} = {_value(value)}  (from {source})")
+    if worker.allowed:
+        answer = "yes"
+    elif worker.errors:
+        answer = f"no (error in {worker.operator_file})"
+    else:
+        answer = f"no (missing: command (set it in {worker.operator_file}))"
+    print(f"workq may run an agent for you: {answer}")
+
+
 def _render_command(chat):
     if unprintable := chat.unprintable():
         print(f"  no command to show: {' and '.join(unprintable)} must not hold line breaks or "
@@ -140,6 +170,6 @@ def _answer(chat, files):
 def _value(value):
     if type(value) is bool:
         return "true" if value else "false"
-    if isinstance(value, str):
+    if isinstance(value, (str, tuple)):
         return json.dumps(value, ensure_ascii=False)
     return str(value)
