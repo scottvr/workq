@@ -139,6 +139,15 @@ class PullRequests:
         self._lists = {}
         self._url_cache = None
 
+    def open_checks(self):
+        """Return {number: checks} for every open pull request, from one `gh` call."""
+        output = _run("gh", "pr", "list", "--repo", self._url(), "--state", "open",
+                      "--limit", str(_LIMIT), "--json", "number,statusCheckRollup")
+        try:
+            return {pull["number"]: self._checks(pull) for pull in json.loads(output)}
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            raise GitHubError(f"cannot read the output of gh pr list: {error!r}") from error
+
     def open_for(self, task, skip=None):
         """Return the number of an open pull request from any attempt at `task`, or None.
 

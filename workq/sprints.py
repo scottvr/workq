@@ -392,13 +392,14 @@ def _advise(queue, pulls, config, found):
                             "`workq sprint sync`")
 
 
-def list_sprints(queue, pulls, *, reverse=False):
+def list_sprints(queue, pulls, *, reverse=False, status=None, snapshot=None):
     """Return the Sprints there have been. This changes no branch, record or pull request.
 
     Which there were, and in which order, comes from the history of the config, because one with
-    nothing to deliver has no pull request.
+    nothing to deliver has no pull request. A caller that has already looked at the queue passes
+    the `snapshot` and the `status` read from it.
     """
-    snapshot = queue.load()
+    snapshot = snapshot or queue.load()
     config = queue.config(snapshot) or {"target": queue.default_branch()}
     target, closing = config["target"], config.get("closing")
     found = Sprints(target)
@@ -417,7 +418,7 @@ def list_sprints(queue, pulls, *, reverse=False):
 
     if target in sprints:
         found.open = sprints.pop(target)
-        found.open.tasks, error = _count_tasks(queue, pulls, snapshot, target)
+        found.open.tasks, error = _count_tasks(queue, pulls, snapshot, target, status)
         found.github_error = found.github_error or error
     if closing in sprints:
         try:
@@ -441,13 +442,13 @@ def list_sprints(queue, pulls, *, reverse=False):
     return found
 
 
-def _count_tasks(queue, pulls, snapshot, branch):
+def _count_tasks(queue, pulls, snapshot, branch, status=None):
     """Return how many tasks of the open sprint are in each state, and any error from GitHub.
 
     The unchecked ones are counted as `workq status` shows them. A checked one counts if it was
     claimed from the sprint, because the branch starts with those finished before it.
     """
-    status = read_status(queue, pulls, snapshot=snapshot)
+    status = status or read_status(queue, pulls, snapshot=snapshot)
     counts = dict.fromkeys((AVAILABLE, WAITING, CLAIMED, IN_REVIEW, PAUSED, BLOCKED,
                             "finished"), 0)
     for entry in status.tasks:

@@ -32,7 +32,7 @@ def register(subparsers):
     parser.set_defaults(run=run)
     parser.workq_mutates = False
     parser.workq_glance = ["--table"]
-    parser.workq_overview = 1
+    parser.workq_overview = 2
 
 
 @reporting_errors
