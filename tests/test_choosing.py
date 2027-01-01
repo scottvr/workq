@@ -220,7 +220,7 @@ class SurveyTest(ChoosingTest):
         self.hold("One. - [ ] First.")
         self.assert_survey([], {"One. - [ ] First.": "claimed by bob"})
         self.tasks("- [ ] One.\n  - [ ] Reworded.")
-        self.assert_survey([], {"One. - [ ] Reworded.": "it may be an edited task"})
+        self.assert_survey([], {"One. - [ ] Reworded.": "it might be an edited task"})
 
     def test_steps_that_make_no_sense_refuse_only_their_task(self):
         for box, reason in (

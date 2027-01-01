@@ -99,7 +99,7 @@ def survey(queue, snapshot, pulls, now=None):
             reason = f"cannot tell whether it is a claimed task that was edited: {error}"
         else:
             if lost:
-                reason = ("it may be an edited task, because no box matches the record of "
+                reason = ("it might be an edited task, because no box matches the record of "
                           + ", ".join(claim.task for claim in lost))
                 result.problems += [describe_lost(claim) for claim in lost]
         if reason:

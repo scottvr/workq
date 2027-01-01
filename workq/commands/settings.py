@@ -102,11 +102,12 @@ def _render_lead(lead):
     print()
     print(f"leads: {', '.join(lead['logins']) or 'unknown'}")
     if lead["you"] is None:
-        print(f"whether your gh login may run lead commands here: unknown ({lead['problem']})")
+        print(f"whether your gh login can run lead commands here: unknown ({lead['problem']})")
     else:
-        may = "may" if lead["you"] else "may not"
-        print(f"the gh login {lead['login']} {may} run lead commands here")
-    print("an agent started as a worker is still a worker, whatever its login may run")
+        says = ("can run lead commands here" if lead["you"] else
+                "is not one of the leads, so workq refuses it lead commands here")
+        print(f"the gh login {lead['login']} {says}")
+    print("an agent started as a worker is still a worker, whatever its login can run")
 
 
 def _render(result):
@@ -176,7 +177,7 @@ def _render_command(chat):
     if variable := chat.values["password_env"]:
         print(f'  the server wants a password, which is in the variable {variable}: also add '
               f'--password="${variable}"')
-        print("  while the client runs, other users of this computer may be able to see it")
+        print("  while the client runs, other users of this computer might be able to see it")
 
 
 # Whose each yes is, and who writes it. It names them so that an agent does not give either one itself.

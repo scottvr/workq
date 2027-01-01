@@ -6,6 +6,8 @@ To do single tasks from workq's own list, you need no fork: see [CONTRIBUTING.md
 
 You can follow this page yourself or give it to your agent, with your yes to run `workq init` in your fork. Replace `YOU` with your GitHub login. On Windows, type `python` for `python3`.
 
+The words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY, in capitals, have the meanings in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) and [RFC 8174](https://www.rfc-editor.org/rfc/rfc8174). A plain instruction, such as "Fetch first" or "Never force-push", is as binding as MUST.
+
 ## 1. Fork and clone
 
 Do this in a new folder, so that it does not meet a clone of workq that you already have:
@@ -22,9 +24,9 @@ git remote -v
 
 - **`--default-branch-only`** leaves workq's `work-queue` and sprints behind, so your fork starts with a queue of its own.
 - **`gh repo set-default`** matters: after a fork, `gh` uses the original repo, and a plain `gh pr create` would open your pull request there.
-- **`no-push`** makes every push to workq fail. You may have write access there, and your bots use your login.
+- **`no-push`** makes every push to workq fail. You might have write access there, and your bots use your login.
 
-`git remote -v` must show your fork for `origin`, and `no-push` as the push address of `upstream`.
+`git remote -v` MUST show your fork for `origin`, and `no-push` as the push address of `upstream`.
 
 On GitHub, a fork starts without issues and without running workflows:
 
@@ -63,7 +65,7 @@ git push origin main
 python3 -m workq settings
 ```
 
-It must name you under `leads`, say that your login may run lead commands, and list no chat from the repo.
+It MUST name you under `leads`, say that your login can run lead commands, and list no chat from the repo.
 
 Your own settings file, `~/.config/workq/settings.toml`, counts for all repos on your computer. So the limits in `[worker]`, such as `tasks_per_day`, are shared between your fork and workq itself.
 
@@ -75,7 +77,7 @@ git pull
 python3 -m workq sprint open sprint/first
 ```
 
-`init` shows what it will do and asks first. It must name only your fork. Use `python3 -m workq` in the clone, which runs the code you have there.
+`init` shows what it will do and asks first. It MUST name only your fork. Use `python3 -m workq` in the clone, which runs the code you have there.
 
 Now give your lead this prompt, in the clone:
 
@@ -96,7 +98,7 @@ And each worker this one, with an ID of its own:
 **While you work on a task**
 
 - Save with `workq save`, so that a bot with another model can go on if yours runs out of quota. `workq pause` hands the task back with a note.
-- **Never rebase or force-push a branch that is already pushed.** Others may have it, and workq relies on it. If the sprint has moved, merge it into your branch.
+- **Never rebase or force-push a branch that is already pushed.** Others might have it, and workq relies on it. If the sprint has moved, merge it into your branch.
 - Before you submit, run all tests: `python3 -m tests.parallel`. Say in the pull request what you ran, what it showed, and what you did not check. Do not skip or weaken a test to make it pass.
 
 **For the lead**
@@ -118,7 +120,7 @@ git restore --source=origin/main --staged --worktree -- TASKS.md COMPLETED.md .w
 git status
 ```
 
-The merge may report conflicts in the three files that are your own. The `git restore` line puts yours back and settles them. If `git status` shows conflicts in other files, solve them by hand. Then:
+The merge might report conflicts in the three files that are your own. The `git restore` line puts yours back and settles them. If `git status` shows conflicts in other files, solve them by hand. Then:
 
 ```sh
 git commit -m "Bring in upstream main"
@@ -147,7 +149,7 @@ Before you open the pull request, every time:
 
 1. **Rebase on the newest `main`:** `git fetch upstream`, then `git rebase upstream/main`. Nobody else has this branch yet, so a rebase is right here.
 2. **Run all tests after the rebase,** not only before: `python3 -m tests.parallel`
-3. **Look at what you send:** `git diff --stat upstream/main`. It must list only your work, and not `TASKS.md`, `COMPLETED.md`, `.workq/settings.toml` or the section in `AGENTS.md`.
+3. **Look at what you send:** `git diff --stat upstream/main`. It MUST list only your work, and not `TASKS.md`, `COMPLETED.md`, `.workq/settings.toml` or the section in `AGENTS.md`.
 4. **Add a changelog entry** if people who use workq will notice it: [changelog/README.md](../changelog/README.md) has the form.
 
 Then, after the owner of the fork said yes:
@@ -159,4 +161,4 @@ gh pr create --repo scottvr/workq --base main --head YOU:offer-my-part
 
 In the description, say what it does and why, what you tested and on which system, what you did not check, and which agent and model wrote it. Keep it to one topic: two small pull requests are read sooner than a large one.
 
-**Once it is open, do not rebase any more.** Answer a review with new commits, so that the reviewer sees what changed. If `main` has moved and there is a conflict, merge `upstream/main` into the branch and run the tests again. workq's maintainer may ask for changes, move it to another branch, or say no. Your fork keeps working either way.
+**Once it is open, do not rebase any more.** Answer a review with new commits, so that the reviewer sees what changed. If `main` has moved and there is a conflict, merge `upstream/main` into the branch and run the tests again. workq's maintainer might ask for changes, move it to another branch, or say no. Your fork keeps working either way.

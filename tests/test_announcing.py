@@ -227,7 +227,7 @@ class TargetTest(unittest.TestCase):
     def test_what_cannot_be_used_says_why(self):
         cases = (
             (settings(), "other", {}, r"no \[chat.other\]; the chats they have: main"),
-            (settings(operator_yes=False), "main", {}, "may not be used"),
+            (settings(operator_yes=False), "main", {}, "cannot be used here"),
             (settings(protocol="slack"), "main", {}, "not an IRC chat"),
             (settings(channel="#a,#b"), "main", {}, "not a name that IRC allows"),
             (settings(password_env="PW"), "main", {}, "the variable PW is not set"),

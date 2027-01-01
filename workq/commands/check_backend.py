@@ -78,7 +78,7 @@ def run(args):
     except CallFailed as error:
         return _fail(f"the call failed and cost ${error.cost}: {error}")
     except Unsettled as error:
-        return _fail(f"the call may have been billed: {error}")
+        return _fail(f"the call might have been billed: {error}")
     except BoundExceeded as error:
         _show(error.usage, error.cost)
         return _fail(str(error))

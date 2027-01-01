@@ -25,7 +25,7 @@ _TOKENS = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8
 _USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/@\s]+@")
 _NETWORK = re.compile(r"connect|resolve|network|timed out|timeout|offline|unreachable|tls|"
                       r"proxy|could not|failed to|no such host|api\.github\.com", re.I)
-# What Git says if it has no login and may not ask for one. It is not a network problem.
+# What Git says if it has no login and is not allowed to ask for one. It is not a network problem.
 _NO_GIT_LOGIN = re.compile(r"could not read (username|password)|terminal prompts disabled", re.I)
 _NOT_LOGGED_IN = re.compile(r"not logged|auth login|no oauth|not authenticated|authentication", re.I)
 
@@ -251,11 +251,11 @@ def check_write_access(repo, git_ok, gh_ok, login_ok, login_name):
                        "run this in a clone of the repo whose origin is on GitHub")
     who = login_name or "the GitHub login"
     if access.can_write:
-        return _ok("write-access", f"{who} may write to {access.name}")
+        return _ok("write-access", f"{who} has write access to {access.name}")
     if access.can_write is False:
-        detail = f"{who} may not write to {access.name}"
+        detail = f"{who} does not have write access to {access.name}"
     else:
-        detail = f"GitHub did not say whether {who} may write to {access.name}"
+        detail = f"GitHub did not say whether {who} has write access to {access.name}"
     return _failed("write-access", detail,
                    f"accept the invitation at {access.url}/invitations, or ask the project's lead "
                    "for write access")

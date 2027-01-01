@@ -124,7 +124,7 @@ def normalize_text(value):
 
 
 def access_label(may_write):
-    return {True: "may write", False: "may not write",
+    return {True: "has write access", False: "no write access",
             None: "write access unknown"}[may_write]
 
 

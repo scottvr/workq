@@ -18,7 +18,7 @@ def register(subparsers):
                     "of attempts, how many were released, rejected or expired, and the median time "
                     "from claim to submission. Also show how many finished tasks were accepted "
                     "without changes and the median number of review rounds. A review round is "
-                    "feedback from somebody who may write to the repo and did not open the pull "
+                    "feedback from somebody who has write access and did not open the pull "
                     "request, followed by a new commit before the merge; approval without a later "
                     "commit is not a round. If feedback comes from the author's GitHub login, the "
                     "rounds are unknown: those tasks are counted as unknown and left out of the "
