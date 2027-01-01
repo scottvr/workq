@@ -10,6 +10,9 @@ from tests import test_choosing
 from tests.repos import git, link_program
 from workq import catalog
 
+# A Claude Code without plugins.
+FAKE_CLAUDE = f"#!{sys.executable} -IS\nprint('[]')\n"
+
 # A logged-in gh for a repo with no pull request and no issue. It refuses to change anything.
 FAKE_GH = f"#!{sys.executable} -IS\n" + '''
 import json, re, sys
@@ -35,6 +38,7 @@ class GlanceTest(test_choosing.ChoosingTest):
     def setUp(self):
         super().setUp()
         link_program(self.bin / "gh", FAKE_GH)
+        link_program(self.bin / "claude", FAKE_CLAUDE)
         self.own = self.root / "own"
         patch = mock.patch.dict(os.environ, {
             "XDG_CONFIG_HOME": str(self.own / "config"), "XDG_STATE_HOME": str(self.own / "state"),

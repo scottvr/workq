@@ -22,6 +22,14 @@ None of these change anything:
 | News as it happens, until you press Ctrl-C | `workq watch` |
 | What concerns your own claims, once, with the comments on your pull requests | `workq watch --worker sam --once` |
 
+**If you use Claude Code**, a dashboard can show this beside your conversation. It comes with workq, and is off until you turn it on:
+
+```sh
+workq dashboard install
+```
+
+It says which `claude` commands it runs, and can be run again at any time. Then start Claude Code in a clone of your repo and type `/workq`. `workq dashboard` shows whether it is installed and up to date, and `workq dashboard remove` takes it out again. [Its own page](../workq/dashboard/README.md) says how to use it.
+
 Without any command, you can read the plan in `TASKS.md`, the claims on the `work-queue` branch, and the results in the list of pull requests.
 
 ## Do a task yourself

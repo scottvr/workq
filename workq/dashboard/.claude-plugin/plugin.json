@@ -1,13 +1,13 @@
 {
   "name": "workq-pane",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A dashboard for workq: what waits for you, who works on what, and how the sprint goes",
   "types": "./types/index.d.ts",
   "userConfig": {
     "workq": {
       "type": "string",
       "title": "How to run workq",
-      "description": "What to type before the name of a command, such as python3 -m workq in a clone of workq. Put a path with spaces in double quotes",
+      "description": "What to type before the name of a command. `workq dashboard install` sets it to the workq that it came with. Put a path with spaces in double quotes",
       "default": "workq"
     }
   }

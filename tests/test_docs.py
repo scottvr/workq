@@ -19,6 +19,7 @@ DOC_FILES = [
     ROOT / "AGENTS.md",
     ROOT / "CONTRIBUTING.md",
     *sorted((ROOT / "docs").rglob("*.md")),
+    ROOT / "workq" / "dashboard" / "README.md",
 ]
 
 # Commands that the docs plan for but workq does not build yet. The test fails if one is built or

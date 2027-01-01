@@ -133,13 +133,13 @@ Merge that pull request with **Create a merge commit**, not squashed, or Git rep
 
 ## Offer your work to workq
 
-The work has to be on your fork's `main` first, so close and deliver the sprint it was done in. Then start a fresh branch from workq's `main` and bring only the finished work into it. Here that is a folder `contrib/my-part`; name all files and folders that belong to it:
+The work has to be on your fork's `main` first, so close and deliver the sprint it was done in. Then start a fresh branch from workq's `main` and bring only the finished work into it. Here that is a folder `workq/my-part`; name all files and folders that belong to it:
 
 ```sh
 git fetch origin
 git fetch upstream
 git switch -c offer-my-part upstream/main
-git restore --source=origin/main --staged --worktree -- contrib/my-part
+git restore --source=origin/main --staged --worktree -- workq/my-part
 git commit -m "Add my part"
 ```
 

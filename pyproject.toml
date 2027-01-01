@@ -25,5 +25,11 @@ packages = ["workq", "workq.commands", "workq.starter"]
 "workq.starter" = "docs"
 
 [tool.setuptools.package-data]
-workq = ["prices.json"]
+workq = [
+    "prices.json",
+    "dashboard/README.md",
+    "dashboard/.claude-plugin/*.json",
+    "dashboard/hooks/*",
+    "dashboard/types/*",
+]
 "workq.starter" = ["CLAIMS.md", "BOOTSTRAP.md", "quickstart/TASKS.md", "quickstart/workq-worker.md"]
