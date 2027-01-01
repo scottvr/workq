@@ -56,7 +56,7 @@ Then push both, and check:
 
 ```sh
 git add .workq/settings.toml AGENTS.md
-git commit -m "Make this fork its own workq project"
+git commit -m "Make this fork a project of its own"
 git push origin main
 python3 -m workq settings
 ```
