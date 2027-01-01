@@ -98,9 +98,9 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   - [ ] `workq settings` shows the table with its defaults. A wrong value or a key that looks like a secret is an error that turns the worker off, and no other part of the settings.
   - [ ] Tests cover each point, and the quickstart describes the table.
 
-- [ ] (agent-run) Run an agent's command for one attempt, with a time limit.
+- [x] (agent-run) Run an agent's command for one attempt, with a time limit.
   Why: a program that hangs, or leaves others running, must not hold a claim or a machine for ever. This is a module with tests, which `workq worker` will use. It has no command of its own.
-  Done when:
+  Done when: <!-- workq:wq-691a5d31 -->
   - [x] It starts a command, given as a list and without a shell, in a given folder, hands it the prompt on standard input, and writes what it prints to a file that only the operator can read.
   - [x] It calls a given function at a given interval while the command runs. An error in that function is reported and does not end the run.
   - [x] When the time is up, or on Ctrl-C, it asks the command to end, waits a little, and then ends it with everything it started. That works on Linux, macOS and Windows.
