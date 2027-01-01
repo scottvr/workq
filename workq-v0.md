@@ -30,7 +30,7 @@ workq worker --repo owner/project --daily-usd 3 --per-task-usd 0.75
 workq status
 ```
 
-So far `workq worker --once` does one task: it runs the agent that the operator named in `[worker]`, with a prompt that comes with workq, and does not apply the dollar limits above. It picks a worker ID from the GitHub login unless given one. The full worker, which is not built yet, polls GitHub, picks an eligible task at random, and runs one attempt at a time. Status runs in a clone of the repo, like the claim commands, and joins the target branch's checkboxes, live claims, and submitted PRs. An add command is optional. Editing Markdown must always suffice.
+So far `workq worker --once` does one task: it runs the agent that the operator named in `[worker]`, with a prompt that comes with workq, and does not apply the dollar limits above. It keeps the `tasks_per_day` and `hours` of `[worker]`, counted on the operator's machine. It picks a worker ID from the GitHub login unless given one. The full worker, which is not built yet, polls GitHub, picks an eligible task at random, and runs one attempt at a time. Status runs in a clone of the repo, like the claim commands, and joins the target branch's checkboxes, live claims, and submitted PRs. An add command is optional. Editing Markdown must always suffice.
 
 **Steps.** Boxes nested in another box are ordered steps of one task. One worker does them all under one claim, and delivers them in one pull request. This is for work whose parts build on each other, where a second worker would first have to learn what the first one knew. Steps go one level deep. The rules are in [docs/CLAIMS.md](docs/CLAIMS.md#tasks-and-steps).
 

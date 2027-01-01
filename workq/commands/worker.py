@@ -4,7 +4,7 @@ import os
 import sys
 from datetime import datetime, timedelta, timezone
 
-from workq import agents, claims, settings, standing, starting, versioning, working
+from workq import agents, claims, limits, settings, standing, starting, versioning, working
 from workq.commands import claim, reporting_errors, text
 from workq.github import login
 
@@ -22,9 +22,13 @@ def register(subparsers):
                     "paused is then paused with the reason. Nothing is started if nothing can be "
                     f"claimed, and it exits with status {claim.NOTHING_ELIGIBLE}. It exits with 0 "
                     "if the task was submitted. The agent has your rights on this machine: "
-                    "nothing isolates it. tasks_per_day and hours are not applied yet. Only "
-                    "--once is built.")
+                    "nothing isolates it. No more than tasks_per_day runs start on one local day, "
+                    "counted for all your workers and repos on this machine, and none outside "
+                    f"hours: then it says so and exits with status {claim.NOTHING_ELIGIBLE}. Of "
+                    "--once and --status, give one; nothing else is built yet.")
     parser.add_argument("--once", action="store_true", help="do one task, then stop")
+    parser.add_argument("--status", action="store_true",
+                        help="show today's runs, the limits and what runs now, and change nothing")
     parser.add_argument("--worker", type=text, metavar="ID",
                         help="the worker ID (default: your GitHub login and a random part, kept "
                              "for this clone)")
@@ -34,9 +38,12 @@ def register(subparsers):
 
 @reporting_errors
 def run(args):
-    if not args.once:
-        print("workq: only `workq worker --once` is built so far", file=sys.stderr)
+    if args.once == args.status:
+        print("workq: give --once or --status; no other way to run a worker is built yet",
+              file=sys.stderr)
         return 2
+    if args.status:
+        return _status()
     if agents.ATTEMPT in os.environ:
         raise working.CannotWork(f"{agents.ATTEMPT} is set, so this already runs for an agent, "
                                  "and an agent does not start a worker")
@@ -49,6 +56,27 @@ def run(args):
     def used():
         return {record.worker for record in queue.load().claims.values() if record.state in OPEN}
 
+    try:
+        with limits.reserve(worker.values) as counted:
+            return _once(args, root, command, worker, used, counted)
+    except limits.LimitReached as reached:
+        _note(str(reached))
+        return claim.NOTHING_ELIGIBLE
+
+
+def _status():
+    queue = claims.Queue(".")
+    queue.check_clone()
+    current = settings.build_settings(queue)
+    worker = current.worker
+    if worker is not None and worker.errors:
+        working.settings_of(current)  # it says what is wrong
+    values = worker.values if worker else settings.WORKER_DEFAULTS
+    print("\n".join(limits.status(values)))
+    return 0
+
+
+def _once(args, root, command, worker, used, counted):
     with working.worker_id(root, args.worker, login, used) as name:
         print(f"workq: worker {name}", file=sys.stderr, flush=True)
         wanted = argparse.Namespace(
@@ -59,12 +87,12 @@ def run(args):
                 minutes=worker.values["minutes_per_task"] + 30)).total_seconds() // 60)
 
         def work(queue, record):
-            return _work(queue, root, record, command, worker)
+            return _work(queue, root, record, command, worker, counted)
 
         return claim.take(wanted, lambda record: None, work)
 
 
-def _work(queue, root, record, command, worker):
+def _work(queue, root, record, command, worker, counted):
     if record.deadline <= datetime.now(timezone.utc):
         raise working.CannotWork(f"the deadline of {record.task} has passed: submit, pause or "
                                  "release it before this worker takes more work")
@@ -82,6 +110,7 @@ def _work(queue, root, record, command, worker):
     log = working.log_path(record.attempt)
     minutes = worker.values["minutes_per_task"]
     _note(f"{record.task}: the agent works in {folder}; its output goes to {log}")
+    counted.keep(task=record.task, worker=record.worker, repo=str(root))
     try:
         outcome = working.run_agent(
             command, folder, record, working.prompt(record, folder, orders), log, minutes,
