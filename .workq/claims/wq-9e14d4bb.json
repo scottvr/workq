@@ -9,7 +9,7 @@
   "worker": "jmasseo-1",
   "attempt": "at-35e15254",
   "branch": "workq/wq-9e14d4bb/at-35e15254",
-  "expires_at": "2027-01-01T04:59:58Z",
+  "expires_at": "2027-01-01T05:00:00Z",
   "deadline": "2027-01-01T07:59:58Z",
   "pr": null,
   "reason": null,
