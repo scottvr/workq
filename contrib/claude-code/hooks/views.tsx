@@ -60,8 +60,9 @@ function Line({ ui, columns }: Draw, parts: any[], key?: string) {
 
 function words({ ui }: Draw, text: any, style: any = {}) {
   const { Box, Text } = ui
-  const { width, ...rest } = style
-  const drawn = <Text wrap="truncate-end" maxLines={1} {...rest}>{line(text) || ' '}</Text>
+  const { width, right, ...rest } = style
+  const shown = right ? line(text).padStart(width) : line(text)
+  const drawn = <Text wrap="truncate-end" maxLines={1} {...rest}>{shown || ' '}</Text>
   return width ? <Box width={width} flexShrink={0}>{drawn}</Box>
     : <Box flexShrink={1} flexGrow={1} minWidth={0}>{drawn}</Box>
 }
@@ -122,11 +123,9 @@ function table(draw: Draw, heads: string[], rows: any[][], stretch = heads.lengt
   const numbers = heads.map((_, at) => cells.length > 0 && cells.every(row => /^[-$\d.,% ]*$/.test(row[at]!)))
   const drawn = (row: string[], style: any) => Line(draw, kept.map(at => at === stretch
     ? words(draw, row[at], style)
-    : words(draw, numbers[at] ? row[at]!.padStart(widths[at]!) : row[at],
-      { ...style, mono: true, width: widths[at] })))
-  const top = heads.map((head, at) => numbers[at] && at !== stretch ? head.padStart(widths[at]!) : head)
+    : words(draw, row[at], { ...style, mono: true, width: widths[at], right: numbers[at] })))
   const left = heads.filter((_, at) => !kept.includes(at))
-  return [drawn(top, { dimColor: true }), ...cells.map(row => drawn(row, {})),
+  return [drawn(heads, { dimColor: true }), ...cells.map(row => drawn(row, {})),
     left.length && Line(draw, [words(draw, `no room for: ${left.join(', ')}`, { dimColor: true })])]
 }
 
@@ -281,7 +280,7 @@ const summary: View = (facts, draw) => {
     part(draw, `Finished tasks by ${facts.by ?? 'worker'}`, null, groups.map(one => Line(draw, [
       words(draw, one[facts.by] ?? 'unknown', { width: names }),
       bar(draw, one.finished ?? 0, most, Math.max(6, Math.min(30, draw.columns - names - 34)), 'claude'),
-      fixed(draw, String(one.finished ?? 0).padStart(3), { mono: true, weight: 'bold' }),
+      words(draw, one.finished ?? 0, { width: 3, right: true, mono: true, weight: 'bold' }),
       words(draw, [`${one.accepted_without_changes ?? 0} without changes`,
         one.rejected && `${one.rejected} rejected`, one.expired && `${one.expired} expired`,
         one.median_claim_to_submission_seconds != null
