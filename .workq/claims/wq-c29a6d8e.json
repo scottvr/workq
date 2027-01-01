@@ -20,6 +20,6 @@
     "id": "rv-e980d12d",
     "reason": "1. test_it_joins_posts_answers_ping_and_ignores_what_is_said looks for QUIT before the stand-in server has read it, and fails on macOS: wait for it, with a time limit. 2. Allow channel names of up to 64 characters in _CHANNEL, with a test for 64 and 65. 3. One line in workq/commands/settings.py is over 100 characters. Details are in my comment on the PR.",
     "requested_at": "2027-01-01T02:16:59Z",
-    "answered": false
+    "answered": true
   }
 }
