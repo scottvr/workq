@@ -1,6 +1,6 @@
 {
   "task": "wq-206d2901",
-  "state": "claimed",
+  "state": "submitted",
   "heading": [
     "Taking over"
   ],
@@ -11,9 +11,9 @@
   "branch": "workq/wq-206d2901/at-484e0ce8",
   "expires_at": "2027-01-01T18:24:55Z",
   "deadline": "2027-01-01T21:24:55Z",
-  "pr": null,
+  "pr": 256,
   "reason": null,
   "target": "sprint/toward-0.5.7",
-  "worker_version": "0.5.5+ebc45f9",
+  "worker_version": "0.5.6+3605a7e",
   "version_attempt": "at-484e0ce8"
 }
