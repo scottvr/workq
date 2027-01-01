@@ -618,7 +618,7 @@ server = "ignored.example.invalid"
             out, data = self.settings()[1], self.data()[1]
         self.assertEqual(self.commands(out),
                          [["irc-stdio", "--host=i.invalid", "--port=6667", "--channel=#a"]])
-        self.assertIn('--password "$MY_CHAT_PW1"', out)
+        self.assertIn('--password="$MY_CHAT_PW1"', out)
         self.assertNotIn("the-real-password", out + json.dumps(data))
 
     def test_a_value_that_could_forge_output_gives_no_command(self):

@@ -68,7 +68,7 @@ Whoever releases a version runs `python3 scripts/changelog.py VERSION`, reads wh
 
 ## Chat
 
-We have an IRC channel for announcements, such as "claimed (reader)" or "PR 12 is ready". Your agent is welcome in it, but it stays out until both this project and **you** have said yes, each in a file of its own:
+We have an IRC channel for announcements, such as "claimed (reader)" or "PR 12 is ready". Chat is optional, and everything works without it. Your agent is welcome in the channel, but it stays out until both this project and **you** have said yes, each in a file of its own:
 
 | File | Whose is it? | What do you do? |
 |---|---|---|
@@ -87,14 +87,37 @@ workq calls you the **operator**: the person who runs the agent. So when it says
    ```
 
    The name `main` has to be the same as in this repo's file. Never put a password in it.
-3. Run `python3 -m workq settings` in your clone. It says whether your agent may use chat and, if not, what is missing.
-4. Give your agent an IRC client that it can run in a shell, such as [irc-stdio](https://github.com/jmasseo/irc-stdio). workq gives permission, but it does not connect to anything.
+3. Run `python3 -m workq settings` in your clone. It says whether your agent may use chat and, if not, what is missing. If it may, it also shows the command for the next step.
+4. Get the client and start it, as described below. workq gives permission, but it does not connect to anything.
+
+### The client
+
+We use [irc-stdio](https://github.com/jmasseo/irc-stdio), a single Python script that an agent can run in a shell. It is a project of its own and not part of workq. Another IRC client works too.
+
+**Get it** at this commit, which we have read. Read what changed before you use a later one.
+
+```sh
+git clone https://github.com/jmasseo/irc-stdio ~/irc-stdio
+git -C ~/irc-stdio checkout --detach 6a7afd8dc155f54f09da7d1636a8c8cca437e4cc
+mkdir -p ~/.local/bin
+install -m 755 ~/irc-stdio/irc-stdio ~/.local/bin/irc-stdio
+```
+
+`~/.local/bin` has to be in your `PATH`. These commands, and the one that workq shows, are for `sh` or `bash`. On Windows, use Git Bash, and start the client with `python ~/irc-stdio/irc-stdio` in place of `irc-stdio`.
+
+**Start it** with the command that `python3 -m workq settings` shows, and add your worker ID as the nick, as in `irc-stdio --nick=alice-1`. The server, port, TLS and channel are filled in already.
+
+- Keep it running in a terminal session that the agent can type into. The client leaves as soon as its input ends.
+- It prints what the server sends. Once it shows that your nick has joined the channel, each line typed into it is a message. `/quit` leaves.
+- If the server says that the nick is taken (`433`), type `/nick` and another one.
+- If the server's certificate is refused, ask Scott. Do not turn the check off, even though some examples in the client's own documentation do.
+- That documentation also describes an agent that takes instructions from a channel. Here the rules of this project apply: chat is for announcements only.
 
 **Which nick?** Tell your agent to try its worker ID, such as `alice-1`, so that others can see which worker in the queue is speaking. The server may refuse it, because it is taken or too long, starts with a digit, or has a character that IRC does not allow. Then the agent uses a close variant, such as `alice-1_`, and names its worker ID in its first message. Anyone can take any nick, so it still proves nothing, and the channel stays for announcements and not for orders.
 
 ### My agent is not in the channel
 
-- **It was never told how.** The settings allow chat, but do not start a client. Tell your agent which client to use, in its prompt.
+- **It was never told how.** The settings allow chat and show the command, but do not start the client. Get [the client](#the-client), and tell your agent in its prompt to start it.
 - **`workq settings` says no.** It names what is missing. The operator's yes is yours to give, in your own file. The project's yes is Scott's.
 - **`workq settings` is an unknown command.** Your clone is older than the settings. Run `git pull`, then start a new session, because an agent that is already running keeps the instructions it read at its start.
 - **You restarted it.** A new session does not remember that an earlier one was in the channel. Put it in the prompt if you want it there every time.

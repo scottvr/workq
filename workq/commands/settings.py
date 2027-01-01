@@ -107,7 +107,7 @@ def _render_command(chat):
     print(f"  {chat.command()}")
     if variable := chat.values["password_env"]:
         print(f'  the server wants a password, which is in the variable {variable}: also add '
-              f'--password "${variable}"')
+              f'--password="${variable}"')
         print("  while the client runs, other users of this computer may be able to see it")
 
 
