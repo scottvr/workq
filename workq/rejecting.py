@@ -22,7 +22,7 @@ def reject(queue, pulls, number, reason, *, pause=False, note=lambda message: No
     `note` is told what was already done.
     """
     pull = pulls.get(number)
-    claim = _owner(queue.load(), pull)
+    claim = owner(queue.load(), pull)
     state = "paused" if pause else "released"
     if claim.state in ("paused", "released"):
         return _settled(claim, pull, state, note)
@@ -41,8 +41,8 @@ def reject(queue, pulls, number, reason, *, pause=False, note=lambda message: No
     return retrying(lambda: queue.reject(claim.task, claim.attempt, number, reason, pause=pause))
 
 
-def _owner(snapshot, pull):
-    """Return the record of the attempt that `pull` came from, or refuse."""
+def owner(snapshot, pull, verb="reject"):
+    """Return the record of the attempt that `pull` came from, or refuse to `verb` it."""
     number = pull.number
     if pull.state == "merged":
         raise CannotReject(f"PR {number} has been merged into {pull.base}: to undo it, open a pull "
@@ -64,7 +64,7 @@ def _owner(snapshot, pull):
                            f"{by_hand}")
     if claim.state == "submitted" and claim.pr != number:
         raise CannotReject(f"{task} is submitted as PR {claim.pr}, not PR {number}: {by_hand}, "
-                           f"or reject PR {claim.pr}")
+                           f"or {verb} PR {claim.pr}")
     return claim
 
 

@@ -1,7 +1,7 @@
 """`workq start`: claim a task, or resume the one held, and give it a checkout."""
 import sys
 
-from workq import starting
+from workq import handing_over, starting
 from workq.claims import ClaimsError, Queue
 from workq.commands import claim, reporting_errors
 from workq.visibility import escaped, say
@@ -33,6 +33,9 @@ def run(args):
 
     def show(record):
         print(escaped(record.to_json()), end="", file=sys.stderr, flush=True)
+        continued = handing_over.describe(record)
+        if continued:
+            say(continued, file=sys.stderr, flush=True)
 
     def check_out(queue, record):
         stays = f"the claim on {record.task} stays; run the same command again to carry on"

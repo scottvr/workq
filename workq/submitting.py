@@ -32,6 +32,27 @@ def submit_task(repo, task, attempt, description, *, answers=None, worker_versio
     """
     queue = Queue(repo)
     pulls = PullRequests(repo)
+    claim = _submit(repo, queue, pulls, task, attempt, description, answers, worker_version,
+                    note)
+    if claim.continues is not None and claim.continues.attempt != claim.attempt:
+        _close_earlier(pulls, claim, note)
+    return claim
+
+
+def _close_earlier(pulls, claim, note):
+    """Close the pull request that this one continues, now that this one is open and recorded."""
+    number = claim.continues.pr
+    pull = pulls.get(number)
+    if pull.state != "open":
+        return
+    comment = f"Continued in #{claim.pr}."
+    if comment not in (text.strip() for text in pull.comments):
+        pulls.comment(number, comment)
+    pulls.close(number)
+    note(f"closed PR {number}, which PR {claim.pr} continues")
+
+
+def _submit(repo, queue, pulls, task, attempt, description, answers, worker_version, note):
     snapshot = queue.load()
     claim = snapshot.claims.get(task)
     recorded = claim and claim.attempt == attempt and claim.state == "submitted"
@@ -306,4 +327,8 @@ def _body(claim, description):
     lines = [line.strip() for line in description.splitlines()]
     missing = [line for line in (f"Task: {claim.task}", f"Attempt: {claim.attempt}")
                if line not in lines]
+    if claim.continues is not None:
+        line = f"Continues #{claim.continues.pr}."
+        if line not in lines:
+            missing.append(line)
     return "\n".join(missing) + ("\n\n" if missing else "") + description.strip() + "\n"

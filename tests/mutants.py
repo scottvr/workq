@@ -24,7 +24,12 @@ class Mutation:
 
 
 MUTATIONS = (
-    Mutation("workq/who.py", 'return "rejected", False', 'return "rejected", True',
+    Mutation("workq/choosing.py", "claim.attempt in submitted and not claim.handed_over",
+             "claim.attempt in submitted",
+             ("tests.test_handing_over.HandingOverTest.test_it_is_not_a_rejection_of_the_first_worker",),
+             "handing a task over is not a rejection"),
+    Mutation("workq/who.py", 'return ("handed-over" if claim.handed_over else "rejected"), False',
+             'return ("handed-over" if claim.handed_over else "rejected"), True',
              ("tests.test_who.ListTest.test_a_maintainer_is_not_taken_for_the_worker",),
              "a rejection is not something the worker did"),
     Mutation("workq/who.py", "own = own and claimed_by.get(claim.attempt, change.email) == change.email",

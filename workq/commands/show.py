@@ -5,6 +5,7 @@ import re
 import sys
 
 from workq import standing, versioning
+from workq import handing_over
 from workq.claims import TIME_FORMAT, ClaimsError, Queue
 from workq.commands import reporting_errors
 from workq.github import PullRequests
@@ -86,6 +87,11 @@ def _show_task(task):
     say(f"{task.id}: {task.state}")
     if task.reason:
         say(f"  {task.reason}")
+    latest = max((attempt for attempt in task.attempts if attempt.claim),
+                 key=lambda attempt: attempt.claimed_at, default=None)
+    continued = handing_over.describe(latest.claim) if latest else None
+    if continued:
+        say("\n" + continued)
     if task.finished:
         done = task.finished
         say(f"  {_pr(done.pr)}, {_date(done.merged_at)}, {done.worker or 'worker unknown'} "

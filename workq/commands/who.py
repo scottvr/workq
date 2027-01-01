@@ -16,7 +16,8 @@ _DONE = {"claimed": "claimed {task}", "renewed": "renewed {task}",
          "answered": "answered the changes requested to PR {pr} ({task})",
          "paused": "paused {task}", "released": "released {task}",
          "changes-requested": "requested changes to PR {pr} ({task})",
-         "rejected": "rejected PR {pr} ({task})"}
+         "rejected": "rejected PR {pr} ({task})",
+         "handed-over": "handed over PR {pr} ({task})"}
 
 
 def register(subparsers):

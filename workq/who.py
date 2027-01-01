@@ -158,7 +158,7 @@ def _kind(before, claim):
         return ("answered", True) if answered else ("changes-requested", False)
     if claim.state in ("paused", "released") and claim.state != before.state:
         if before.state == "submitted":
-            return "rejected", False
+            return ("handed-over" if claim.handed_over else "rejected"), False
         return claim.state, before.state == "claimed"
     return "changed", False
 
