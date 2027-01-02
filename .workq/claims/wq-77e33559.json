@@ -1,0 +1,19 @@
+{
+  "task": "wq-77e33559",
+  "state": "claimed",
+  "heading": [
+    "Dashboard"
+  ],
+  "text": "(commands-for-whom) Say who each command is for, and let the dashboard show all commands or only a worker's. Why: the `commands` look of the dashboard falls into two groups, bright names that can be clicked and dim ones that cannot. Nothing explains that, and it looks like a split between lead and worker commands, which it is not. Only the calls of `leads.require` know what is for leads. Not part of this: who is allowed to run what. The checks in the commands stay as they are, and this only describes them. Done when: - [ ] `workq commands --json` says for each command and each action whether it is only for leads, and names the options that are, such as `--maintainer` of `workq pause`. It still needs no repo, network or `gh`. The text listing marks them too. - [ ] A test fails if a command or action that calls `leads.require` is not described as such, or the other way round. - [ ] The `commands` look has the buttons `all` and `worker`. `all` shows everything and marks what is only for leads. `worker` leaves that out, but keeps a command that a worker can use in part, such as `workq sprint`. - [ ] It starts with `all` for a lead and in a repo without a list of leads, and with `worker` for everyone else, and remembers what the person chose. If it cannot find out who the person is, it starts with `all`. - [ ] Actions such as `sprint open` and `prices refresh` are listed under their command. - [ ] Names that can be clicked have `›` behind them, one line says what that means, and `commands` itself does not look like a command that cannot be opened. - [ ] The dashboard still works with a workq that does not say who a command is for, and then shows all commands without these buttons.",
+  "base": "338a0ec29eb330cb27467cf1b8b2b0b342dc6411",
+  "worker": "pg-sonnet",
+  "attempt": "at-e03cbd24",
+  "branch": "workq/wq-77e33559/at-e03cbd24",
+  "expires_at": "2027-01-02T05:05:21Z",
+  "deadline": "2027-01-02T08:05:21Z",
+  "pr": null,
+  "reason": null,
+  "target": "sprint/toward-0.5.9",
+  "worker_version": "0.5.8+9e1477a",
+  "version_attempt": "at-e03cbd24"
+}
