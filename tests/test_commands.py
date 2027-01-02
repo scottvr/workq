@@ -1,13 +1,17 @@
 """`workq commands`: the command catalog read from the argument parsers."""
 import argparse
+import ast
 import contextlib
+import inspect
 import io
 import json
 import os
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
+import workq
 from workq import __version__, catalog, cli
 
 
@@ -47,7 +51,8 @@ class CommandsTest(unittest.TestCase):
         worker = options["--worker"]
         self.assertEqual(worker, {
             "name": "--worker", "help": "your worker ID, unique among all workers",
-            "required": True, "takes_value": True, "choices": None, "default": None})
+            "required": True, "takes_value": True, "choices": None, "default": None,
+            "lead_only": False})
         task = claim["arguments"][0]
         self.assertEqual((task["name"], task["required"], task["takes_value"]),
                          ("task", False, True))
@@ -94,10 +99,10 @@ class CommandsTest(unittest.TestCase):
                          ("demo", "a new command", True))
         self.assertEqual(command["arguments"][0], {
             "name": "name", "help": "a name", "required": False, "takes_value": True,
-            "choices": None, "default": None})
+            "choices": None, "default": None, "lead_only": False})
         self.assertEqual(command["options"][0], {
             "name": "--flag", "help": "a flag", "required": False, "takes_value": False,
-            "choices": None, "default": False})
+            "choices": None, "default": False, "lead_only": False})
 
     def test_the_overview_gives_the_order_of_a_few_looks(self):
         commands = catalog.describe()["commands"]
@@ -108,6 +113,77 @@ class CommandsTest(unittest.TestCase):
         for command in commands:
             if command["overview"] is not None:
                 self.assertIsNotNone(command["glance"], command["name"])
+
+    def test_it_says_what_is_for_leads_and_the_text_marks_it(self):
+        commands = {command["name"]: command for command in catalog.describe()["commands"]}
+        self.assertTrue(commands["merge"]["lead_only"])
+        self.assertFalse(commands["sprint"]["lead_only"])
+        self.assertTrue(all(action["lead_only"] for action in commands["sprint"]["actions"]))
+        parts = {name: [one["name"] for one in command["arguments"] + command["options"]
+                        if one["lead_only"]]
+                 for name, command in commands.items()}
+        self.assertEqual({name: part for name, part in parts.items() if part}, {
+            "hold": ["task", "--for", "--end", "--minutes"], "pause": ["--maintainer"],
+            "publish": ["--merge", "--wait", "--timeout"], "release": ["--maintainer"]})
+        _, out, _ = self.run_command()
+        lines = {line.split("  ")[0]: line for line in out.splitlines()}
+        self.assertTrue(lines["merge"].endswith("  [for leads]"))
+        self.assertTrue(lines["pause"].endswith("  [for leads: --maintainer]"))
+        self.assertNotIn("for leads", lines["claim"])
+        self.assertIn("\n  open  start a sprint and send new work to it  [for leads]\n", out)
+
+    def test_what_is_for_leads_is_what_calls_require(self):
+        """Follow each command and action to `leads.require`, and each such call back to one."""
+        reached = set()
+
+        def requires(function, seen=frozenset()):
+            function = inspect.unwrap(function)
+            reached.add((Path(function.__code__.co_filename).resolve(), function.__name__))
+            seen = seen | {function}
+            codes, names = [function.__code__], set()
+            while codes:
+                code = codes.pop()
+                names.update(code.co_names)
+                codes += [one for one in code.co_consts if inspect.iscode(one)]
+            called = [function.__globals__.get(name) for name in names]
+            found = [requires(one, seen) for one in called
+                     if inspect.isfunction(one) and one.__module__.startswith("workq.commands")
+                     and inspect.unwrap(one) not in seen]
+            return {"leads", "require"} <= names or any(found)
+
+        def check(parser, node, path):
+            run = parser.get_default("run")
+            with self.subTest(path):
+                described = node["lead_only"] or node["lead_note"] is not None
+                self.assertEqual(described, requires(run),
+                                 f"workq {path}: set workq_lead_only or workq_lead_note on its "
+                                 "parser if, and only if, it calls leads.require")
+                self.assertFalse(node["lead_only"] and node["lead_note"])
+                if any(one["lead_only"] for one in node["arguments"] + node["options"]):
+                    self.assertIsNotNone(node["lead_note"])
+            children = {name: sub for name, _, sub in catalog._subcommands(parser)}
+            for action in node["actions"]:
+                check(children[action["name"]], action, f"{path} {action['name']}")
+
+        parser = cli.build_parser()
+        parsers = {name: sub for name, _, sub in catalog._subcommands(parser)}
+        for command in catalog.describe(parser)["commands"]:
+            check(parsers[command["name"]], command, command["name"])
+
+        # A call that none of them leads to would go undescribed, such as one in a library module.
+        for path in Path(workq.__file__).parent.rglob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom) and node.module == "workq.leads":
+                    self.assertNotIn("require", [name.name for name in node.names], path)
+            calls = [node for node in ast.walk(tree) if isinstance(node, ast.Attribute)
+                     and node.attr == "require" and getattr(node.value, "id", None) == "leads"]
+            within = [node for function in ast.walk(tree)
+                      if isinstance(function, ast.FunctionDef)
+                      and (path.resolve(), function.name) in reached
+                      for node in ast.walk(function) if node in calls]
+            self.assertEqual(set(calls), set(within), f"{path} calls leads.require where no "
+                             "command or action is seen to lead")
 
     def test_it_needs_no_repo_network_or_gh(self):
         directory = tempfile.TemporaryDirectory()

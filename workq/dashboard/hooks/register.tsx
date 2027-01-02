@@ -4,7 +4,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Found, Look } from '../types'
-import { span } from './describe'
+import { forWorker, saysWho, span } from './describe'
 import { clean, draw, styleOf, stylesOf } from './views'
 
 const PANE = 'workq'
@@ -19,6 +19,12 @@ const found = atom({ plugin: 'workq-pane', key: 'found' } as const,
 const current = atom({ plugin: 'workq-pane', key: 'current' } as const, '' as string, { shape: 'current-1' })
 // How the person has chosen to see a look. Later sessions keep it.
 const styles = atom({ plugin: 'workq-pane', key: 'styles' } as const, {} as Record<string, string>, { shape: 'styles-2' })
+// Whether the list of commands shows all of them or what a worker can use: what the person chose, which
+// later sessions keep, and what to show without a choice.
+type Audience = 'all' | 'worker'
+const AUDIENCES: readonly Audience[] = ['all', 'worker']
+const audience = atom({ plugin: 'workq-pane', key: 'audience' } as const,
+  { chosen: '', usual: 'all' } as { chosen: Audience | ''; usual: Audience }, { shape: 'audience-1' })
 const now = atom({ plugin: 'workq-pane', key: 'now' } as const, 0 as number, { shape: 'now-1' })
 
 let workq: readonly string[] = ['workq']
@@ -44,6 +50,16 @@ async function readLooks($: EngineInterface): Promise<{ looks: Look[]; error: st
   } catch (error) {
     return { looks: [], error: `The list of commands cannot be read, with \`${workq.join(' ')} commands --json\`: ${
       clean((error as Error)?.message ?? String(error))}` }
+  }
+}
+
+/** What to show without a choice. Only somebody who is known not to be a lead is a worker. */
+async function usualAudience($: EngineInterface): Promise<Audience> {
+  try {
+    const { lead } = JSON.parse((await run($, ['settings', '--json'])).stdout)
+    return lead?.you === false ? 'worker' : 'all'
+  } catch {
+    return 'all'
   }
 }
 
@@ -78,6 +94,11 @@ async function look($: EngineInterface) {
         }
       },
       (error): Found => ({ ...before, started, error: clean(String(error?.message ?? error)) }))
+    // Before the list is shown, so that it does not change under the eyes of the person.
+    if (name === 'commands' && after.facts && !(await read($, audience)).chosen && saysWho(JSON.parse(after.facts))) {
+      const usual = await usualAudience($)
+      await update($, audience, all => ({ ...all, usual }))
+    }
     await update($, found, all => ({ ...all, [name]: after }))
     await update($, now, () => started)
   } finally {
@@ -101,6 +122,8 @@ export const register: Register = (on, options) => {
     await update($, looks, () => list)
     const kept = await $.store.get('styles')
     await update($, styles, () => (kept && typeof kept === 'object' ? kept : {}) as Record<string, string>)
+    const choice = await $.store.get('audience')
+    await update($, audience, all => ({ ...all, chosen: AUDIENCES.find(one => one === choice) ?? '' }))
     const names = list.looks.map(one => one.name)
     const asked = e.args.trim()
     if (asked && names.length && !names.includes(asked)) {
@@ -124,6 +147,14 @@ export const register: Register = (on, options) => {
       const chosen = { ...await read($, styles), [name]: to }
       await update($, styles, () => chosen)
       await $.store.set('styles', chosen)
+    }
+    const facts = seen.facts ? JSON.parse(seen.facts) : undefined
+    const hasAudiences = name === 'commands' && saysWho(facts)
+    const { chosen, usual } = await read($, audience)
+    const forWhom = chosen || usual
+    const choose = async (to: Audience) => {
+      await update($, audience, all => ({ ...all, chosen: to }))
+      await $.store.set('audience', to)
     }
     const columns = Math.max(20, e.props.bodyColumns ?? 60)
     const go = (to: string) => to !== name && list.looks.some(one => one.name === to)
@@ -154,9 +185,17 @@ export const register: Register = (on, options) => {
             </Button>
           ))}
         </Box>}
+        {hasAudiences && <Box flexDirection="row" flexWrap="wrap">
+          {AUDIENCES.map(one => (
+            <Button key={`audience ${one}`} plain dimColor={one !== forWhom} onPress={() => choose(one)}>
+              {one === forWhom ? `[${one}]` : ` ${one} `}
+            </Button>
+          ))}
+        </Box>}
         {seen.error && <Text color="warning" wrap="wrap" maxLines={4}>{`! ${seen.error}`}</Text>}
         <Text> </Text>
-        {seen.facts ? draw(name, style, JSON.parse(seen.facts), { ui, columns, at: Math.max(time, seen.at), go })
+        {seen.facts ? draw(name, style, hasAudiences && forWhom === 'worker' ? forWorker(facts) : facts,
+          { ui, columns, at: Math.max(time, seen.at), go })
           : seen.text ? seen.text.split('\n').map(one =>
             <Text mono wrap="truncate-end" maxLines={1}>{one || ' '}</Text>) : null}
       </Box>

@@ -30,14 +30,17 @@ def add_minutes(parser, option, default, help):
     if default is not None:
         default = int(default.total_seconds() // 60)
         help += " (default %(default)s)"
-    parser.add_argument(option, type=_minutes, metavar="MINUTES", default=default, help=help)
+    return parser.add_argument(option, type=_minutes, metavar="MINUTES", default=default, help=help)
 
 
 def add_wait_arguments(parser, help):
-    """Add `--wait`, which waits for checks, and `--timeout`, which says for how long at most."""
-    parser.add_argument("--wait", action="store_true", help=help)
-    add_minutes(parser, "--timeout", None, "with --wait, how long to wait at most (default "
-                f"{check_wait.MINUTES})")
+    """Add `--wait`, which waits for checks, and `--timeout`, which says for how long at most.
+
+    Returns what was added.
+    """
+    return (parser.add_argument("--wait", action="store_true", help=help),
+            add_minutes(parser, "--timeout", None, "with --wait, how long to wait at most (default "
+                        f"{check_wait.MINUTES})"))
 
 
 def wait_minutes(args):
@@ -47,6 +50,17 @@ def wait_minutes(args):
     return (args.timeout or check_wait.MINUTES) if args.wait else None
 
 
+def for_leads(*actions):
+    """Say in the command catalog that only leads may use these arguments and options.
+
+    A command or action that is for leads as a whole sets `workq_lead_only` on its parser, and one
+    that is only in part for leads says in `workq_lead_note` which part. This only describes what
+    `leads.require` does. It checks nothing.
+    """
+    for action in actions:
+        action.workq_lead_only = True
+
+
 def add_stop_arguments(parser):
     """Add the arguments that `stop` needs."""
     parser.description = (f"{parser.prog.split()[-1].capitalize()} a task and print its record as "
@@ -54,8 +68,9 @@ def add_stop_arguments(parser):
     parser.add_argument("task", metavar="TASK", help="the task ID, such as wq-3f9a1c2e")
     who = parser.add_mutually_exclusive_group(required=True)
     who.add_argument("--attempt", metavar="ID", help="your attempt ID, if you hold the task")
-    who.add_argument("--maintainer", action="store_true",
-                     help="act as the maintainer, who may change any record")
+    for_leads(who.add_argument("--maintainer", action="store_true",
+                               help="act as the maintainer, who may change any record"))
+    parser.workq_lead_note = "--maintainer"
     parser.add_argument("--reason", required=True, type=text, help="why, in one sentence")
 
 

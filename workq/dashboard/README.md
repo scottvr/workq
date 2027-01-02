@@ -46,7 +46,8 @@ claude --plugin-dir PATH/TO/workq/workq/dashboard
 
 - `/workq` opens the overview.
 - `/workq LOOK`, such as `/workq prices`, opens that one.
-- Click a name at the top, or one with `›` behind it, to go to another look. `more ›` lists all commands, and those that can be looked at can be clicked.
+- Click a name at the top, or one with `›` behind it, to go to another look. `more ›` lists all commands with their actions, such as `sprint open`. A name there with `›` behind it opens a look.
+- In that list, `all` shows every command and marks what only the repo's [leads](../../docs/LEAD.md) may use, and `worker` leaves that out. It starts with `all` for a lead, in a repo without a list of leads, and if it cannot find out who you are, and with `worker` for everyone else. Your choice is kept. This only changes what is listed, not who may run what. With a workq that does not say who a command is for, all are shown and there are no such buttons.
 - Click a name in the row under the looks, such as `table` in `[board] cards  bars  checklist  table  plain`, to see the same facts in that way. The first is how the look was designed, and `plain` shows every fact. Only those that fit the look are there, and the overview has one design. The main looks start as designed, the others plain. Your choice is kept for each look, also for later sessions.
 
 Only the look on screen runs, at most once a minute, and only while the pane is on screen. Until new facts are there the last ones stay, and the line under the names says how old they are. After you update workq, type `/workq` again to read its list of commands again.

@@ -3,7 +3,7 @@
 // description is drawn by `anything`, so that a new command of workq needs no change, and so is each
 // other look when the person switches it to plain. tests/fields.ts has every field that is read, and
 // a test of workq fails if workq no longer gives it.
-import { day, itemsOf, line, list, many, span, textOf, title, valueAt } from './describe'
+import { day, itemsOf, line, list, listing, many, span, textOf, title, valueAt } from './describe'
 import type { Detail, Item, Scope } from './describe'
 import { LOOKS } from './looks'
 import type { Archetype, Described, Part } from './looks'
@@ -15,6 +15,8 @@ export type Draw = {
   at: number
   /** Show another look, if this workq has it. */
   go: (name: string) => (() => void) | undefined
+  /** The look that is being drawn. */
+  here?: string
 }
 
 /** Each state has one mark and color everywhere. A board has its groups in this order. */
@@ -192,12 +194,14 @@ function overview(facts: any, draw: Draw) {
   ]
 }
 
-/** The title of an item, which opens another look if the item says so. */
+/** The title of an item, which opens another look if the item says so. A `›` marks those that do. */
 function titled(draw: Draw, item: Item, style: any = {}) {
   const open = item.open ? draw.go(item.open) : undefined
   const { Button } = draw.ui
-  return open ? <Button key={`command ${item.open}`} plain onPress={open}>{item.title.padEnd(style.width ?? 0)}</Button>
-    : words(draw, item.title, item.open ? { ...style, weight: undefined, dimColor: true } : style)
+  if (open) return <Button key={`command ${item.open}`} plain onPress={open}>{`${item.title} ›`.padEnd(style.width ?? 0)}</Button>
+  // The look on screen has no button to itself, but must not look like one that cannot be opened.
+  if (item.open && item.open === draw.here) return words(draw, `[${item.title}]`, { ...style, weight: 'bold' })
+  return words(draw, item.title, item.open ? { ...style, weight: undefined, dimColor: true } : style)
 }
 
 const marked = (draw: Draw, item: Item) => item.state ? mark(draw, item.state) : null
@@ -255,14 +259,27 @@ const bars: Archetypal = (draw, items) => {
 /** The names stand in a column if the details are longer, and otherwise the details do. */
 const checklist: Archetypal = (draw, items, part) => {
   const about = (item: Item) => [worth(item, part), beside([...item.aside, ...item.details])].filter(Boolean).join(' · ')
+  // An action, such as `sprint open`, stands under its command.
+  const isAction = (item: Item) => item.open.includes(' ')
+  const opens = (item: Item) => {
+    const command = item.open.split(' ')[0]!
+    return Number(!!command && (command === draw.here || !!draw.go(command)))
+  }
   // Those that can be opened come first.
-  const sorted = [...items].sort((a, b) => Number(!!draw.go(b.open)) - Number(!!draw.go(a.open)))
+  const sorted = [...items].sort((a, b) => opens(b) - opens(a))
   const half = Math.floor(draw.columns / 2)
-  const names = longest(items.map(item => item.title))
+  // A name that opens something has two more cells, for its mark or its indent.
+  const names = longest(items.map(item => item.open ? `${item.title}  ` : item.title))
   const details = longest(items.map(about))
   const isNamed = names <= details
+  const { Box } = draw.ui
+  const named = (item: Item) => {
+    const indent = isAction(item) ? 2 : 0
+    const name = titled(draw, item, isNamed ? { width: Math.min(names, half) - indent, weight: 'bold' } : {})
+    return indent ? <Box paddingLeft={indent} flexShrink={isNamed ? 0 : 1} flexGrow={isNamed ? 0 : 1} minWidth={0}>{name}</Box> : name
+  }
   return sorted.flatMap(item => [Line(draw, [marked(draw, item),
-    titled(draw, item, isNamed ? { width: Math.min(names, half), weight: 'bold' } : {}),
+    named(item),
     about(item) && words(draw, about(item), { dimColor: true, ...!isNamed && { width: Math.min(details, half) } }),
   ]), next(draw, item.command)])
 }
@@ -387,8 +404,14 @@ export function styleOf(name: string, chosen?: string): string {
 }
 
 /** Draw the facts of a look in one of its designs. This fails if the facts are not as expected. */
-export const design = (name: string, style: string, facts: any, how: Draw): any[] =>
-  (name === 'overview' ? overview(facts, how) : described(LOOKS[name]!, style as Archetype, name, facts, how)).filter(Boolean)
+export function design(name: string, style: string, facts: any, how: Draw): any[] {
+  if (name === 'overview') return overview(facts, how).filter(Boolean)
+  const draw = { ...how, here: name }
+  if (name !== 'commands') return described(LOOKS[name]!, style as Archetype, name, facts, draw).filter(Boolean)
+  // A table has no names to click.
+  const legend = style !== 'table' && Line(draw, [words(draw, 'Names with › open a look', { dimColor: true })])
+  return [legend, ...described(LOOKS[name]!, style as Archetype, name, listing(facts), draw)].filter(Boolean)
+}
 
 /** Draw the facts of a look. Facts that its design cannot draw are drawn plainly. */
 export function draw(name: string, style: string, facts: any, how: Draw): any[] {

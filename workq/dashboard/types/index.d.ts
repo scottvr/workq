@@ -17,6 +17,7 @@ declare module 'claude-code' {
       found: Shaped<Record<string, Found>>
       current: Shaped<string>
       styles: Shaped<Record<string, string>>
+      audience: Shaped<{ chosen: 'all' | 'worker' | ''; usual: 'all' | 'worker' }>
       now: Shaped<number>
     }
   }

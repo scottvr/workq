@@ -215,7 +215,14 @@ export const fields: Record<string, string[]> = {
   ],
   "commands": [
     "commands",
+    "commands[].actions",
+    "commands[].actions[].help",
+    "commands[].actions[].lead_note",
+    "commands[].actions[].lead_only",
+    "commands[].actions[].name",
     "commands[].help",
+    "commands[].lead_note",
+    "commands[].lead_only",
     "commands[].name",
     "version"
   ]

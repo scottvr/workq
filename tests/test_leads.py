@@ -6,6 +6,7 @@ from unittest import mock
 
 from tests import test_choosing
 from tests.repos import git, link_program
+from workq import catalog
 
 # Says who is logged in, from the file `login` beside it, and otherwise lists no pull requests.
 FAKE_GH = f"""#!{sys.executable} -IS
@@ -70,6 +71,32 @@ class LeadTest(test_choosing.ChoosingTest):
         self.assert_each_refuses("Ada, grace", "logged in as mallory")
         _, _, err = self.workq("publish", str(self.file))
         self.assertIn("workq propose", err)
+
+    def described(self, command):
+        """The catalog's node for what `command` runs, and what of it is used that is for leads."""
+        name, *rest = command
+        node = {one["name"]: one for one in catalog.describe()["commands"]}[name]
+        actions = {one["name"]: one for one in node["actions"]}
+        if rest and rest[0] in actions:
+            node = actions[rest.pop(0)]
+        words = [one for one in node["arguments"] if rest and not rest[0].startswith("--")]
+        options = [one for one in node["options"] if one["name"] in rest]
+        return node, [one["name"] for one in words + options if one["lead_only"]]
+
+    def test_the_catalog_describes_what_is_refused(self):
+        for command in self.commands():
+            with self.subTest(command=command):
+                node, theirs = self.described(command)
+                self.assertTrue(node["lead_only"] or node["lead_note"])
+                if command[0] in ("hold", "pause", "release") or "--merge" in command:
+                    self.assertTrue(theirs)
+        for command in (("hold",), ("sprint",), ("publish", "x", "--dry-run"),
+                        ("release", "x", "--attempt", "x", "--reason", "x")):
+            with self.subTest(command=command):
+                node, theirs = self.described(command)
+                self.assertFalse(node["lead_only"])
+                if command[0] != "publish":
+                    self.assertEqual(theirs, [])
 
     def test_an_unknown_login_is_refused(self):
         self.settings()
