@@ -154,7 +154,9 @@ export const LOOKS: Record<string, Described> = {
     as: 'table', name: 'Reserved: ${total_usd}', from: 'reservations[]', empty: 'nothing is reserved',
     title: ['{task}', '{id}'], value: '{bound_usd}', details: { id: '{id}', provider: '{provider}', reserved: '{reserved_at:day}' },
   },
+  // `listing` in describe.ts makes these records from the commands and their actions.
   commands: {
-    as: 'checklist', name: 'workq {version}', from: 'commands[]', title: '{name}', open: '{name}', details: { help: '{help}' },
+    as: 'checklist', name: 'workq {version}', from: 'commands[]', title: '{name}', open: '{open}',
+    details: { leads: '{leads}', help: '{help}' },
   },
 }

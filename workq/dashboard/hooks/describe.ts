@@ -16,6 +16,29 @@ export function span(milliseconds: number): string {
   return hours < 48 ? `${hours}h ${minutes % 60}m` : `${Math.floor(hours / 24)}d`
 }
 
+/** Whether the list of commands says who each is for. An older workq does not. */
+export const saysWho = (facts: any) => list(facts?.commands).some(one => typeof one?.lead_only === 'boolean')
+
+/** The list of commands without what only leads may use. A command that is theirs in part stays. */
+export function forWorker(facts: any): any {
+  const open = (all: any) => list(all).filter(one => !one?.lead_only)
+  const without = (node: any) => ({
+    ...node, lead_note: null, actions: open(node.actions).map(without), options: open(node.options), arguments: open(node.arguments),
+  })
+  return { ...facts, commands: open(facts.commands).map(without) }
+}
+
+/** The list of commands as it is shown: each action under its command, and what is for leads in words. */
+export function listing(facts: any): any {
+  if (!Array.isArray(facts.commands)) throw new Error('odd facts at commands')
+  const row = (node: any, name: string) => ({
+    name, help: node.help, open: name,
+    leads: node.lead_only ? 'for leads' : node.lead_note ? `for leads: ${node.lead_note}` : '',
+  })
+  return { version: facts.version, commands: facts.commands.flatMap((command: any) => [row(command, command.name),
+    ...list(command.actions).map(action => row(action, `${command.name} ${action.name}`))]) }
+}
+
 const FORMATS: Record<string, (value: any, at: number) => string> = {
   title, day,
   date: value => day(value).slice(0, 10),

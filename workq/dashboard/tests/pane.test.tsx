@@ -17,12 +17,19 @@ const pane = (bodyColumns = 80) => ({
 }) as const
 
 const look = (name: string, overview: number | null = null, glance: string[] = []) =>
-  ({ name, help: `help of ${name}`, glance, data: [...glance, '--json'], overview })
+  ({ name, help: `help of ${name}`, glance, data: [...glance, '--json'], overview,
+     lead_only: false, lead_note: null as string | null, actions: [] as any[] })
 // The looks of workq, one that the dashboard does not know, one without data, and no look at all.
 const COMMANDS = [
   ...Object.keys(FACTS).filter(name => !['overview', 'status', 'worker'].includes(name)).map(name => look(name)),
   look('status', 2), look('overview', 1), look('worker', 3, ['--status']),
   { ...look('ancient'), data: null }, { ...look('danger'), glance: null, data: null },
+  // Not looks: one that is for leads, one that is theirs in part, and one with actions.
+  { ...look('tidy'), glance: null, data: null, lead_only: true },
+  { ...look('pause'), glance: null, data: null, lead_note: '--maintainer' },
+  { ...look('sprint-like'), glance: null, data: null, actions: [
+    { name: 'open', help: 'help of open', lead_only: true, lead_note: null },
+    { name: 'peek', help: 'help of peek', lead_only: false, lead_note: null }] },
 ]
 const ok = (stdout: string) => ({ exitCode: 0, stdout, stderr: '' })
 
@@ -200,7 +207,91 @@ function watched(facts: any, read: Set<string>, path = ''): any {
   })
 }
 
+/** Show the list of commands, and leave it mounted. */
+async function commandsPane($: any, it: any) {
+  await workq($, 'commands')
+  await it.clock.advance(1500)
+  return $.ui.mount({ ...pane(), surface: 'terminal' })
+}
+const catalog = (commands: any[] = COMMANDS) => ({ version: '9.9', commands })
+/** Stand in for `workq commands --json` and for `workq settings --json`, which says who the person is. */
+const answers = (it: any, lead: any, commands: any[] = COMMANDS) => (name: string) =>
+  name === 'settings' ? lead === undefined ? { exitCode: 1, stdout: '', stderr: 'no repo' }
+    : ok(JSON.stringify({ lead })) : ok(JSON.stringify(catalog(commands)))
+const audiences = async (ui: any) => (await ui.findAll({ type: 'Button' }))
+  .filter((one: any) => String(one.key).startsWith('audience ')).map((one: any) => one.text).join('')
+
+test('the commands are all shown to a lead and where nobody is, and otherwise those for a worker', async ($, on) => {
+  const it = world(on, { styles: null })
+  await start($)
+  for (const [lead, chosen] of [[null, 'all'], [{ you: true }, 'all'], [{ you: null }, 'all'], [undefined, 'all'],
+    [{ you: false }, 'worker']] as const) {
+    it.answer = answers(it, lead)
+    await it.clock.advance(61_000)  // a look runs at most once a minute
+    const ui = await commandsPane($, it)
+    expect([lead, await audiences(ui)]).toEqual([lead, chosen === 'all' ? '[all] worker ' : ' all [worker]'])
+    await ui.unmount()
+  }
+})
+
+test('all marks what is for leads, worker leaves it out, and the choice is kept', async ($, on) => {
+  const it = world(on, { styles: null })
+  await start($)
+  it.answer = answers(it, { you: false })
+  const ui = await commandsPane($, it)
+  const worker = await texts(ui)
+  for (const part of ['pause', 'sprint-like peek']) {
+    if (!worker.includes(part) && !(await buttons(ui)).join(' ').includes(part)) throw new Error(`${part} is missing`)
+  }
+  expect(worker).not.toContain('tidy')
+  expect(worker).not.toContain('sprint-like open')
+  expect(worker).not.toContain('for leads')
+  await ui.press({ key: 'audience all' })
+  const all = await texts(ui)
+  for (const part of ['tidy', 'sprint-like open', 'for leads · help of tidy', 'for leads: --maintainer · help of pause']) {
+    expect(all).toContain(part)
+  }
+  expect(all.indexOf('sprint-like open')).toBeGreaterThan(all.indexOf('help of sprint-like'))
+  expect(all.indexOf('sprint-like peek')).toBeGreaterThan(all.indexOf('sprint-like open'))
+  await ui.unmount()
+  it.ran.length = 0
+  await it.clock.advance(61_000)
+  const again = await commandsPane($, it)
+  expect(await audiences(again)).toBe('[all] worker ')
+  expect(it.ran).not.toContain('workq settings --json')  // nobody has to be asked once the person chose
+  await again.press({ key: 'audience worker' })
+  expect(await texts(again)).not.toContain('tidy')
+  await again.unmount()
+})
+
+test('names that can be clicked have a mark, and the list on screen does not look closed', async ($, on) => {
+  const it = world(on, { styles: null })
+  await start($)
+  const ui = await commandsPane($, it)
+  expect(await buttons(ui)).toContain('status ›')
+  expect(await buttons(ui)).not.toContain('tidy ›')
+  const all = await texts(ui)
+  expect(all).toContain('Names with › open a look')
+  expect(all).toContain('[commands]')
+  await ui.unmount()
+})
+
+test('a workq that does not say who a command is for shows all of them, without the buttons', async ($, on) => {
+  const old = COMMANDS.map(({ lead_only, lead_note, ...one }) => one)
+  const it = world(on, { styles: null, commands: old })
+  await start($)
+  await it.clock.advance(0)
+  it.answer = answers(it, { you: false }, old)
+  const ui = await commandsPane($, it)
+  expect(await audiences(ui)).toBe('')
+  expect(await texts(ui)).toContain('help of tidy')
+  expect(it.ran).not.toContain('workq settings --json')
+  await ui.unmount()
+})
+
 const LOOKED = Object.keys(FACTS).filter(name => name !== 'future')
+/** The records of `commands` are made from its facts first, so its description does not name their fields. */
+const isDescribed = (name: string) => !!LOOKS[name] && name !== 'commands'
 const BARE = new Proxy({}, { get: (_, key) => String(key) })
 
 /** Draw a look in every style but plain and in any width, and give back the fields that this reads. */
@@ -219,16 +310,16 @@ function readBy(name: string): string[] {
 }
 
 // tests/test_dashboard.py checks that workq gives each of these fields. Those of a look with a
-// description come from it, and those of `overview` are the ones that it reads.
+// description come from it, and those of `overview` and `commands` are the ones that are read.
 test('fields.ts lists the fields of each description and those that the overview reads', async () => {
-  const made = Object.fromEntries(LOOKED.map(name => [name, LOOKS[name] ? fieldsOf(LOOKS[name]!) : readBy(name)]))
+  const made = Object.fromEntries(LOOKED.map(name => [name, isDescribed(name) ? fieldsOf(LOOKS[name]!) : readBy(name)]))
   if (JSON.stringify(made) !== JSON.stringify(fields)) {
     throw new Error(`fields.ts should be:\n${JSON.stringify(made, null, 2)}`)
   }
 })
 
 test('every archetype that fits a look draws it, and reads only the fields of its description', async () => {
-  for (const name of Object.keys(LOOKS)) {
+  for (const name of Object.keys(LOOKS).filter(isDescribed)) {
     const known = fieldsOf(LOOKS[name]!)
     expect(readBy(name).filter(path => !known.includes(path))).toEqual([])
   }
