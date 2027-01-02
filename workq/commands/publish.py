@@ -3,7 +3,7 @@ import sys
 
 from workq import leads, publishing
 from workq.claims import Queue
-from workq.commands import add_wait_arguments, reporting_errors, text, wait_minutes
+from workq.commands import add_wait_arguments, for_leads, reporting_errors, text, wait_minutes
 from workq.visibility import say
 
 
@@ -29,12 +29,14 @@ def register(subparsers):
                         help="put every box under this heading instead of its heading in FILE")
     parser.add_argument("--dry-run", action="store_true",
                         help="print the change and stop without publishing anything")
-    parser.add_argument("--merge", action="store_true",
-                        help="also merge the pull request if GitHub allows it")
-    add_wait_arguments(parser, "wait until the checks are done, then merge the pull request")
+    for_leads(
+        parser.add_argument("--merge", action="store_true",
+                            help="also merge the pull request if GitHub allows it"),
+        *add_wait_arguments(parser, "wait until the checks are done, then merge the pull request"))
     parser.set_defaults(run=run, usage_error=parser.error)
     parser.workq_mutates = True
     parser.workq_glance = None  # --form needs a template in the repo
+    parser.workq_lead_note = "publishing, but not --form or --dry-run"
 
 
 @reporting_errors

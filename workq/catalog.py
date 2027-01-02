@@ -50,9 +50,16 @@ def format_text(data):
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _lead_mark(node):
+    if node["lead_only"]:
+        return "  [for leads]"
+    return f"  [for leads: {node['lead_note']}]" if node["lead_note"] else ""
+
+
 def _lines(nodes, lines, depth):
     for node in nodes:
-        lines.append(f"{'  ' * depth}{node['name']}  {node['help'] or ''}".rstrip())
+        lines.append(f"{'  ' * depth}{node['name']}  {node['help'] or ''}".rstrip()
+                     + _lead_mark(node))
         _lines(node["actions"], lines, depth + 1)
 
 
@@ -71,12 +78,15 @@ def _node(name, help_text, parser, path):
             "takes_value": action.nargs != 0,
             "choices": None if action.choices is None else list(action.choices),
             "default": _default(action.default),
+            "lead_only": getattr(action, "workq_lead_only", False),
         }
         (options if action.option_strings else arguments).append(fields)
     return {
         "name": name,
         "help": help_text,
         "mutates": mutates,
+        "lead_only": getattr(parser, "workq_lead_only", False),
+        "lead_note": getattr(parser, "workq_lead_note", None),
         "actions": [_node(child, child_help, sub, f"{path} {child}")
                     for child, child_help, sub in _subcommands(parser)],
         "arguments": arguments,

@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from workq import holds, leads
 from workq.claims import Queue
-from workq.commands import add_minutes, reporting_errors, text
+from workq.commands import add_minutes, for_leads, reporting_errors, text
 from workq.tasks import shorten
 from workq.visibility import say, to_json
 
@@ -15,18 +15,20 @@ def register(subparsers):
         description="Without arguments, list the active holds. With TASK, hold that unclaimed "
                     "task for the worker IDs NAME and NAME-* for 24 hours or --minutes, or end "
                     "its hold with --end. Hold is an agreement between workers, not a lock.")
-    parser.add_argument("task", nargs="?", type=text, metavar="TASK",
-                        help="the task ID, its name in parentheses, or the start of its text")
-    parser.add_argument("--for", dest="for_", type=text, metavar="NAME",
-                        help="the worker ID to hold the task for")
-    parser.add_argument("--end", action="store_true", help="end the task's hold")
-    add_minutes(parser, "--minutes", None,
-                "how long to hold it, in minutes (default 1440, one day)")
+    for_leads(
+        parser.add_argument("task", nargs="?", type=text, metavar="TASK",
+                            help="the task ID, its name in parentheses, or the start of its text"),
+        parser.add_argument("--for", dest="for_", type=text, metavar="NAME",
+                            help="the worker ID to hold the task for"),
+        parser.add_argument("--end", action="store_true", help="end the task's hold"),
+        add_minutes(parser, "--minutes", None,
+                    "how long to hold it, in minutes (default 1440, one day)"))
     parser.add_argument("--json", action="store_true",
                         help="print the active holds as JSON; not with TASK")
     parser.set_defaults(run=run)
     parser.workq_mutates = True
     parser.workq_glance = []
+    parser.workq_lead_note = "holding a task or ending a hold"
 
 
 @reporting_errors

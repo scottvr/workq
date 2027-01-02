@@ -42,6 +42,7 @@ def register(subparsers):
     opening.add_argument("name", metavar="NAME", help="a name no sprint has used before")
     opening.set_defaults(run=run_open)
     opening.workq_mutates = True
+    opening.workq_lead_only = True
     closing = actions.add_parser(
         "close", help="stop new work and open the sprint's pull request",
         description="Stop new claims, then list what is still claimed or submitted and exit with "
@@ -54,6 +55,7 @@ def register(subparsers):
                               "machine, in a temporary checkout, with sh or, on Windows, cmd.exe")
     closing.set_defaults(run=run_close)
     closing.workq_mutates = True
+    closing.workq_lead_only = True
     delivery = actions.add_parser(
         "deliver", help="preview or merge a closed sprint and sync the next one",
         description="Show the delivery and where it goes. With --yes, wait for checks, merge "
@@ -63,6 +65,7 @@ def register(subparsers):
     delivery.add_argument("--yes", action="store_true", help="carry out the delivery")
     delivery.set_defaults(run=run_deliver)
     delivery.workq_mutates = True
+    delivery.workq_lead_only = True
     syncing = actions.add_parser(
         "sync", help="bring the default branch into the open sprint",
         description="Open a pull request that brings the default branch into the open sprint, "
@@ -72,6 +75,7 @@ def register(subparsers):
                     "is open changes nothing.")
     syncing.set_defaults(run=run_sync)
     syncing.workq_mutates = True
+    syncing.workq_lead_only = True
     ending = actions.add_parser(
         "end", help="make the default branch the target again",
         description="Make the default branch the target for new claims again after a sprint has "
@@ -79,6 +83,7 @@ def register(subparsers):
                     "has not been delivered, and says what to do first. Running it again changes "
                     "nothing.")
     ending.workq_mutates = True
+    ending.workq_lead_only = True
     ending.set_defaults(run=run_end)
 
 

@@ -11,8 +11,11 @@ def register(subparsers):
         "commands", help="list every command, and details with --json",
         description="List every subcommand with its one-line description. With --json, also "
                     "print its actions, arguments and options, read from the command parsers: "
-                    "name, help, required, takes_value, choices and default, plus whether each "
-                    "command or action can change anything. For each command, glance is "
+                    "name, help, required, takes_value, choices, default and lead_only, plus whether "
+                    "each command or action can change anything. lead_only is true for what only "
+                    "the repo's leads may use, and lead_note names the part that is theirs of a "
+                    "command that is only in part for leads. The text listing marks both. "
+                    "A repo without a list of leads keeps nothing to them. For each command, glance is "
                     "the arguments for a quick look that needs nothing else, ends by itself and "
                     "changes nothing, or null, and overview is its place, from 1, among the few "
                     "looks that show how the queue stands, or null. The output includes the workq "

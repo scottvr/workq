@@ -47,8 +47,8 @@ To put your agent to work on an open task, see [CONTRIBUTING.md](CONTRIBUTING.md
   Not part of this: who is allowed to run what. The checks in the commands stay as they are, and this only describes them.
   Done when:
   - [ ] `workq commands --json` says for each command and each action whether it is only for leads, and names the options that are, such as `--maintainer` of `workq pause`. It still needs no repo, network or `gh`. The text listing marks them too.
-  - [ ] A test fails if a command or action that calls `leads.require` is not described as such, or the other way round.
-  - [ ] The `commands` look has the buttons `all` and `worker`. `all` shows everything and marks what is only for leads. `worker` leaves that out, but keeps a command that a worker can use in part, such as `workq sprint`.
+  - [x] A test fails if a command or action that calls `leads.require` is not described as such, or the other way round.
+  - [x] The `commands` look has the buttons `all` and `worker`. `all` shows everything and marks what is only for leads. `worker` leaves that out, but keeps a command that a worker can use in part, such as `workq sprint`.
   - [ ] It starts with `all` for a lead and in a repo without a list of leads, and with `worker` for everyone else, and remembers what the person chose. If it cannot find out who the person is, it starts with `all`.
   - [ ] Actions such as `sprint open` and `prices refresh` are listed under their command.
   - [ ] Names that can be clicked have `›` behind them, one line says what that means, and `commands` itself does not look like a command that cannot be opened.

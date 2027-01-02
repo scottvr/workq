@@ -44,6 +44,7 @@ def register(subparsers):
     parser.set_defaults(run=run)
     parser.workq_mutates = True
     parser.workq_glance = None
+    parser.workq_lead_only = True
 
 
 def _number(value):
